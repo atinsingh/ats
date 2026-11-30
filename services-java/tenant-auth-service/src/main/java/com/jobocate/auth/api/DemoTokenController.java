@@ -1,5 +1,6 @@
 package com.jobocate.auth.api;
 
+import com.jobocate.platform.security.HostedEnvironmentGuard;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.validation.constraints.NotBlank;
@@ -11,13 +12,18 @@ import java.util.Map;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Local-only demo token issuer. Replace with OAuth2/OIDC Authorization Server integration for production.
+ *
+ * <p>It signs a token for any tenant without asking who the caller is, so outside a local machine
+ * (see {@link HostedEnvironmentGuard}) it answers 404 and issues nothing (IATS-218).
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -31,6 +37,9 @@ public class DemoTokenController {
 
     @PostMapping("/demo-token")
     public Map<String, String> issue(@RequestBody DemoTokenRequest request) {
+        if (!HostedEnvironmentGuard.isLocal(HostedEnvironmentGuard.currentEnvironment())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(3600);
         String jwt = Jwts.builder()
