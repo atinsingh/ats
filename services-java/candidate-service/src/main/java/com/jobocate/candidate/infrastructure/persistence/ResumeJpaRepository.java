@@ -14,6 +14,10 @@ public interface ResumeJpaRepository extends JpaRepository<ResumeEntity, UUID> {
 
     Optional<ResumeEntity> findByIdAndCandidateProfileId(UUID id, UUID candidateProfileId);
 
+    /** The same file already received from this person for this job (a replayed submission). */
+    Optional<ResumeEntity> findFirstByTenantIdAndCandidateProfileIdAndJobIdAndContentSha256(
+            UUID tenantId, UUID candidateProfileId, UUID jobId, String contentSha256);
+
     @Modifying
     @Query("update ResumeEntity r set r.isDefault = false where r.candidateProfileId = :candidate")
     int clearDefaultFor(@Param("candidate") UUID candidateProfileId);

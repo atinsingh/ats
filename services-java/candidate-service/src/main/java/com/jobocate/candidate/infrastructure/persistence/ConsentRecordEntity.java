@@ -11,6 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.ColumnTransformer;
 
 /** Append-only consent ledger row. Latest record per (user, kind, tenant?) wins. */
 @Entity
@@ -21,8 +22,8 @@ public class ConsentRecordEntity {
     @Id
     private UUID id;
 
-    @NotNull
-    @Column(name = "user_id", nullable = false)
+    /** Null for an applicant with no account; then candidateProfileId identifies them. */
+    @Column(name = "user_id")
     private UUID userId;
 
     @Column(name = "candidate_profile_id")
@@ -47,6 +48,7 @@ public class ConsentRecordEntity {
     private ConsentSource source;
 
     @Column(name = "ip_address", columnDefinition = "inet")
+    @ColumnTransformer(write = "?::inet")
     private String ipAddress;
 
     @Column(name = "user_agent")
@@ -71,6 +73,22 @@ public class ConsentRecordEntity {
 
     public void setUserId(UUID userId) {
         this.userId = userId;
+    }
+
+    public UUID getCandidateProfileId() {
+        return candidateProfileId;
+    }
+
+    public void setCandidateProfileId(UUID candidateProfileId) {
+        this.candidateProfileId = candidateProfileId;
+    }
+
+    public String getUserAgent() {
+        return userAgent;
+    }
+
+    public void setUserAgent(String userAgent) {
+        this.userAgent = userAgent;
     }
 
     public UUID getTenantId() {
@@ -125,7 +143,9 @@ public class ConsentRecordEntity {
         SEARCHABLE,
         AI_TOOLS,
         MARKETING,
-        DATA_PROCESSING_TOS
+        DATA_PROCESSING_TOS,
+        /** The applicant was told AI helps screen applications and a person makes every decision. */
+        AI_SCREENING_NOTICE
     }
 
     public enum ConsentSource {

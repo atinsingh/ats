@@ -3,7 +3,10 @@ package com.jobocate.candidate.infrastructure.storage;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 
@@ -16,6 +19,8 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @ConditionalOnProperty(prefix = "jobocate.s3", name = "enabled", havingValue = "false")
 public class InMemoryResumeStorage implements ResumeStorage {
+
+    private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
 
     @Override
     public UploadTarget createUploadTarget(
@@ -30,12 +35,30 @@ public class InMemoryResumeStorage implements ResumeStorage {
     }
 
     @Override
+    public String putObject(
+            UUID tenantId,
+            UUID candidateId,
+            UUID resumeId,
+            String contentType,
+            String originalFilename,
+            byte[] bytes) {
+        String key = "in-memory/" + tenantId + "/" + candidateId + "/" + resumeId + "/" + originalFilename;
+        objects.put(key, bytes.clone());
+        return key;
+    }
+
+    /** The bytes stored under a key, for tests and local checks. */
+    public Optional<byte[]> stored(String objectKey) {
+        return Optional.ofNullable(objects.get(objectKey)).map(byte[]::clone);
+    }
+
+    @Override
     public SignedDownload createDownload(String objectKey, Duration ttl) {
         return new SignedDownload(URI.create("about:blank?key=" + objectKey), Instant.now().plus(ttl == null ? Duration.ofMinutes(5) : ttl));
     }
 
     @Override
     public void deleteObject(String objectKey) {
-        // no-op
+        objects.remove(objectKey);
     }
 }
