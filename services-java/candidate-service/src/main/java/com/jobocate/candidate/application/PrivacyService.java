@@ -167,7 +167,16 @@ public class PrivacyService {
         if (!Kind.DELETION.name().equals(req.kind()) || !"OPEN".equals(req.status())) {
             throw new PrivacyException(PrivacyException.Kind.WRONG_STATE, "only an open deletion request can be erased");
         }
-        UUID candidate = req.candidateProfileId();
+        eraseCandidate(tenantId, userId, req.candidateProfileId());
+        log.info("privacy request {} completed (erased)", requestId);
+        return get(tenantId, requestId);
+    }
+
+    /**
+     * Deletes everything held on one person in this tenant and answers their open requests. Callers
+     * check the request or rule first, and run inside a transaction.
+     */
+    void eraseCandidate(UUID tenantId, UUID userId, UUID candidate) {
         MapSqlParameterSource p = params(tenantId).addValue("c", candidate).addValue("cs", candidate.toString());
 
         // Lock the profile so a concurrent change to this person waits for the erase to finish.
@@ -213,9 +222,7 @@ public class PrivacyService {
                 throw new PrivacyException(PrivacyException.Kind.STORAGE_FAILURE, "could not delete a resume file; try again");
             }
         }
-        log.info("privacy request {} completed (erased)", requestId);
         publishErased(tenantId, candidate);
-        return get(tenantId, requestId);
     }
 
     @Transactional
