@@ -16,6 +16,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
             "spring.kafka.bootstrap-servers=PLAINTEXT://localhost:1",
             "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
             "jobocate.outbox.publisher.enabled=false",
+            // Tests call the candidate.erased listener directly; don't start a consumer with no broker.
+            "jobocate.kafka.candidate-erased-autostart=false",
             "jobocate.security.allow-dev-tenant-header=true"
         })
 public abstract class IntegrationTestBase {

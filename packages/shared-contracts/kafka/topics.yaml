@@ -112,6 +112,10 @@ consumers:
     - service: candidate-service
       group: jobocate-candidate-resume-projector
       action: update_candidate_profile_review_queue
+  jobocate.candidate.events:
+    - service: application-service
+      group: jobocate-application-candidate-erasure
+      action: erase_candidate_applications  # candidate.erased only (IATS-212)
   jobocate.embedding.request:
     - service: insyght-ai-worker
       group: jobocate-embedding-worker
