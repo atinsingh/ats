@@ -28,6 +28,8 @@ public final class JobocateSecuritySupport {
      */
     public static HttpSecurity applyDefaults(HttpSecurity http, JobocateSecurityProperties props)
             throws Exception {
+        // IATS-215: a hosted service never trusts dev identity headers or dev secrets.
+        HostedEnvironmentGuard.enforce(HostedEnvironmentGuard.currentEnvironment(), props);
         http.csrf(csrf -> csrf.disable());
         http.sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         http.cors(cors -> cors.configurationSource(corsConfig(props)));
