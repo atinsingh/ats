@@ -32,3 +32,5 @@ jobocate:
     jwt-audience: ${JOBOCATE_JWT_AUDIENCE:jobocate-platform}
     access-token-ttl-seconds: ${JOBOCATE_ACCESS_TTL:900}
     refresh-token-ttl-seconds: ${JOBOCATE_REFRESH_TTL:1209600}
+    # Keycloak realm URL, e.g. http://localhost:8180/realms/insyght (IATS-219)
+    oidc-issuer: ${JOBOCATE_OIDC_ISSUER:}

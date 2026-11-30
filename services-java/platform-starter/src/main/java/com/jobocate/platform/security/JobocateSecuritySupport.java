@@ -40,7 +40,11 @@ public final class JobocateSecuritySupport {
         http.addFilterBefore(
                 new TenantIdentityFilter(
                         props.jwtSecret().getBytes(StandardCharsets.UTF_8),
-                        props.allowDevTenantHeader()),
+                        props.allowDevTenantHeader(),
+                        props.oidcIssuer(),
+                        props.oidcIssuer() == null
+                                ? null
+                                : new OidcKeyLocator(OidcKeyLocator.keycloakJwks(props.oidcIssuer()))),
                 AnonymousAuthenticationFilter.class);
         // Runs after the identity filters so the MDC copies the resolved
         // tenant + user.

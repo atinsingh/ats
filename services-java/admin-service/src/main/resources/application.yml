@@ -33,6 +33,8 @@ jobocate:
   security:
     jwt-secret: ${JOBOCATE_JWT_SECRET:jobocate-local-jwt-secret-change-me!!!}
     allow-dev-tenant-header: ${JOBOCATE_ALLOW_HEADER_TENANT:true}
+    # Keycloak realm URL, e.g. http://localhost:8180/realms/insyght (IATS-219)
+    oidc-issuer: ${JOBOCATE_OIDC_ISSUER:}
   kafka:
     audit-events-topic: ${KAFKA_TOPIC_AUDIT_EVENTS:jobocate.audit.events}
     audit-group: jobocate-admin-audit

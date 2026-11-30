@@ -51,6 +51,11 @@ public final class HostedEnvironmentGuard {
         } else if (props.jwtSecret().getBytes(StandardCharsets.UTF_8).length < 32) {
             out.add("the JWT secret is shorter than 32 bytes; set a longer JOBOCATE_JWT_SECRET");
         }
+        if (props.oidcIssuer() == null) {
+            out.add("no sign-in provider is configured; set JOBOCATE_OIDC_ISSUER to the Keycloak realm URL");
+        } else if (!props.oidcIssuer().startsWith("https://")) {
+            out.add("the sign-in provider URL must use https; fix JOBOCATE_OIDC_ISSUER");
+        }
         if (DEV_INTERNAL_TOKEN.equals(props.internalToken())) {
             out.add("the internal service token is the built-in dev value; set the service's internal token");
         }

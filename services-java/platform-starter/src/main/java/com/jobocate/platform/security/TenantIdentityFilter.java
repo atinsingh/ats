@@ -3,6 +3,11 @@ package com.jobocate.platform.security;
 import com.jobocate.platform.tenant.MissingTenantException;
 import com.jobocate.platform.tenant.TenantContext;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jws;
+import io.jsonwebtoken.JwsHeader;
+import io.jsonwebtoken.JwtParser;
+import io.jsonwebtoken.Locator;
+import io.jsonwebtoken.LocatorAdapter;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -12,6 +17,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.Key;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -39,10 +45,33 @@ public class TenantIdentityFilter extends OncePerRequestFilter {
 
     private final SecretKey jwtSecret;
     private final boolean allowDevTenantHeader;
+    private final String oidcIssuer;
+    private final JwtParser parser;
 
     public TenantIdentityFilter(byte[] jwtSecret, boolean allowDevTenantHeader) {
+        this(jwtSecret, allowDevTenantHeader, null, null);
+    }
+
+    /**
+     * With an identity provider (IATS-219): RS/ES/PS-signed tokens are checked against the provider's
+     * keys and must carry its issuer; HS256 tokens are checked against the shared secret as before.
+     */
+    public TenantIdentityFilter(
+            byte[] jwtSecret, boolean allowDevTenantHeader, String oidcIssuer, Locator<Key> oidcKeys) {
         this.jwtSecret = Keys.hmacShaKeyFor(padHmacSecret(jwtSecret));
         this.allowDevTenantHeader = allowDevTenantHeader;
+        this.oidcIssuer = oidcIssuer;
+        SecretKey hmac = this.jwtSecret;
+        Locator<Key> locator = new LocatorAdapter<>() {
+            @Override
+            protected Key locate(JwsHeader header) {
+                String alg = header.getAlgorithm();
+                if (alg != null && alg.startsWith("HS")) return hmac;
+                if (oidcKeys == null) throw new io.jsonwebtoken.security.SecurityException("no identity provider");
+                return oidcKeys.locate(header);
+            }
+        };
+        this.parser = Jwts.parser().keyLocator(locator).build();
     }
 
     @Override
@@ -83,11 +112,27 @@ public class TenantIdentityFilter extends OncePerRequestFilter {
         String auth = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())) {
             String token = auth.substring("Bearer ".length()).trim();
-            Claims claims =
-                    Jwts.parser().verifyWith(jwtSecret).build().parseSignedClaims(token).getPayload();
-            UUID tenantId = UUID.fromString(claims.get("tenant_id", String.class));
+            Jws<Claims> jws = parser.parseSignedClaims(token);
+            Claims claims = jws.getPayload();
+            String alg = jws.getHeader().getAlgorithm();
+            if (alg == null || !alg.startsWith("HS")) {
+                // A provider token must come from our provider, not merely be signed by a known key.
+                if (oidcIssuer == null || !oidcIssuer.equals(claims.getIssuer())) {
+                    throw new JwtException("wrong issuer");
+                }
+            }
+            String tenant = claims.get("tenant_id", String.class);
+            if (tenant == null || tenant.isBlank()) {
+                throw new MissingTenantException("Token has no tenant");
+            }
+            UUID tenantId = UUID.fromString(tenant.trim());
             UUID userId = parseUuid(claims.getSubject());
-            Set<Role> roles = parseRoles(claims.get("roles"));
+            EnumSet<Role> roles = EnumSet.noneOf(Role.class);
+            roles.addAll(parseRoles(claims.get("roles")));
+            // Keycloak puts realm roles under realm_access.roles.
+            if (claims.get("realm_access") instanceof java.util.Map<?, ?> realm) {
+                roles.addAll(parseRoles(realm.get("roles")));
+            }
             return new ResolvedIdentity(tenantId, userId, roles);
         }
         if (allowDevTenantHeader) {

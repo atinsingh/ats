@@ -21,10 +21,11 @@ public class SecurityConfig {
             HttpSecurity http,
             @Value("${jobocate.security.jwt-secret}") String jwtSecret,
             @Value("${jobocate.security.allow-dev-tenant-header:false}") boolean allowDevHeader,
-            @Value("${jobocate.internal-token:jobocate-internal-dev-token}") String internalToken)
+            @Value("${jobocate.internal-token:jobocate-internal-dev-token}") String internalToken,
+            @Value("${jobocate.security.oidc-issuer:}") String oidcIssuer)
             throws Exception {
         JobocateSecurityProperties props =
-                new JobocateSecurityProperties(jwtSecret, allowDevHeader, internalToken, null);
+                new JobocateSecurityProperties(jwtSecret, allowDevHeader, internalToken, null, oidcIssuer);
         JobocateSecuritySupport.applyDefaults(http, props);
         http.authorizeHttpRequests(
                 reg ->

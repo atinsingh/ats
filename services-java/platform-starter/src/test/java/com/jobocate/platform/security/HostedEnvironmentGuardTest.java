@@ -18,8 +18,10 @@ class HostedEnvironmentGuardTest {
         System.clearProperty(HostedEnvironmentGuard.PROPERTY);
     }
 
+    private static final String ISSUER = "https://id.insyght.example/realms/insyght";
+
     private static JobocateSecurityProperties props(String secret, boolean devHeaders, String token) {
-        return new JobocateSecurityProperties(secret, devHeaders, token, null);
+        return new JobocateSecurityProperties(secret, devHeaders, token, null, ISSUER);
     }
 
     @Test
@@ -56,6 +58,16 @@ class HostedEnvironmentGuardTest {
         assertThatThrownBy(() -> HostedEnvironmentGuard.enforce("pilot", props("short-secret", false, GOOD_TOKEN)))
                 .hasMessageContaining("shorter than 32 bytes")
                 .hasMessageNotContaining("short-secret");
+    }
+
+    @Test
+    void hostedEnvironmentNeedsAnHttpsSignInProvider() {
+        assertThatThrownBy(() -> HostedEnvironmentGuard.enforce("prod",
+                        new JobocateSecurityProperties(GOOD_SECRET, false, GOOD_TOKEN, null)))
+                .hasMessageContaining("no sign-in provider is configured");
+        assertThatThrownBy(() -> HostedEnvironmentGuard.enforce("prod",
+                        new JobocateSecurityProperties(GOOD_SECRET, false, GOOD_TOKEN, null, "http://id.example/realms/x")))
+                .hasMessageContaining("must use https");
     }
 
     @Test

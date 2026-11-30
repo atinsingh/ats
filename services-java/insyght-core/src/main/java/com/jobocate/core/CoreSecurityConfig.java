@@ -28,10 +28,11 @@ class CoreSecurityConfig {
             HttpSecurity http,
             @Value("${jobocate.security.jwt-secret}") String jwtSecret,
             @Value("${jobocate.security.allow-dev-tenant-header:false}") boolean allowDevHeader,
-            @Value("${jobocate.internal-token}") String internalToken)
+            @Value("${jobocate.internal-token}") String internalToken,
+            @Value("${jobocate.security.oidc-issuer:}") String oidcIssuer)
             throws Exception {
         JobocateSecurityProperties props =
-                new JobocateSecurityProperties(jwtSecret, allowDevHeader, internalToken, null);
+                new JobocateSecurityProperties(jwtSecret, allowDevHeader, internalToken, null, oidcIssuer);
         JobocateSecuritySupport.applyDefaults(http, props);
         // Written out instead of JobocateSecuritySupport.defaultRules, which also opens
         // /actuator/** and /api/auth/** to everyone. Each new public path is a deliberate change here.
