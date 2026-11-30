@@ -19,7 +19,7 @@ export default async function ResumeUploadPage() {
       <header>
         <h2 className="text-xl font-semibold text-slate-900">Upload a resume</h2>
         <p className="mt-1 text-sm text-jobocate-muted">
-          PDF, DOC or DOCX up to 10 MB. We'll parse it automatically and let you review the
+          PDF, DOC or DOCX up to 10 MB. We&apos;ll parse it automatically and let you review the
           extracted fields before they update your profile.
         </p>
       </header>

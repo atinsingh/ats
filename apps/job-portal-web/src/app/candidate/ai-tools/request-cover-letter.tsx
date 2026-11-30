@@ -70,7 +70,7 @@ export function RequestCoverLetterForm({
         Request a cover letter draft
       </h3>
       <p className="text-xs text-jobocate-muted">
-        The draft will be queued for an AI worker. You'll see it appear below in
+        The draft will be queued for an AI worker. You&apos;ll see it appear below in
         a few seconds and can approve or dismiss it.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
