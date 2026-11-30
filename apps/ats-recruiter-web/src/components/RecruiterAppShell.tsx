@@ -14,6 +14,7 @@ const NAV: NavItem[] = [
   { href: '/recruiter/pipeline', label: 'Pipeline', icon: 'columns' },
   { href: '/recruiter/talent', label: 'Talent search', icon: 'search' },
   { href: '/recruiter/candidates', label: 'Candidates', icon: 'users' },
+  { href: '/recruiter/import', label: 'Import', icon: 'upload' },
   { href: '/recruiter/sequences', label: 'Sequences', icon: 'repeat' },
   { href: '/recruiter/submittals', label: 'Submittals', icon: 'send' },
   { href: '/recruiter/interviews', label: 'Interviews', icon: 'calendar' },
