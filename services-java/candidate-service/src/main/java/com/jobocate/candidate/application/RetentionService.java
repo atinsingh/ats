@@ -77,6 +77,12 @@ public class RetentionService {
                         rs.getTimestamp("last_activity_at").toInstant()));
     }
 
+    @Transactional(readOnly = true)
+    public int dueCount(UUID tenantId, Instant now) {
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM (" + DUE_SQL + ") d", dueParams(tenantId, now), Integer.class);
+        return n == null ? 0 : n;
+    }
+
     @Transactional
     public void hold(UUID tenantId, UUID candidateId, Instant until) {
         int n = jdbc.update(
