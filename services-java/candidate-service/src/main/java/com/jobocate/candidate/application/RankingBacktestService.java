@@ -2,6 +2,7 @@ package com.jobocate.candidate.application;
 
 import com.jobocate.candidate.application.FitService.CandidateText;
 import com.jobocate.candidate.application.FitService.Requirements;
+import com.jobocate.candidate.infrastructure.events.AuditRecorder;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -45,8 +46,11 @@ public class RankingBacktestService {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    public RankingBacktestService(NamedParameterJdbcTemplate jdbc) {
+    private final AuditRecorder audit;
+
+    public RankingBacktestService(NamedParameterJdbcTemplate jdbc, AuditRecorder audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     public record Case(String label, Requirements requirements, List<UUID> placedCandidateIds, OffsetDateTime asOf) {}
@@ -70,7 +74,8 @@ public class RankingBacktestService {
     /** One person as the vault saw them at a given moment. */
     record Snapshot(CandidateText text, Instant receivedAt) {}
 
-    @Transactional(readOnly = true)
+    // Not read-only: the audit record of the run is written in the same transaction.
+    @Transactional
     public Report run(UUID tenantId, Request req) {
         if (req == null || req.cases() == null || req.cases().isEmpty()) {
             throw invalid("give at least one case");
@@ -90,7 +95,10 @@ public class RankingBacktestService {
             Requirements r = FitService.clean(c.requirements());
             results.add(evaluate(c.label(), r, placed, vault(tenantId, c.asOf())));
         }
-        return new Report(summarise(results, k), results, NOTE);
+        Summary summary = summarise(results, k);
+        audit.record(tenantId, "ranking.backtest_run", "tenant", tenantId,
+                Map.of("cases", summary.cases(), "k", k));
+        return new Report(summary, results, NOTE);
     }
 
     static CaseResult evaluate(String label, Requirements r, List<UUID> placed, List<Snapshot> vault) {

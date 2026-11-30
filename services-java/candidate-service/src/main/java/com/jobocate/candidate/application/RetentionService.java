@@ -2,7 +2,9 @@ package com.jobocate.candidate.application;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import com.jobocate.candidate.infrastructure.events.AuditRecorder;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,8 +30,10 @@ public class RetentionService {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final PrivacyService privacy;
+    private final AuditRecorder audit;
 
-    public RetentionService(NamedParameterJdbcTemplate jdbc, PrivacyService privacy) {
+    public RetentionService(NamedParameterJdbcTemplate jdbc, PrivacyService privacy, AuditRecorder audit) {
+        this.audit = audit;
         this.jdbc = jdbc;
         this.privacy = privacy;
     }
@@ -63,6 +67,7 @@ public class RetentionService {
                        updated_by_user_id = EXCLUDED.updated_by_user_id
                 """,
                 params(tenantId).addValue("m", months).addValue("u", userId));
+        audit.record(tenantId, "retention.rule_changed", "tenant", tenantId, Map.of("retention_months", months));
         return rule(tenantId);
     }
 
@@ -91,6 +96,9 @@ public class RetentionService {
         if (n == 0) {
             throw new PrivacyException(PrivacyException.Kind.CANDIDATE_NOT_FOUND, "candidate not found");
         }
+        Map<String, Object> meta = new java.util.HashMap<>();
+        meta.put("hold_until", until == null ? null : until.toString());
+        audit.record(tenantId, until == null ? "retention.hold_released" : "retention.hold", "candidate", candidateId, meta);
     }
 
     /** Erases up to {@link #MAX_PURGE_BATCH} due people, leaving a RETENTION request row for each. */
@@ -113,6 +121,7 @@ public class RetentionService {
         }
         int left = jdbc.queryForObject(
                 "SELECT count(*) FROM (" + DUE_SQL + ") d", dueParams(tenantId, now), Integer.class);
+        audit.record(tenantId, "retention.purge", "tenant", tenantId, Map.of("purged", batch.size(), "still_due", left));
         log.info("retention purge tenant={} purged={} stillDue={}", tenantId, batch.size(), left);
         return new PurgeResult(batch.size(), left);
     }

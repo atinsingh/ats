@@ -1,5 +1,6 @@
 package com.jobocate.candidate.application;
 
+import com.jobocate.candidate.infrastructure.events.AuditRecorder;
 import com.jobocate.candidate.infrastructure.persistence.EventOutboxEntity;
 import com.jobocate.candidate.infrastructure.persistence.EventOutboxJpaRepository;
 import com.jobocate.candidate.infrastructure.storage.ResumeStorage;
@@ -39,13 +40,16 @@ public class PrivacyService {
     private final NamedParameterJdbcTemplate jdbc;
     private final ResumeStorage storage;
     private final EventOutboxJpaRepository outbox;
+    private final AuditRecorder audit;
     private final String candidateEventsTopic;
 
     public PrivacyService(
             NamedParameterJdbcTemplate jdbc,
             ResumeStorage storage,
             EventOutboxJpaRepository outbox,
+            AuditRecorder audit,
             @Value("${jobocate.kafka.candidate-events-topic:jobocate.candidate.events}") String candidateEventsTopic) {
+        this.audit = audit;
         this.jdbc = jdbc;
         this.storage = storage;
         this.outbox = outbox;
@@ -100,6 +104,8 @@ public class PrivacyService {
                         .addValue("received", Timestamp.from(received))
                         .addValue("due", Timestamp.from(received.plus(RESPONSE_WINDOW)))
                         .addValue("user", userId));
+        audit.record(tenantId, "privacy.request_logged", "privacy_request", id,
+                Map.of("kind", cmd.kind().name(), "candidate_id", cmd.candidateProfileId().toString()));
         return get(tenantId, id);
     }
 
@@ -157,6 +163,8 @@ public class PrivacyService {
         if ("OPEN".equals(req.status())) {
             complete(tenantId, userId, requestId);
         }
+        audit.record(tenantId, "privacy.export", "privacy_request", requestId,
+                Map.of("candidate_id", req.candidateProfileId().toString()));
         return json;
     }
 
@@ -167,7 +175,9 @@ public class PrivacyService {
         if (!Kind.DELETION.name().equals(req.kind()) || !"OPEN".equals(req.status())) {
             throw new PrivacyException(PrivacyException.Kind.WRONG_STATE, "only an open deletion request can be erased");
         }
-        eraseCandidate(tenantId, userId, req.candidateProfileId());
+        int files = eraseCandidate(tenantId, userId, req.candidateProfileId());
+        audit.record(tenantId, "privacy.erase", "privacy_request", requestId,
+                Map.of("candidate_id", req.candidateProfileId().toString(), "files_deleted", files));
         log.info("privacy request {} completed (erased)", requestId);
         return get(tenantId, requestId);
     }
@@ -176,7 +186,7 @@ public class PrivacyService {
      * Deletes everything held on one person in this tenant and answers their open requests. Callers
      * check the request or rule first, and run inside a transaction.
      */
-    void eraseCandidate(UUID tenantId, UUID userId, UUID candidate) {
+    int eraseCandidate(UUID tenantId, UUID userId, UUID candidate) {
         MapSqlParameterSource p = params(tenantId).addValue("c", candidate).addValue("cs", candidate.toString());
 
         // Lock the profile so a concurrent change to this person waits for the erase to finish.
@@ -223,6 +233,7 @@ public class PrivacyService {
             }
         }
         publishErased(tenantId, candidate);
+        return (int) keys.stream().filter(java.util.Objects::nonNull).count();
     }
 
     @Transactional
@@ -237,6 +248,9 @@ public class PrivacyService {
         jdbc.update(
                 "UPDATE privacy_requests SET status = 'DECLINED', note = :note, completed_at = now(), handled_by_user_id = :user WHERE tenant_id = :t AND id = :id",
                 params(tenantId).addValue("id", requestId).addValue("note", note).addValue("user", userId));
+        // The reason can name the person, so the audit event carries only the request.
+        audit.record(tenantId, "privacy.decline", "privacy_request", requestId,
+                Map.of("candidate_id", req.candidateProfileId().toString()));
         return get(tenantId, requestId);
     }
 
