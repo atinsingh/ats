@@ -4,9 +4,13 @@ CREATE TABLE feature_flags (
     value                BOOLEAN      NOT NULL,
     description          TEXT,
     updated_at           TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    updated_by_user_id   UUID,
-    PRIMARY KEY (flag_key, COALESCE(tenant_id, '00000000-0000-0000-0000-000000000000'::uuid))
+    updated_by_user_id   UUID
 );
+
+-- One row per flag per tenant, plus one global row (tenant_id NULL). PostgreSQL does not allow an
+-- expression in a PRIMARY KEY, so the original definition never ran anywhere (found in IATS-216).
+CREATE UNIQUE INDEX ux_feature_flags_key_tenant
+    ON feature_flags (flag_key, COALESCE(tenant_id, '00000000-0000-0000-0000-000000000000'::uuid));
 
 CREATE INDEX idx_feature_flags_tenant ON feature_flags (tenant_id) WHERE tenant_id IS NOT NULL;
 

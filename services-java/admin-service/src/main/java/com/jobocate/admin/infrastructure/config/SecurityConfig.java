@@ -34,6 +34,8 @@ public class SecurityConfig {
                                 .hasRole(Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/admin/**")
                                 .hasRole(Role.SUPER_ADMIN.name())
+                                .requestMatchers("/api/v1/audit-events", "/api/v1/audit-events/**")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.COMPLIANCE_ADMIN.name())
                                 .anyRequest()
                                 .authenticated());
         return http.build();

@@ -19,6 +19,9 @@
 #   - candidate.events   → emitted by candidate-service. candidate.erased (IATS-202) after a
 #                          deletion request: consumers must remove their copies of the
 #                          candidate (application-service, search). Consumers: follow-up.
+#   - audit.events       → sensitive actions from any service (IATS-216), schema
+#                          schemas/audit-event.schema.json. admin-service stores them in
+#                          audit_events; firm admins read their own firm's log.
 #   - embedding.request  → request from any service that wants an embedding.
 #   - embedding.ready    → result topic from insyght-ai-worker (embed).
 #   - notification.events → emitted by notification-service after delivery
@@ -34,12 +37,14 @@ topics:
   resume_raw: jobocate.resume.raw
   resume_parsed: jobocate.resume.parsed
   candidate_events: jobocate.candidate.events
+  audit_events: jobocate.audit.events
   embedding_request: jobocate.embedding.request
   embedding_ready: jobocate.embedding.ready
   notification_events: jobocate.notification.events
   analytics_events: jobocate.analytics.events
 
 consumer_groups:
+  admin_audit: jobocate-admin-audit
   notification: jobocate-notification
   search_orchestrator: jobocate-search-orchestrator
   index_builder: jobocate-index-builder
@@ -72,6 +77,13 @@ producers:
       mechanism: direct
   jobocate.candidate.events:
     - service: candidate-service
+      mechanism: outbox
+  jobocate.audit.events:
+    - service: candidate-service
+      mechanism: outbox
+    - service: application-service
+      mechanism: outbox
+    - service: tenant-auth-service
       mechanism: outbox
   jobocate.embedding.request:
     - service: candidate-service
@@ -116,6 +128,10 @@ consumers:
     - service: application-service
       group: jobocate-application-candidate-erasure
       action: erase_candidate_applications  # candidate.erased only (IATS-212)
+  jobocate.audit.events:
+    - service: admin-service
+      group: jobocate-admin-audit
+      action: persist_audit_event  # IATS-216; idempotent on event_id
   jobocate.embedding.request:
     - service: insyght-ai-worker
       group: jobocate-embedding-worker

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://insyght.ai/schemas/audit-event.schema.json",
+  "title": "AuditEvent",
+  "description": "One sensitive action, published to jobocate.audit.events through the producer's outbox (IATS-216). Tenant and actor come from the producer's trusted auth, never from a request body. Metadata holds IDs, counts and short codes only: never resume text, names or contact details.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "action", "entity_type", "occurred_at", "source"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid", "description": "Idempotency key." },
+    "tenant_id": { "type": ["string", "null"], "format": "uuid", "description": "Null only for events with no known firm, such as a failed sign-in for an unknown account." },
+    "actor_user_id": { "type": ["string", "null"], "format": "uuid" },
+    "actor_role": { "type": ["string", "null"], "maxLength": 32 },
+    "action": { "type": "string", "pattern": "^[a-z][a-z_]*(\\.[a-z][a-z_]*)+$", "maxLength": 64, "examples": ["privacy.erase", "auth.sign_in_failed"] },
+    "entity_type": { "type": "string", "pattern": "^[a-z][a-z_]*$", "maxLength": 64 },
+    "entity_id": { "type": ["string", "null"], "format": "uuid" },
+    "request_id": { "type": ["string", "null"], "maxLength": 128 },
+    "source": { "type": "string", "maxLength": 64, "description": "Producing service." },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "metadata": {
+      "type": "object",
+      "maxProperties": 20,
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string", "maxLength": 200 },
+          { "type": "number" },
+          { "type": "boolean" },
+          { "type": "null" }
+        ]
+      }
+    }
+  }
+}
