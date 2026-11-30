@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { ReportsBoard } from '../../../components/reports/ReportsBoard';
 import { readRecruiterConfig, type RecruiterConfig } from '../../../lib/recruiter-config';
@@ -36,6 +37,14 @@ export default async function ReportsPage() {
     <RecruiterShell
       hideNewJob
       title="Reports"
+      actions={
+        <Link
+          href="/recruiter/reports/database-health"
+          className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+        >
+          Database health
+        </Link>
+      }
       subtitle="Your desk over the last 90 days: the funnel, where starts came from, and how often you overrule the agents."
     >
       <ReportsBoard
