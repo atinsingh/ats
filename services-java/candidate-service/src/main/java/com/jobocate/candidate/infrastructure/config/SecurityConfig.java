@@ -34,7 +34,7 @@ public class SecurityConfig {
                                 .hasRole(Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/me/**", "/api/v1/candidates/me/**")
                                 .hasRole(Role.CANDIDATE.name())
-                                .requestMatchers("/api/v1/candidates/**")
+                                .requestMatchers("/api/v1/candidates/**", "/api/v1/imports/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),
                                         Role.HIRING_MANAGER.name(),
