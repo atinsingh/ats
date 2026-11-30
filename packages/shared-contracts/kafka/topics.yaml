@@ -16,6 +16,9 @@
 #                          Consumed by insyght-ai-worker (parse_resume).
 #   - resume.parsed      → emitted by insyght-ai-worker (parse_resume). Consumed by
 #                          candidate-service (review queue).
+#   - candidate.events   → emitted by candidate-service. candidate.erased (IATS-202) after a
+#                          deletion request: consumers must remove their copies of the
+#                          candidate (application-service, search). Consumers: follow-up.
 #   - embedding.request  → request from any service that wants an embedding.
 #   - embedding.ready    → result topic from insyght-ai-worker (embed).
 #   - notification.events → emitted by notification-service after delivery
@@ -30,6 +33,7 @@ topics:
   application_events_dlt: jobocate.application.events.DLT
   resume_raw: jobocate.resume.raw
   resume_parsed: jobocate.resume.parsed
+  candidate_events: jobocate.candidate.events
   embedding_request: jobocate.embedding.request
   embedding_ready: jobocate.embedding.ready
   notification_events: jobocate.notification.events
@@ -66,6 +70,9 @@ producers:
   jobocate.resume.parsed:
     - service: insyght-ai-worker
       mechanism: direct
+  jobocate.candidate.events:
+    - service: candidate-service
+      mechanism: outbox
   jobocate.embedding.request:
     - service: candidate-service
       mechanism: outbox

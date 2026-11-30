@@ -6,6 +6,7 @@ import com.jobocate.platform.security.Role;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -34,7 +35,9 @@ public class SecurityConfig {
                                 .hasRole(Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/me/**", "/api/v1/candidates/me/**")
                                 .hasRole(Role.CANDIDATE.name())
-                                .requestMatchers("/api/v1/candidates/**", "/api/v1/imports/**")
+                                .requestMatchers(HttpMethod.POST, "/api/v1/privacy/requests/*/erase")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
+                                .requestMatchers("/api/v1/candidates/**", "/api/v1/imports/**", "/api/v1/privacy/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),
                                         Role.HIRING_MANAGER.name(),
