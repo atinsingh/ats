@@ -33,6 +33,8 @@ public class FitService {
     public static final int RANK_LIMIT = 50;
     static final int SCAN_LIMIT = 2000;
     static final int EXCERPT_RADIUS = 60;
+    // Same floor as the parser's "no text" check: any real text counts, however short.
+    static final int MIN_READABLE_CHARS = 40;
 
     /** Common spellings of the same skill. Matching any spelling counts. */
     static final Map<String, List<String>> ALIASES = Map.ofEntries(
@@ -154,7 +156,10 @@ public class FitService {
         int chars = c.text() == null ? 0 : c.text().length();
         if (chars == 0) missingInfo.add("No readable resume; scored from the profile only.");
         if ("UNKNOWN".equals(years)) missingInfo.add("Years of experience not found in the resume.");
-        String confidence = chars >= 1500 && !"UNKNOWN".equals(years) ? "HIGH" : chars >= 300 ? "MEDIUM" : "LOW";
+        // Confidence depends on what information exists, never on how long or polished the writing is
+        // (see the fairness check, IATS-207).
+        boolean readable = chars >= MIN_READABLE_CHARS;
+        String confidence = !readable ? "LOW" : "UNKNOWN".equals(years) ? "MEDIUM" : "HIGH";
 
         return new FitResult(c.id(), c.fullName(), score, confidence, matched, missingRequired, missingNice, years,
                 missingInfo, null);
