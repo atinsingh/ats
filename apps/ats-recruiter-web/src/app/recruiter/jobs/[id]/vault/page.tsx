@@ -1,0 +1,63 @@
+import Link from 'next/link';
+import { JobocateHttpError, createJobocateClient, type Job } from '@jobocate/api-sdk';
+import { ErrorBanner, MissingConfig, RecruiterShell } from '../../../../../components/RecruiterShell';
+import { VaultRanker } from '../../../../../components/vault/VaultRanker';
+import { readRecruiterConfig } from '../../../../../lib/recruiter-config';
+import { initialSkills } from '../../../../../lib/vault/vault';
+
+export const dynamic = 'force-dynamic';
+
+/** Rank the firm's own database for this order, with the reasons behind each match. */
+export default async function JobVaultPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const cfg = readRecruiterConfig();
+
+  if (!cfg.jobServiceUrl) {
+    return (
+      <RecruiterShell title="Find in your database">
+        <MissingConfig envName="NEXT_PUBLIC_JOB_SERVICE_URL" example="http://localhost:8082" />
+      </RecruiterShell>
+    );
+  }
+
+  const client = createJobocateClient({ baseUrl: cfg.jobServiceUrl, getTenantId: () => cfg.tenantId });
+  let job: Job | null = null;
+  let error: string | null = null;
+  try {
+    job = await client.jobs.get(id);
+  } catch (e) {
+    error = e instanceof JobocateHttpError && e.status === 404 ? 'This job was not found.' : 'The job could not be loaded.';
+  }
+
+  if (!job) {
+    return (
+      <RecruiterShell title="Find in your database">
+        <ErrorBanner message={error ?? 'The job could not be loaded.'} />
+      </RecruiterShell>
+    );
+  }
+
+  return (
+    <RecruiterShell
+      hideNewJob
+      title="Find in your database"
+      subtitle={`People you already have who fit ${job.title}, with the reasons for each.`}
+      actions={
+        <Link
+          href={`/recruiter/jobs/${job.id}`}
+          className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
+        >
+          Back to job
+        </Link>
+      }
+    >
+      <VaultRanker
+        candidateServiceUrl={cfg.candidateServiceUrl}
+        tenantId={cfg.tenantId}
+        userId={cfg.recruiterUserId}
+        initial={initialSkills(job.skills)}
+        initialMinYears={job.experienceMinYears ?? null}
+      />
+    </RecruiterShell>
+  );
+}
