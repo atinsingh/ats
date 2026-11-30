@@ -70,6 +70,10 @@ public class ApplicationEntity extends AuditableEntity {
     @Column(name = "source", nullable = false)
     private ApplicationSource source = ApplicationSource.DIRECT;
 
+    /** Board or campaign label for the source, for example "indeed". */
+    @Column(name = "source_detail", length = 128)
+    private String sourceDetail;
+
     @NotNull
     @Column(name = "applied_at", nullable = false)
     private Instant appliedAt;
@@ -186,6 +190,14 @@ public class ApplicationEntity extends AuditableEntity {
 
     public ApplicationSource getSource() {
         return source;
+    }
+
+    public String getSourceDetail() {
+        return sourceDetail;
+    }
+
+    public void setSourceDetail(String sourceDetail) {
+        this.sourceDetail = sourceDetail;
     }
 
     public Instant getAppliedAt() {

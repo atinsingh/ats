@@ -128,6 +128,32 @@ public class ApplicationService {
         return entity;
     }
 
+    /**
+     * Submit on behalf of trusted intake (the public apply link, later apply by email and import),
+     * for the given tenant. Same duplicate and idempotency rules as {@link #submit}; also keeps the
+     * board or campaign label. Replaying the idempotency key returns the original unchanged.
+     */
+    @Transactional
+    public ApplicationEntity submitFromIntake(
+            UUID tenantId, SubmitApplicationCommand cmd, String sourceDetail) {
+        UUID previous = TenantContext.currentTenantOrNull();
+        TenantContext.setCurrentTenant(tenantId);
+        try {
+            ApplicationEntity entity = submit(cmd);
+            if (entity.getSourceDetail() == null && sourceDetail != null && !sourceDetail.isBlank()) {
+                String detail = sourceDetail.trim();
+                entity.setSourceDetail(detail.length() <= 128 ? detail : detail.substring(0, 128));
+            }
+            return entity;
+        } finally {
+            if (previous == null) {
+                TenantContext.clear();
+            } else {
+                TenantContext.setCurrentTenant(previous);
+            }
+        }
+    }
+
     /** Recruiter / admin transition to a new status. */
     @Transactional
     public ApplicationEntity transitionTo(

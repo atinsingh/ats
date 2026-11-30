@@ -5,5 +5,7 @@ public enum ApplicationSource {
     DIRECT,
     JOB_BOARD,
     IMPORT,
-    REFERRAL
+    REFERRAL,
+    /** The firm's public apply link for a job. */
+    APPLY_LINK
 }
