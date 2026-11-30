@@ -99,6 +99,7 @@ class PrivacyControllerTest extends IntegrationTestBase {
         UUID[] p = person(tenant);
         String key = db.queryForObject("SELECT s3_key FROM resumes WHERE id = ?", String.class, p[1]);
         assertThat(storage.stored(key)).isPresent();
+        UUID access = request(tenant, p[0], "ACCESS");
         UUID req = request(tenant, p[0], "DELETION");
 
         mvc.perform(as(post("/api/v1/privacy/requests/{id}/erase", req), tenant, "TENANT_ADMIN"))
@@ -119,6 +120,12 @@ class PrivacyControllerTest extends IntegrationTestBase {
                         "SELECT count(*) FROM candidate_event_outbox WHERE partition_key = ? AND event_type LIKE 'resume.%'",
                         Integer.class, p[0].toString()))
                 .isZero();
+        // The person's other open request is answered by the erasure, and has nothing left to export.
+        mvc.perform(as(get("/api/v1/privacy/requests/{id}", access), tenant, "RECRUITER"))
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.requesterContact").doesNotExist());
+        mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", access), tenant, "RECRUITER"))
+                .andExpect(status().isConflict());
         // Erasing twice is refused.
         mvc.perform(as(post("/api/v1/privacy/requests/{id}/erase", req), tenant, "TENANT_ADMIN"))
                 .andExpect(status().isConflict());

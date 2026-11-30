@@ -6,6 +6,7 @@ import com.jobocate.candidate.infrastructure.storage.ResumeStorage;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,8 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Candidate access and deletion requests (IATS-202). Every statement is scoped to the caller's
  * tenant; a request or candidate from another firm is "not found".
  *
- * <p>Erasure deletes the resume files first, then every row this service holds on the person, then
- * the profile, and writes {@code candidate.erased} so other services can remove their copies. The
+ * <p>Erasure deletes every row this service holds on the person and the profile, then the resume
+ * files those rows pointed to, all in one transaction, and writes {@code candidate.erased} so other services can remove their copies. The
  * request row keeps only ids, dates and who handled it.
  */
 @Service
@@ -132,23 +133,29 @@ public class PrivacyService {
             throw new PrivacyException(PrivacyException.Kind.WRONG_STATE, "only an access request has an export");
         }
         MapSqlParameterSource p = params(tenantId).addValue("c", req.candidateProfileId());
+        Integer present = jdbc.queryForObject(
+                "SELECT count(*) FROM candidate_profiles WHERE id = :c AND tenant_id = :t", p, Integer.class);
+        if (present == null || present == 0) {
+            throw new PrivacyException(PrivacyException.Kind.WRONG_STATE, "this person has already been erased");
+        }
         String json = jdbc.queryForObject(
                 """
                 SELECT jsonb_build_object(
                   'generatedAt', now(),
                   'profile', (SELECT to_jsonb(x) - 'version' FROM candidate_profiles x WHERE x.id = :c AND x.tenant_id = :t),
-                  'workExperience', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM candidate_work_experiences x WHERE x.candidate_profile_id = :c),
-                  'education', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM candidate_educations x WHERE x.candidate_profile_id = :c),
-                  'certifications', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM candidate_certifications x WHERE x.candidate_profile_id = :c),
+                  'workExperience', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM candidate_work_experiences x WHERE x.candidate_profile_id = :c AND (x.tenant_id = :t OR x.tenant_id IS NULL)),
+                  'education', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM candidate_educations x WHERE x.candidate_profile_id = :c AND (x.tenant_id = :t OR x.tenant_id IS NULL)),
+                  'certifications', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM candidate_certifications x WHERE x.candidate_profile_id = :c AND (x.tenant_id = :t OR x.tenant_id IS NULL)),
                   'resumes', (SELECT coalesce(jsonb_agg(to_jsonb(x) - 's3_key'), '[]') FROM resumes x WHERE x.candidate_profile_id = :c AND x.tenant_id = :t),
-                  'resumeParsedFields', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM resume_parsed_fields x WHERE x.candidate_profile_id = :c),
+                  'resumeVariants', (SELECT coalesce(jsonb_agg(to_jsonb(x) - 's3_key'), '[]') FROM resume_variants x WHERE x.candidate_profile_id = :c AND (x.tenant_id = :t OR x.tenant_id IS NULL)),
+                  'resumeParsedFields', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM resume_parsed_fields x WHERE x.resume_id IN (SELECT id FROM resumes WHERE candidate_profile_id = :c AND tenant_id = :t)),
                   'consentRecords', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM consent_records x WHERE x.candidate_profile_id = :c AND x.tenant_id = :t)
                 )::text
                 """,
                 p,
                 String.class);
         if ("OPEN".equals(req.status())) {
-            complete(tenantId, userId, requestId, false);
+            complete(tenantId, userId, requestId);
         }
         return json;
     }
@@ -163,37 +170,50 @@ public class PrivacyService {
         UUID candidate = req.candidateProfileId();
         MapSqlParameterSource p = params(tenantId).addValue("c", candidate).addValue("cs", candidate.toString());
 
-        // Files first: if storage fails nothing else is touched, and the request stays open to retry.
-        List<String> keys = jdbc.queryForList(
+        // Lock the profile so a concurrent change to this person waits for the erase to finish.
+        jdbc.queryForList("SELECT id FROM candidate_profiles WHERE id = :c AND tenant_id = :t FOR UPDATE", p);
+
+        // Child tables have a nullable tenant_id and no foreign keys, so every statement keeps to this
+        // tenant (or to rows with no tenant that belong to this tenant's profile).
+        String own = "candidate_profile_id = :c AND (tenant_id = :t OR tenant_id IS NULL)";
+        String ownResumes = "SELECT id FROM resumes WHERE candidate_profile_id = :c AND tenant_id = :t";
+        jdbc.update("DELETE FROM resume_processed_events WHERE resume_id IN (" + ownResumes + ")", p);
+        jdbc.update("DELETE FROM resume_parsed_fields WHERE resume_id IN (" + ownResumes + ")", p);
+        List<String> keys = new ArrayList<>();
+        keys.addAll(jdbc.queryForList("DELETE FROM resume_variants WHERE " + own + " RETURNING s3_key", p, String.class));
+        keys.addAll(jdbc.queryForList(
+                "DELETE FROM resumes WHERE candidate_profile_id = :c AND tenant_id = :t RETURNING s3_key", p, String.class));
+        jdbc.update("DELETE FROM candidate_work_experiences WHERE " + own, p);
+        jdbc.update("DELETE FROM candidate_educations WHERE " + own, p);
+        jdbc.update("DELETE FROM candidate_certifications WHERE " + own, p);
+        jdbc.update("DELETE FROM consent_records WHERE candidate_profile_id = :c AND tenant_id = :t", p);
+        // Old resume events carry the original filename, which can contain the person's name.
+        jdbc.update("DELETE FROM candidate_event_outbox WHERE tenant_id = :t AND partition_key = :cs AND event_type LIKE 'resume.%'", p);
+        jdbc.update("DELETE FROM candidate_profiles WHERE id = :c AND tenant_id = :t", p);
+        // Keep proof the requests were answered, without the requester's details. A deletion answers
+        // every other open request for the same person too.
+        jdbc.update(
                 """
-                SELECT s3_key FROM resumes WHERE candidate_profile_id = :c AND tenant_id = :t AND s3_key IS NOT NULL
-                UNION SELECT s3_key FROM resume_variants WHERE candidate_profile_id = :c AND s3_key IS NOT NULL
+                UPDATE privacy_requests SET requester_contact = NULL, note = NULL,
+                       status = CASE WHEN status = 'OPEN' THEN 'COMPLETED' ELSE status END,
+                       completed_at = coalesce(completed_at, now()),
+                       handled_by_user_id = coalesce(handled_by_user_id, :user)
+                 WHERE tenant_id = :t AND candidate_profile_id = :c
                 """,
-                p,
-                String.class);
-        // Keys come only from this tenant's rows (the candidate was checked against the tenant above).
+                p.addValue("user", userId));
+
+        // Files last, still inside the transaction: the keys are exactly the rows deleted above. If a
+        // delete fails, the rows roll back and the request stays open. Deleting a missing object is a
+        // no-op in S3, so retrying the erase finishes the job.
         for (String key : keys) {
+            if (key == null) continue;
             try {
                 storage.deleteObject(key);
             } catch (RuntimeException e) {
                 throw new PrivacyException(PrivacyException.Kind.STORAGE_FAILURE, "could not delete a resume file; try again");
             }
         }
-
-        jdbc.update("DELETE FROM resume_processed_events WHERE resume_id IN (SELECT id FROM resumes WHERE candidate_profile_id = :c AND tenant_id = :t)", p);
-        jdbc.update("DELETE FROM resume_parsed_fields WHERE candidate_profile_id = :c", p);
-        jdbc.update("DELETE FROM resume_variants WHERE candidate_profile_id = :c", p);
-        jdbc.update("DELETE FROM resumes WHERE candidate_profile_id = :c AND tenant_id = :t", p);
-        jdbc.update("DELETE FROM candidate_work_experiences WHERE candidate_profile_id = :c", p);
-        jdbc.update("DELETE FROM candidate_educations WHERE candidate_profile_id = :c", p);
-        jdbc.update("DELETE FROM candidate_certifications WHERE candidate_profile_id = :c", p);
-        jdbc.update("DELETE FROM consent_records WHERE candidate_profile_id = :c AND tenant_id = :t", p);
-        // Old resume events carry the original filename, which can contain the person's name.
-        jdbc.update("DELETE FROM candidate_event_outbox WHERE tenant_id = :t AND partition_key = :cs AND event_type LIKE 'resume.%'", p);
-        jdbc.update("DELETE FROM candidate_profiles WHERE id = :c AND tenant_id = :t", p);
-        // Keep proof the requests were answered, without the requester's details.
-        jdbc.update("UPDATE privacy_requests SET requester_contact = NULL, note = NULL WHERE tenant_id = :t AND candidate_profile_id = :c", p);
-        complete(tenantId, userId, requestId, true);
+        log.info("privacy request {} completed (erased)", requestId);
         publishErased(tenantId, candidate);
         return get(tenantId, requestId);
     }
@@ -213,11 +233,11 @@ public class PrivacyService {
         return get(tenantId, requestId);
     }
 
-    private void complete(UUID tenantId, UUID userId, UUID requestId, boolean erased) {
+    private void complete(UUID tenantId, UUID userId, UUID requestId) {
         jdbc.update(
                 "UPDATE privacy_requests SET status = 'COMPLETED', completed_at = now(), handled_by_user_id = :user WHERE tenant_id = :t AND id = :id",
                 params(tenantId).addValue("id", requestId).addValue("user", userId));
-        log.info("privacy request {} completed (erased={})", requestId, erased);
+        log.info("privacy request {} completed", requestId);
     }
 
     private void publishErased(UUID tenantId, UUID candidateId) {
