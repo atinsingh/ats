@@ -8,7 +8,7 @@ import { representativeProposals } from '../../../lib/review/representative';
 export const dynamic = 'force-dynamic';
 
 export default async function ReviewPage() {
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const live = await loadLiveProposals(cfg);
   return (
     <RecruiterShell
@@ -19,7 +19,7 @@ export default async function ReviewPage() {
       {live && cfg.applicationServiceUrl ? (
         <LiveReviewQueue
           proposals={live}
-          apiBase={cfg.applicationServiceUrl}
+          apiBase={cfg.browser.application}
           tenantId={cfg.tenantId}
           userId={cfg.recruiterUserId}
         />

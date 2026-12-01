@@ -29,7 +29,7 @@ services:
       retries: 10
 
   redpanda:
-    image: docker.redpanda.com/redpandadata/redpanda:v24.3.11
+    image: redpandadata/redpanda:v24.3.11
     command:
       - redpanda
       - start
@@ -60,6 +60,8 @@ services:
     environment:
       - discovery.type=single-node
       - plugins.security.disabled=true
+      # 2.12+ refuses to start without an admin password unless the demo security setup is skipped.
+      - DISABLE_INSTALL_DEMO_CONFIG=true
       - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
     ports:
       - "9200:9200"
@@ -72,36 +74,25 @@ services:
       timeout: 10s
       retries: 15
 
+  # MinIO stopped publishing minio/minio and minio/mc on Docker Hub (late 2025). This image is the
+  # last Bitnami build and creates the resume bucket itself. Fine for local and internal testing;
+  # hosted environments use real S3 instead.
   minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+    image: bitnamilegacy/minio:2025.7.23
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minio}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minio12345}
+      MINIO_DEFAULT_BUCKETS: ${S3_BUCKET_RESUMES:-jobocate-resumes}
     ports:
       - "9000:9000"
       - "9001:9001"
     volumes:
-      - minio_data:/data
+      - minio_data:/bitnami/minio/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 10s
       timeout: 5s
       retries: 5
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 $${MINIO_ROOT_USER:-minio} $${MINIO_ROOT_PASSWORD:-minio12345} &&
-      mc mb -p local/${S3_BUCKET_RESUMES:-jobocate-resumes} || true
-      "
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minio}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minio12345}
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.118.0

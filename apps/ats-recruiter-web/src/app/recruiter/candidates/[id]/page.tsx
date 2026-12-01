@@ -26,7 +26,7 @@ export default async function CandidateDetailPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
 
   if (!cfg.candidateServiceUrl) {
     return (
@@ -42,11 +42,13 @@ export default async function CandidateDetailPage({
   const candidateClient = createJobocateClient({
     baseUrl: cfg.candidateServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
   const appClient = cfg.applicationServiceUrl
     ? createJobocateClient({
         baseUrl: cfg.applicationServiceUrl,
         getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
       })
     : null;
 
@@ -140,7 +142,7 @@ export default async function CandidateDetailPage({
               ) : null}
               <div className="mt-4">
                 <ApplicationStatusActions
-                  apiBase={cfg.applicationServiceUrl}
+                  apiBase={cfg.browser.application}
                   tenantId={cfg.tenantId}
                   applicationId={application.id}
                   current={application.status}

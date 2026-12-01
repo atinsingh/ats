@@ -1,0 +1,11 @@
+# Runtime-only image for a Spring Boot service whose jar was already built on the host
+# (`./gradlew bootJar`). Used by the internal test environment so images build without
+# Gradle or Maven access inside Docker. Build from the repository root.
+FROM eclipse-temurin:21-jre
+ARG SERVICE_DIR
+WORKDIR /app
+COPY ${SERVICE_DIR}/build/libs/*-SNAPSHOT.jar /app/app.jar
+RUN useradd --system --uid 10001 app && chown app /app/app.jar
+USER app
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=60.0"
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

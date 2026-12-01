@@ -99,7 +99,9 @@ public class TenantIdentityFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext()
                     .setAuthentication(
                             new JobocateAuthentication(id.userId(), id.tenantId(), id.roles()));
-            filterChain.doFilter(request, response);
+            // Controllers read the acting person from X-Jobocate-User-Id. Pin it to the resolved
+            // identity so a signed-in caller can neither omit it nor name someone else.
+            filterChain.doFilter(new ActingUserRequest(request, id.userId()), response);
         } catch (MissingTenantException ex) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, ex.getMessage());
         } catch (JwtException | IllegalArgumentException ex) {
@@ -219,6 +221,42 @@ public class TenantIdentityFilter extends OncePerRequestFilter {
 
     public static byte[] devSecret() {
         return "jobocate-local-jwt-secret-change-me!!!".getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** Replaces any client-sent X-Jobocate-User-Id with the resolved user (or removes it). */
+    static final class ActingUserRequest extends jakarta.servlet.http.HttpServletRequestWrapper {
+        private final String userId;
+
+        ActingUserRequest(HttpServletRequest request, UUID userId) {
+            super(request);
+            this.userId = userId == null ? null : userId.toString();
+        }
+
+        private static boolean isUserHeader(String name) {
+            return DEV_USER_HEADER.equalsIgnoreCase(name);
+        }
+
+        @Override
+        public String getHeader(String name) {
+            return isUserHeader(name) ? userId : super.getHeader(name);
+        }
+
+        @Override
+        public java.util.Enumeration<String> getHeaders(String name) {
+            if (!isUserHeader(name)) return super.getHeaders(name);
+            return java.util.Collections.enumeration(userId == null ? List.of() : List.of(userId));
+        }
+
+        @Override
+        public java.util.Enumeration<String> getHeaderNames() {
+            List<String> names = new java.util.ArrayList<>();
+            for (var e = super.getHeaderNames(); e.hasMoreElements(); ) {
+                String n = e.nextElement();
+                if (!isUserHeader(n)) names.add(n);
+            }
+            if (userId != null) names.add(DEV_USER_HEADER);
+            return java.util.Collections.enumeration(names);
+        }
     }
 
     private record ResolvedIdentity(UUID tenantId, UUID userId, Set<Role> roles) {}

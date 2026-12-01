@@ -27,6 +27,7 @@ export function recruiterClient(cfg: RecruiterConfig, baseUrl: string) {
   return createJobocateClient({
     baseUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
     getUserId: () => cfg.recruiterUserId,
   });
 }

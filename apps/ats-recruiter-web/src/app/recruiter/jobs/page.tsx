@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function JobsListPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   if (!cfg.jobServiceUrl) {
     return (
       <RecruiterShell title="Jobs">
@@ -27,6 +27,7 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
   const client = createJobocateClient({
     baseUrl: cfg.jobServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
 
   let jobs: Job[] = [];

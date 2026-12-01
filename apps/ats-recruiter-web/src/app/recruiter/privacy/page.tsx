@@ -15,7 +15,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Access and deletion requests, and the retention rule, for the firm's own database. */
 export default async function PrivacyPage({ searchParams }: { searchParams: Promise<{ candidate?: string }> }) {
   const { candidate } = await searchParams;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const title = 'Privacy';
   const subtitle = 'Answer access and deletion requests on time, and keep resumes only as long as your rule allows.';
 
@@ -28,7 +28,7 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
   }
 
   const base = cfg.candidateServiceUrl.replace(/\/$/, '');
-  const headers = { 'X-Jobocate-Tenant-Id': cfg.tenantId, 'X-Jobocate-User-Id': cfg.recruiterUserId };
+  const headers = cfg.headers;
   async function get<T>(path: string): Promise<{ data: T | null; status: number }> {
     try {
       const res = await fetch(`${base}${path}`, { headers, cache: 'no-store' });
@@ -58,7 +58,7 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
     <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
       {wanted && !person?.data ? <ErrorBanner message="That person was not found, so no request form is shown." /> : null}
       <PrivacyDesk
-        baseUrl={base}
+        baseUrl={cfg.browser.candidate}
         tenantId={cfg.tenantId}
         userId={cfg.recruiterUserId}
         initialRequests={requests.data}

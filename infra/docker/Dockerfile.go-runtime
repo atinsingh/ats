@@ -1,0 +1,8 @@
+# Runtime-only image for a Go service binary built on the host (CGO_ENABLED=0). Used by the
+# internal test environment. Build from the repository root.
+ARG BASE=alpine:3.20
+FROM ${BASE}
+ARG BIN_PATH
+COPY ${BIN_PATH} /service
+USER 10001
+ENTRYPOINT ["/service"]

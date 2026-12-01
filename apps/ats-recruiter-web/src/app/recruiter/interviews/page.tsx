@@ -18,7 +18,7 @@ const FIRM_TIME_ZONE = 'America/Toronto';
 export default async function InterviewsPage() {
   // Calendars and the scorecard form are not connected yet, so the time finder and the scorecard
   // stay labelled samples. The week agenda is real whenever application-service answers.
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const now = new Date();
   const days = businessDays(now, FIRM_TIME_ZONE, 5);
   const live = await loadAgenda(cfg);

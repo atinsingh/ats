@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export default async function SubmittalsPage() {
   // Real submittals whenever application-service answers, with names looked up from the
   // candidate and job services. Otherwise the page falls back to labelled representative data.
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const now = new Date();
   const live = await loadSubmittals(cfg);
   return (

@@ -20,7 +20,7 @@ export default async function JobDetailPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
 
   if (!cfg.jobServiceUrl) {
     return (
@@ -33,6 +33,7 @@ export default async function JobDetailPage({
   const client = createJobocateClient({
     baseUrl: cfg.jobServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
 
   let job: Job | null = null;
@@ -142,7 +143,7 @@ export default async function JobDetailPage({
             </dl>
           </div>
           <JobActions
-            apiBase={cfg.jobServiceUrl}
+            apiBase={cfg.browser.job}
             tenantId={cfg.tenantId}
             jobId={job.id}
             status={job.status}

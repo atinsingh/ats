@@ -17,7 +17,7 @@ const back = (
 
 /** How healthy the firm's own candidate database is: size, readability, duplicates, contact gaps, privacy. */
 export default async function DatabaseHealthPage() {
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const title = 'Database health';
   const subtitle = 'What you own, what we can read and rate, and what needs a closer look.';
 
@@ -33,7 +33,7 @@ export default async function DatabaseHealthPage() {
   let problem = '';
   try {
     const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/reports/database-health`, {
-      headers: { 'X-Jobocate-Tenant-Id': cfg.tenantId, 'X-Jobocate-User-Id': cfg.recruiterUserId },
+      headers: cfg.headers,
       cache: 'no-store',
     });
     if (res.ok) report = (await res.json()) as HealthReport;
