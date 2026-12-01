@@ -111,6 +111,9 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
         jdbc.update(
                 "INSERT INTO interview_feedback (id, interview_id, application_id, tenant_id, interviewer_user_id, summary) VALUES (:id, :i, :a, :t, :u, 'Strong')",
                 new MapSqlParameterSource("id", UUID.randomUUID()).addValue("i", i).addValue("a", a).addValue("t", t).addValue("u", UUID.randomUUID()));
+        jdbc.update(
+                "INSERT INTO interview_interviewers (id, tenant_id, interview_id, user_id) VALUES (:id, :t, :i, :u)",
+                new MapSqlParameterSource("id", UUID.randomUUID()).addValue("t", t).addValue("i", i).addValue("u", UUID.randomUUID()));
     }
 
     private void offer(UUID t, UUID a) {
