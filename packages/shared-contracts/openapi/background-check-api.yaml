@@ -125,7 +125,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Settings' }
     put:
-      summary: Change the firm's partner settings (TENANT_ADMIN, COMPLIANCE_ADMIN). Null fields stay.
+      summary: Change the firm's partner settings. Null fields stay.
+      description: 'Firm admins (TENANT_ADMIN, COMPLIANCE_ADMIN) change the waiting period only. Insyght resells one partner account, so provider and providerGroupId need SUPER_ADMIN (Insyght staff).'
       operationId: saveBackgroundCheckSettings
       requestBody:
         required: true
@@ -143,6 +144,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Settings' }
+        '403': { description: 'Not a firm admin, or a firm admin tried to change the partner or group.' }
 
 components:
   securitySchemes:
