@@ -247,7 +247,7 @@ class BackgroundCheckControllerTest extends IntegrationTestBase {
     }
 
     @Test
-    void firmAdminsChooseThePartnerAndWaitingPeriod() throws Exception {
+    void firmAdminsSetTheWaitingPeriodAndInsyghtSetsThePartnerGroup() throws Exception {
         UUID tenant = UUID.randomUUID();
         mvc.perform(as(get("/api/v1/background-checks/settings"), tenant, "RECRUITER"))
                 .andExpect(status().isOk())
@@ -259,16 +259,28 @@ class BackgroundCheckControllerTest extends IntegrationTestBase {
         mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "RECRUITER")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
+        // Insyght resells one partner account, so a firm admin cannot point the firm at a group.
         mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "TENANT_ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "TENANT_ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"provider\":\"mock\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "SUPER_ADMIN")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.providerGroupId").value("grp-123"))
                 .andExpect(jsonPath("$.adverseWaitBusinessDays").value(7))
                 .andExpect(jsonPath("$.saved").value(true));
         mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "TENANT_ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"adverseWaitBusinessDays\":10}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.providerGroupId").value("grp-123"))
+                .andExpect(jsonPath("$.adverseWaitBusinessDays").value(10));
+        mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "TENANT_ADMIN")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"adverseWaitBusinessDays\":0}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "TENANT_ADMIN")
+        mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "SUPER_ADMIN")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"provider\":\"nobody\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("BACKGROUND_CHECK_NOT_CONFIGURED"));
