@@ -396,11 +396,36 @@ export type InterviewFeedback = {
   interviewId: string;
   applicationId: string;
   interviewerUserId: string;
+  kitId?: string | null;
   overallScore?: number | null;
   recommendation?: InterviewRecommendation | null;
-  scores: { area: string; score: number; note?: string | null }[];
+  /** With a kit: area = focus area key, score 1 to 4 or null (not assessed). */
+  scores: { area: string; score: number | null; note?: string | null }[];
   summary?: string | null;
   submittedAt: string;
+};
+
+export type InterviewPanelStatus = {
+  interviewId: string;
+  interviewers: { userId: string; submitted: boolean }[];
+  /** True when the caller is on the panel and has not submitted yet. */
+  hiddenUntilYouSubmit: boolean;
+};
+
+export type InterviewDebriefRound = {
+  interviewId: string;
+  kitId?: string | null;
+  kitName?: string | null;
+  scheduledStart: string;
+  status: InterviewStatus;
+  interviewers: { userId: string; submitted: boolean }[];
+  hiddenUntilYouSubmit: boolean;
+  areas: {
+    key: string;
+    name: string;
+    scores: { interviewerUserId: string; score: number | null; note?: string | null }[];
+  }[];
+  scorecards: InterviewFeedback[];
 };
 
 export type ApplicationSummary = {
@@ -931,7 +956,7 @@ export function createJobocateClient(options: JobocateClientOptions) {
         input: {
           overallScore?: number;
           recommendation?: InterviewRecommendation;
-          scores?: { area: string; score: number; note?: string }[];
+          scores?: { area: string; score: number | null; note?: string }[];
           summary?: string;
         },
       ) =>
@@ -939,6 +964,19 @@ export function createJobocateClient(options: JobocateClientOptions) {
           method: 'POST',
           body: JSON.stringify(input),
         }),
+      panel: (id: string) =>
+        request<InterviewPanelStatus>(`/api/v1/interviews/${encodeURIComponent(id)}/panel`),
+      setPanel: (id: string, userIds: string[]) =>
+        request<InterviewPanelStatus>(`/api/v1/interviews/${encodeURIComponent(id)}/panel`, {
+          method: 'PUT',
+          body: JSON.stringify({ userIds }),
+        }),
+      /** Ended interviews where the signed-in user still owes a scorecard. */
+      scorecardsDue: () => request<InterviewRecord[]>(`/api/v1/interviews/scorecards-due`),
+      debrief: (applicationId: string) =>
+        request<InterviewDebriefRound[]>(
+          `/api/v1/interviews/debrief?applicationId=${encodeURIComponent(applicationId)}`,
+        ),
     },
     interviewKits: {
       /** A job's interview loop in round order. Recruiter roles only. */

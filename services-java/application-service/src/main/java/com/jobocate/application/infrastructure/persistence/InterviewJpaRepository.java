@@ -23,4 +23,6 @@ public interface InterviewJpaRepository extends JpaRepository<InterviewEntity, U
 
     List<InterviewEntity> findByTenantIdAndApplicationIdOrderByScheduledStartAsc(
             UUID tenantId, UUID applicationId);
+
+    List<InterviewEntity> findByTenantIdAndIdIn(UUID tenantId, Collection<UUID> ids);
 }

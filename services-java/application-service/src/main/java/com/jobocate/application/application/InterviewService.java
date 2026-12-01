@@ -1,7 +1,5 @@
 package com.jobocate.application.application;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobocate.application.domain.ApplicationErrorCodes;
 import com.jobocate.application.domain.ApplicationException;
 import com.jobocate.application.infrastructure.persistence.ApplicationEntity;
@@ -9,9 +7,6 @@ import com.jobocate.application.infrastructure.persistence.ApplicationJpaReposit
 import com.jobocate.application.infrastructure.persistence.InterviewEntity;
 import com.jobocate.application.infrastructure.persistence.InterviewEntity.InterviewStatus;
 import com.jobocate.application.infrastructure.persistence.InterviewEntity.InterviewType;
-import com.jobocate.application.infrastructure.persistence.InterviewFeedbackEntity;
-import com.jobocate.application.infrastructure.persistence.InterviewFeedbackEntity.Recommendation;
-import com.jobocate.application.infrastructure.persistence.InterviewFeedbackJpaRepository;
 import com.jobocate.application.infrastructure.persistence.InterviewJpaRepository;
 import com.jobocate.platform.tenant.TenantContext;
 import java.time.Duration;
@@ -39,22 +34,16 @@ public class InterviewService {
             EnumSet.of(InterviewStatus.SCHEDULED, InterviewStatus.RESCHEDULED);
 
     private final InterviewJpaRepository interviews;
-    private final InterviewFeedbackJpaRepository feedback;
     private final ApplicationJpaRepository applications;
     private final InterviewKitService kits;
-    private final ObjectMapper json;
 
     public InterviewService(
             InterviewJpaRepository interviews,
-            InterviewFeedbackJpaRepository feedback,
             ApplicationJpaRepository applications,
-            InterviewKitService kits,
-            ObjectMapper json) {
+            InterviewKitService kits) {
         this.interviews = interviews;
-        this.feedback = feedback;
         this.applications = applications;
         this.kits = kits;
-        this.json = json;
     }
 
     public record ScheduleCommand(
@@ -76,14 +65,6 @@ public class InterviewService {
             this(applicationId, type, start, end, location, meetingUrl, null);
         }
     }
-
-    public record AreaScore(String area, int score, String note) {}
-
-    public record FeedbackCommand(
-            Integer overallScore,
-            Recommendation recommendation,
-            List<AreaScore> scores,
-            String summary) {}
 
     @Transactional
     public InterviewEntity schedule(ScheduleCommand cmd, UUID actorUserId) {
@@ -171,52 +152,10 @@ public class InterviewService {
         return interviews.save(entity);
     }
 
-    @Transactional
-    public InterviewFeedbackEntity submitFeedback(
-            UUID interviewId, FeedbackCommand cmd, UUID interviewerUserId) {
-        if (interviewerUserId == null) {
-            throw invalid("A scorecard needs the interviewer's user id");
-        }
-        if (cmd.overallScore() != null && (cmd.overallScore() < 1 || cmd.overallScore() > 5)) {
-            throw invalid("The overall score must be from 1 to 5");
-        }
-        List<AreaScore> scores = cmd.scores() == null ? List.of() : cmd.scores();
-        for (AreaScore s : scores) {
-            if (s.area() == null || s.area().isBlank() || s.score() < 1 || s.score() > 5) {
-                throw invalid("Each area needs a name and a score from 1 to 5");
-            }
-        }
-        InterviewEntity interview = load(interviewId);
-        if (interview.getStatus() == InterviewStatus.CANCELLED) {
-            throw new ApplicationException(
-                    ApplicationErrorCodes.INTERVIEW_INVALID_STATE,
-                    HttpStatus.CONFLICT,
-                    "Cannot score a cancelled interview");
-        }
-        String structured;
-        try {
-            structured = json.writeValueAsString(java.util.Map.of("scores", scores));
-        } catch (JsonProcessingException e) {
-            throw invalid("Could not read the area scores");
-        }
-        return feedback.save(
-                new InterviewFeedbackEntity(
-                        UUID.randomUUID(),
-                        interview.getId(),
-                        interview.getApplicationId(),
-                        interview.getTenantId(),
-                        interviewerUserId,
-                        cmd.overallScore() == null ? null : cmd.overallScore().shortValue(),
-                        cmd.recommendation(),
-                        structured,
-                        blankToNull(cmd.summary())));
-    }
-
+    /** Loads an interview of the caller's tenant, or 404. */
     @Transactional(readOnly = true)
-    public List<InterviewFeedbackEntity> listFeedback(UUID interviewId) {
-        InterviewEntity interview = load(interviewId);
-        return feedback.findByTenantIdAndInterviewIdOrderBySubmittedAtAsc(
-                interview.getTenantId(), interview.getId());
+    public InterviewEntity get(UUID id) {
+        return load(id);
     }
 
     private InterviewEntity load(UUID id) {
