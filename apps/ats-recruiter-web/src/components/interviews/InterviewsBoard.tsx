@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useMemo, useState } from 'react';
 import { Button, Icon, cn } from '@jobocate/ui';
 
@@ -256,7 +258,13 @@ export function InterviewsBoard({
               {agenda.map((i) => (
                 <li key={i.id} className="flex flex-col gap-1 py-3 first:pt-0">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium">{i.title}</span>
+                    {liveAgenda ? (
+                      <Link href={`/recruiter/interviews/${i.id}`} className="text-sm font-medium hover:underline">
+                        {i.title}
+                      </Link>
+                    ) : (
+                      <span className="text-sm font-medium">{i.title}</span>
+                    )}
                     <span
                       className={cn(
                         'shrink-0 rounded-sm px-2 py-0.5 text-caption font-semibold',

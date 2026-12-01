@@ -195,7 +195,14 @@ class ScorecardControllerTest extends IntegrationTestBase {
         as(RECRUITER, s.tenant(), put("/api/v1/interviews/{id}/panel", s.interview()), Map.of("userIds", eleven))
                 .andExpect(status().isBadRequest());
 
+        as(RECRUITER, s.tenant(), get("/api/v1/interviews/{id}", s.interview()), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kitId").value(s.kit()))
+                .andExpect(jsonPath("$.applicationId").value(s.app()));
+
         UUID other = UUID.randomUUID();
+        as(RECRUITER, other, get("/api/v1/interviews/{id}", s.interview()), null)
+                .andExpect(status().isNotFound());
         as(RECRUITER, other, put("/api/v1/interviews/{id}/panel", s.interview()), Map.of("userIds", List.of(ANA)))
                 .andExpect(status().isNotFound());
         as(RECRUITER, other, get("/api/v1/interviews/debrief").param("applicationId", s.app()), null)

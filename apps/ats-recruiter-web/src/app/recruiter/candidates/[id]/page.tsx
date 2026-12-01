@@ -97,6 +97,22 @@ export default async function CandidateDetailPage({
               Background check
             </Link>
           ) : null}
+          {application ? (
+            <>
+              <Link
+                href={`/recruiter/interviews/offer?application=${application.id}&candidate=${candidate.id}`}
+                className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
+              >
+                Offer interview times
+              </Link>
+              <Link
+                href={`/recruiter/interviews/debrief?application=${application.id}&candidate=${candidate.id}`}
+                className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
+              >
+                Interview debrief
+              </Link>
+            </>
+          ) : null}
           <Link
             href={`/recruiter/privacy?candidate=${candidate.id}`}
             className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"

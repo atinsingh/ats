@@ -983,6 +983,8 @@ export function createJobocateClient(options: JobocateClientOptions) {
           method: 'POST',
           body: JSON.stringify(input),
         }),
+      get: (id: string) =>
+        request<InterviewRecord>(`/api/v1/interviews/${encodeURIComponent(id)}`),
       cancel: (id: string, reason: string) =>
         request<InterviewRecord>(`/api/v1/interviews/${encodeURIComponent(id)}/cancel`, {
           method: 'POST',
