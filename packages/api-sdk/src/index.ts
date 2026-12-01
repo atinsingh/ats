@@ -355,7 +355,38 @@ export type InterviewRecord = {
   location?: string | null;
   meetingUrl?: string | null;
   cancellationReason?: string | null;
+  kitId?: string | null;
   createdAt?: string | null;
+};
+
+/** One focus area of an interview kit: what to assess, questions, and a 1 to 4 rubric. */
+export type InterviewFocusArea = {
+  key: string;
+  name: string;
+  description?: string | null;
+  questions: string[];
+  rubric: { '1': string; '2': string; '3': string; '4': string };
+};
+
+/** One interview round. jobId null means a library kit. */
+export type InterviewKit = {
+  id: string;
+  jobId?: string | null;
+  name: string;
+  position: number;
+  interviewType: InterviewType;
+  durationMinutes: number;
+  focusAreas: InterviewFocusArea[];
+  updatedAt?: string | null;
+};
+
+export type InterviewKitInput = {
+  jobId?: string | null;
+  name: string;
+  position?: number;
+  interviewType: InterviewType;
+  durationMinutes?: number;
+  focusAreas: InterviewFocusArea[];
 };
 
 export type InterviewRecommendation = 'STRONG_HIRE' | 'HIRE' | 'NO_HIRE' | 'STRONG_NO_HIRE';
@@ -882,6 +913,7 @@ export function createJobocateClient(options: JobocateClientOptions) {
         scheduledEnd: string;
         location?: string;
         meetingUrl?: string;
+        kitId?: string;
       }) =>
         request<InterviewRecord>(`/api/v1/interviews`, {
           method: 'POST',
@@ -907,6 +939,32 @@ export function createJobocateClient(options: JobocateClientOptions) {
           method: 'POST',
           body: JSON.stringify(input),
         }),
+    },
+    interviewKits: {
+      /** A job's interview loop in round order. Recruiter roles only. */
+      forJob: (jobId: string) =>
+        request<InterviewKit[]>(`/api/v1/interview-kits?jobId=${encodeURIComponent(jobId)}`),
+      /** The firm's kit library (kits without a job), by name. */
+      library: () => request<InterviewKit[]>(`/api/v1/interview-kits`),
+      get: (id: string) =>
+        request<InterviewKit>(`/api/v1/interview-kits/${encodeURIComponent(id)}`),
+      create: (input: InterviewKitInput) =>
+        request<InterviewKit>(`/api/v1/interview-kits`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      update: (id: string, input: InterviewKitInput) =>
+        request<InterviewKit>(`/api/v1/interview-kits/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        }),
+      copyToJob: (id: string, jobId: string) =>
+        request<InterviewKit>(`/api/v1/interview-kits/${encodeURIComponent(id)}/copy`, {
+          method: 'POST',
+          body: JSON.stringify({ jobId }),
+        }),
+      remove: (id: string) =>
+        request<void>(`/api/v1/interview-kits/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     },
     savedJobs: {
       mine: () => request<SavedJob[]>(`/api/v1/candidates/me/saved-jobs`),

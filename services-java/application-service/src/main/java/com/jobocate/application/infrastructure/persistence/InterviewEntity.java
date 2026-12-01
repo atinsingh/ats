@@ -60,6 +60,9 @@ public class InterviewEntity extends AuditableEntity {
     @Column(name = "cancellation_reason")
     private String cancellationReason;
 
+    @Column(name = "kit_id")
+    private UUID kitId;
+
     public enum InterviewType {
         PHONE,
         VIDEO,
@@ -141,6 +144,14 @@ public class InterviewEntity extends AuditableEntity {
 
     public InterviewStatus getStatus() {
         return status;
+    }
+
+    public UUID getKitId() {
+        return kitId;
+    }
+
+    public void setKitId(UUID kitId) {
+        this.kitId = kitId;
     }
 
     public String getCancellationReason() {

@@ -41,16 +41,19 @@ public class InterviewService {
     private final InterviewJpaRepository interviews;
     private final InterviewFeedbackJpaRepository feedback;
     private final ApplicationJpaRepository applications;
+    private final InterviewKitService kits;
     private final ObjectMapper json;
 
     public InterviewService(
             InterviewJpaRepository interviews,
             InterviewFeedbackJpaRepository feedback,
             ApplicationJpaRepository applications,
+            InterviewKitService kits,
             ObjectMapper json) {
         this.interviews = interviews;
         this.feedback = feedback;
         this.applications = applications;
+        this.kits = kits;
         this.json = json;
     }
 
@@ -60,7 +63,19 @@ public class InterviewService {
             Instant start,
             Instant end,
             String location,
-            String meetingUrl) {}
+            String meetingUrl,
+            UUID kitId) {
+
+        public ScheduleCommand(
+                UUID applicationId,
+                InterviewType type,
+                Instant start,
+                Instant end,
+                String location,
+                String meetingUrl) {
+            this(applicationId, type, start, end, location, meetingUrl, null);
+        }
+    }
 
     public record AreaScore(String area, int score, String note) {}
 
@@ -105,6 +120,9 @@ public class InterviewService {
                         cmd.end());
         entity.setLocation(blankToNull(cmd.location()));
         entity.setMeetingUrl(blankToNull(cmd.meetingUrl()));
+        if (cmd.kitId() != null) {
+            entity.setKitId(kits.requireUsableFor(cmd.kitId(), app.getJobId()).getId());
+        }
         entity.setCreatedByUserId(actorUserId);
         entity.setUpdatedByUserId(actorUserId);
         return interviews.save(entity);

@@ -54,7 +54,8 @@ public class InterviewController {
                                 body.scheduledStart(),
                                 body.scheduledEnd(),
                                 body.location(),
-                                body.meetingUrl()),
+                                body.meetingUrl(),
+                                body.kitId()),
                         actorUserId));
     }
 
@@ -129,7 +130,8 @@ public class InterviewController {
             @NotNull Instant scheduledStart,
             @NotNull Instant scheduledEnd,
             String location,
-            String meetingUrl) {}
+            String meetingUrl,
+            UUID kitId) {}
 
     public record CancelRequest(String reason) {}
 
@@ -150,6 +152,7 @@ public class InterviewController {
             String location,
             String meetingUrl,
             String cancellationReason,
+            UUID kitId,
             Instant createdAt) {
         static InterviewResponse from(InterviewEntity e) {
             return new InterviewResponse(
@@ -163,6 +166,7 @@ public class InterviewController {
                     e.getLocation(),
                     e.getMeetingUrl(),
                     e.getCancellationReason(),
+                    e.getKitId(),
                     e.getCreatedAt());
         }
     }

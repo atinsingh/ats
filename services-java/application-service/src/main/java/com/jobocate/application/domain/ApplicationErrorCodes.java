@@ -16,6 +16,7 @@ public final class ApplicationErrorCodes {
 
     public static final String INTERVIEW_NOT_FOUND = "INTERVIEW_NOT_FOUND";
     public static final String INTERVIEW_INVALID_STATE = "INTERVIEW_INVALID_STATE";
+    public static final String INTERVIEW_KIT_NOT_FOUND = "INTERVIEW_KIT_NOT_FOUND";
     public static final String PLACEMENT_NOT_FOUND = "PLACEMENT_NOT_FOUND";
     public static final String PLACEMENT_DUPLICATE = "PLACEMENT_DUPLICATE";
     public static final String PLACEMENT_NOT_HIRED = "PLACEMENT_NOT_HIRED";
