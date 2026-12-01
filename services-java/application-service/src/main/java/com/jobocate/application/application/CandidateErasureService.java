@@ -61,6 +61,11 @@ public class CandidateErasureService {
                     DELETE FROM interview_interviewers WHERE tenant_id = :t AND interview_id IN
                       (SELECT id FROM interviews WHERE tenant_id = :t AND application_id IN (:a))
                     """,
+                    // Client interviewer links (IATS-243) hang off the interview; their scorecards went above.
+                    """
+                    DELETE FROM interview_guest_links WHERE tenant_id = :t AND interview_id IN
+                      (SELECT id FROM interviews WHERE tenant_id = :t AND application_id IN (:a))
+                    """,
                     "DELETE FROM interviews WHERE tenant_id = :t AND application_id IN (:a)",
                     "DELETE FROM application_notes WHERE tenant_id = :t AND application_id IN (:a)",
                     "DELETE FROM application_tags WHERE tenant_id = :t AND application_id IN (:a)",

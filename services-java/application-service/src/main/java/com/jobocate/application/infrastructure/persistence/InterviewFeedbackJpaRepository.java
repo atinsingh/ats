@@ -13,6 +13,8 @@ public interface InterviewFeedbackJpaRepository
     List<InterviewFeedbackEntity> findByTenantIdAndApplicationIdOrderBySubmittedAtAsc(
             UUID tenantId, UUID applicationId);
 
+    boolean existsByTenantIdAndGuestLinkId(UUID tenantId, UUID guestLinkId);
+
     boolean existsByTenantIdAndInterviewIdAndInterviewerUserId(
             UUID tenantId, UUID interviewId, UUID interviewerUserId);
 }

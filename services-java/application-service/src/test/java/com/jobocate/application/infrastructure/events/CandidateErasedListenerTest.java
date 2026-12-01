@@ -63,7 +63,7 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
         for (UUID a : new UUID[] {keepOther, keepTenant}) {
             assertThat(count("applications", "id", a)).isOne();
             assertThat(count("application_notes", "application_id", a)).isOne();
-            assertThat(count("interview_feedback", "application_id", a)).isOne();
+            assertThat(count("interview_feedback", "application_id", a)).isEqualTo(2);
             assertThat(count("background_check_orders", "application_id", a)).isOne();
             assertThat(text("SELECT cover_letter_text FROM applications WHERE id = :id", a)).isNotNull();
         }
@@ -114,6 +114,17 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
         jdbc.update(
                 "INSERT INTO interview_interviewers (id, tenant_id, interview_id, user_id) VALUES (:id, :t, :i, :u)",
                 new MapSqlParameterSource("id", UUID.randomUUID()).addValue("t", t).addValue("i", i).addValue("u", UUID.randomUUID()));
+        UUID guest = UUID.randomUUID();
+        jdbc.update(
+                """
+                INSERT INTO interview_guest_links (id, tenant_id, interview_id, guest_name, token_hash, expires_at)
+                VALUES (:id, :t, :i, 'Dana Lee', :h, now() + interval '7 days')
+                """,
+                new MapSqlParameterSource("id", guest).addValue("t", t).addValue("i", i)
+                        .addValue("h", UUID.randomUUID().toString().replace("-", "")));
+        jdbc.update(
+                "INSERT INTO interview_feedback (id, interview_id, application_id, tenant_id, guest_link_id, summary) VALUES (:id, :i, :a, :t, :g, 'Client view')",
+                new MapSqlParameterSource("id", UUID.randomUUID()).addValue("i", i).addValue("a", a).addValue("t", t).addValue("g", guest));
         UUID link = UUID.randomUUID();
         jdbc.update(
                 """

@@ -11,6 +11,8 @@ import com.jobocate.application.infrastructure.persistence.InterviewEntity.Inter
 import com.jobocate.application.infrastructure.persistence.InterviewFeedbackEntity;
 import com.jobocate.application.infrastructure.persistence.InterviewFeedbackEntity.Recommendation;
 import com.jobocate.application.infrastructure.persistence.InterviewFeedbackJpaRepository;
+import com.jobocate.application.infrastructure.persistence.InterviewGuestLinkEntity;
+import com.jobocate.application.infrastructure.persistence.InterviewGuestLinkJpaRepository;
 import com.jobocate.application.infrastructure.persistence.InterviewInterviewerEntity;
 import com.jobocate.application.infrastructure.persistence.InterviewInterviewerJpaRepository;
 import com.jobocate.application.infrastructure.persistence.InterviewJpaRepository;
@@ -49,6 +51,7 @@ public class ScorecardService {
     private final InterviewInterviewerJpaRepository panel;
     private final InterviewFeedbackJpaRepository feedback;
     private final InterviewKitService kits;
+    private final InterviewGuestLinkJpaRepository guests;
     private final ObjectMapper json;
 
     public ScorecardService(
@@ -57,7 +60,9 @@ public class ScorecardService {
             InterviewInterviewerJpaRepository panel,
             InterviewFeedbackJpaRepository feedback,
             InterviewKitService kits,
+            InterviewGuestLinkJpaRepository guests,
             ObjectMapper json) {
+        this.guests = guests;
         this.interviews = interviews;
         this.interviewRows = interviewRows;
         this.panel = panel;
@@ -117,12 +122,6 @@ public class ScorecardService {
         }
         InterviewEntity interview = interviews.get(interviewId);
         UUID tenant = interview.getTenantId();
-        if (interview.getStatus() == InterviewStatus.CANCELLED) {
-            throw new ApplicationException(
-                    ApplicationErrorCodes.INTERVIEW_INVALID_STATE,
-                    HttpStatus.CONFLICT,
-                    "Cannot score a cancelled interview");
-        }
         Set<UUID> members = members(tenant, interview.getId());
         if (!members.isEmpty() && !members.contains(me)) {
             throw new ApplicationException(
@@ -135,6 +134,20 @@ public class ScorecardService {
                     ApplicationErrorCodes.SCORECARD_DUPLICATE,
                     HttpStatus.CONFLICT,
                     "You already submitted a scorecard for this interview");
+        }
+        return feedback.save(build(interview, cmd, me));
+    }
+
+    /**
+     * Validates a scorecard against the interview (and its kit) and returns the unsaved row. The
+     * caller sets who wrote it: a signed-in user, or a client interviewer's guest link.
+     */
+    InterviewFeedbackEntity build(InterviewEntity interview, FeedbackCommand cmd, UUID userId) {
+        if (interview.getStatus() == InterviewStatus.CANCELLED) {
+            throw new ApplicationException(
+                    ApplicationErrorCodes.INTERVIEW_INVALID_STATE,
+                    HttpStatus.CONFLICT,
+                    "Cannot score a cancelled interview");
         }
         if (cmd.overallScore() != null && (cmd.overallScore() < 1 || cmd.overallScore() > 5)) {
             throw invalid("The overall score must be from 1 to 5");
@@ -158,14 +171,14 @@ public class ScorecardService {
                         UUID.randomUUID(),
                         interview.getId(),
                         interview.getApplicationId(),
-                        tenant,
-                        me,
+                        interview.getTenantId(),
+                        userId,
                         cmd.overallScore() == null ? null : cmd.overallScore().shortValue(),
                         cmd.recommendation(),
                         structured,
                         summary);
         row.setKitId(interview.getKitId());
-        return feedback.save(row);
+        return row;
     }
 
     /**
@@ -203,9 +216,12 @@ public class ScorecardService {
                 .toList();
     }
 
-    public record DebriefScore(UUID interviewerUserId, Integer score, String note) {}
+    public record DebriefScore(UUID interviewerUserId, UUID guestLinkId, Integer score, String note) {}
 
     public record DebriefArea(String key, String name, List<DebriefScore> scores) {}
+
+    /** A client interviewer on a round, by name; never their email. */
+    public record DebriefGuest(UUID guestLinkId, String name, String organization, boolean submitted) {}
 
     public record DebriefRound(
             UUID interviewId,
@@ -214,6 +230,7 @@ public class ScorecardService {
             Instant scheduledStart,
             InterviewStatus status,
             List<PanelMember> interviewers,
+            List<DebriefGuest> guests,
             boolean hiddenUntilYouSubmit,
             List<DebriefArea> areas,
             List<InterviewFeedbackEntity> scorecards) {}
@@ -255,6 +272,7 @@ public class ScorecardService {
                             round.getScheduledStart(),
                             round.getStatus(),
                             panelMembers(members, cards),
+                            guestsOf(tenant, round.getId(), cards),
                             hidden,
                             kit == null ? List.of() : areas(kit, visible),
                             visible));
@@ -280,11 +298,25 @@ public class ScorecardService {
                 if (!kit.getId().equals(card.getKitId())) continue;
                 for (AreaScore s : scores(card)) {
                     if (a.key().equals(s.area())) {
-                        scores.add(new DebriefScore(card.getInterviewerUserId(), s.score(), s.note()));
+                        scores.add(new DebriefScore(card.getInterviewerUserId(), card.getGuestLinkId(), s.score(), s.note()));
                     }
                 }
             }
             out.add(new DebriefArea(a.key(), a.name(), scores));
+        }
+        return out;
+    }
+
+    private List<DebriefGuest> guestsOf(UUID tenant, UUID interviewId, List<InterviewFeedbackEntity> cards) {
+        Set<UUID> submitted =
+                cards.stream()
+                        .map(InterviewFeedbackEntity::getGuestLinkId)
+                        .filter(java.util.Objects::nonNull)
+                        .collect(Collectors.toSet());
+        List<DebriefGuest> out = new ArrayList<>();
+        for (InterviewGuestLinkEntity g : guests.findByTenantIdAndInterviewIdOrderByCreatedAtAsc(tenant, interviewId)) {
+            if (g.getRevokedAt() != null && !submitted.contains(g.getId())) continue;
+            out.add(new DebriefGuest(g.getId(), g.getGuestName(), g.getGuestOrganization(), submitted.contains(g.getId())));
         }
         return out;
     }
