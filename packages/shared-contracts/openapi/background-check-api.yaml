@@ -200,7 +200,7 @@ components:
         resultReceivedAt: { type: ['string', 'null'], format: date-time }
         closedAt: { type: ['string', 'null'], format: date-time }
         lastSyncedAt: { type: ['string', 'null'], format: date-time }
-        reportUrl: { type: ['string', 'null'], format: uri, description: The report at the partner, behind its sign-in. }
+        reportUrl: { type: ['string', 'null'], format: uri, description: 'The report at the partner, behind its sign-in.' }
 
     TimelineEntry:
       type: object
