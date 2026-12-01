@@ -467,9 +467,8 @@ function SettingsCard({
 }: {
   settings: Settings | null;
   busy: boolean;
-  onSave: (body: { providerGroupId: string; adverseWaitBusinessDays: number }) => Promise<void>;
+  onSave: (body: { adverseWaitBusinessDays: number }) => Promise<void>;
 }) {
-  const [group, setGroup] = useState(settings?.providerGroupId ?? '');
   const [days, setDays] = useState(String(settings?.adverseWaitBusinessDays ?? 5));
   const n = /^\d{1,2}$/.test(days.trim()) ? Number(days.trim()) : NaN;
   const daysOk = n >= 1 && n <= 30;
@@ -478,13 +477,10 @@ function SettingsCard({
       <h2 id="checks-settings" className="font-display text-[22px] leading-7">Settings</h2>
       <p className="text-sm text-muted-foreground">
         Partner: {settings ? providerText(settings.provider) : 'unknown'}
-        {settings && !settings.saved ? ' (platform default)' : ''}. Only a firm administrator can change these.
+        {settings?.providerGroupId ? '' : ' (Insyght has not set up your firm yet)'}. Insyght runs the partner account
+        for your firm; contact Insyght support to change it. Only a firm administrator can change the waiting period.
       </p>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex w-72 flex-col gap-1 text-sm">
-          <span className="font-semibold">Your group at the partner</span>
-          <input className={control} value={group} onChange={(e) => setGroup(e.target.value)} />
-        </label>
         <label className="flex w-48 flex-col gap-1 text-sm">
           <span className="font-semibold">Waiting period (business days)</span>
           <input className={control} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
@@ -492,7 +488,7 @@ function SettingsCard({
         <Button
           variant="secondary"
           disabled={busy || !daysOk}
-          onClick={() => onSave({ providerGroupId: group.trim(), adverseWaitBusinessDays: n })}
+          onClick={() => onSave({ adverseWaitBusinessDays: n })}
         >
           Save settings
         </Button>
