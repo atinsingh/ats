@@ -20,6 +20,8 @@ import com.jobocate.application.infrastructure.persistence.BackgroundCheckOrderJ
 import com.jobocate.application.infrastructure.persistence.BackgroundCheckSettingsEntity;
 import com.jobocate.application.infrastructure.persistence.BackgroundCheckSettingsJpaRepository;
 import com.jobocate.platform.security.HostedEnvironmentGuard;
+import com.jobocate.platform.security.JobocateAuthentication;
+import com.jobocate.platform.security.Role;
 import com.jobocate.platform.security.UserContext;
 import com.jobocate.platform.tenant.TenantContext;
 import java.time.Instant;
@@ -39,6 +41,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -316,6 +319,12 @@ public class BackgroundCheckService {
     public EffectiveSettings saveSettings(SettingsCommand cmd) {
         UUID tenant = TenantContext.requireTenant();
         UUID actor = UserContext.currentUserOrNull();
+        // Insyght resells one partner account (decision 2026-12-01): the partner and each firm's group
+        // within it are set by Insyght staff, never by the firm, so no firm can order on another's group.
+        if ((cmd.provider() != null || cmd.providerGroupId() != null) && !isInsyghtStaff()) {
+            throw new ApplicationException(ApplicationErrorCodes.FORBIDDEN_TENANT_SCOPE, HttpStatus.FORBIDDEN,
+                    "Insyght sets the background check partner and your firm's group. Contact Insyght support.");
+        }
         if (cmd.provider() != null) usableProvider(cmd.provider());
         if (cmd.adverseWaitBusinessDays() != null
                 && (cmd.adverseWaitBusinessDays() < 1 || cmd.adverseWaitBusinessDays() > 30)) {
@@ -401,6 +410,11 @@ public class BackgroundCheckService {
         events.save(new BackgroundCheckEventEntity(
                 o.getTenantId(), o.getId(), kind,
                 from == null ? null : from.name(), to == null ? null : to.name(), actor, detail));
+    }
+
+    private static boolean isInsyghtStaff() {
+        return SecurityContextHolder.getContext().getAuthentication() instanceof JobocateAuthentication auth
+                && auth.hasRole(Role.SUPER_ADMIN);
     }
 
     static ApplicationException invalid(String message) {
