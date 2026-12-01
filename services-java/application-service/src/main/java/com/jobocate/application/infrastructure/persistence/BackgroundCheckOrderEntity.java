@@ -1,6 +1,9 @@
 package com.jobocate.application.infrastructure.persistence;
 
+import com.jobocate.application.domain.backgroundcheck.AdverseStage;
+import com.jobocate.application.domain.backgroundcheck.CheckDecision;
 import com.jobocate.application.domain.backgroundcheck.CheckKind;
+import com.jobocate.application.domain.backgroundcheck.NoticeChannel;
 import com.jobocate.application.domain.backgroundcheck.CheckResult;
 import com.jobocate.application.domain.backgroundcheck.CheckStatus;
 import com.jobocate.platform.persistence.AuditableEntity;
@@ -74,6 +77,40 @@ public class BackgroundCheckOrderEntity extends AuditableEntity {
     @Column(name = "last_synced_at")
     private Instant lastSyncedAt;
 
+    // ---- adverse action (IATS-232)
+    @Enumerated(EnumType.STRING)
+    @Column(length = 24)
+    private CheckDecision decision;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "adverse_stage", length = 24)
+    private AdverseStage adverseStage;
+
+    @Column(name = "pre_notice_sent_at")
+    private Instant preNoticeSentAt;
+
+    @Column(name = "wait_until")
+    private Instant waitUntil;
+
+    @Column(name = "dispute_opened_at")
+    private Instant disputeOpenedAt;
+
+    @Column(name = "final_notice_sent_at")
+    private Instant finalNoticeSentAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "notice_channel", length = 16)
+    private NoticeChannel noticeChannel;
+
+    @Column(name = "assessment_note", length = 4000)
+    private String assessmentNote;
+
+    @Column(name = "decided_at")
+    private Instant decidedAt;
+
+    @Column(name = "decided_by_user_id")
+    private UUID decidedByUserId;
+
     protected BackgroundCheckOrderEntity() {}
 
     public BackgroundCheckOrderEntity(
@@ -120,6 +157,27 @@ public class BackgroundCheckOrderEntity extends AuditableEntity {
     public void setClosedAt(Instant closedAt) { this.closedAt = closedAt; }
     public Instant getLastSyncedAt() { return lastSyncedAt; }
     public void setLastSyncedAt(Instant lastSyncedAt) { this.lastSyncedAt = lastSyncedAt; }
+
+    public CheckDecision getDecision() { return decision; }
+    public void setDecision(CheckDecision decision) { this.decision = decision; }
+    public AdverseStage getAdverseStage() { return adverseStage; }
+    public void setAdverseStage(AdverseStage adverseStage) { this.adverseStage = adverseStage; }
+    public Instant getPreNoticeSentAt() { return preNoticeSentAt; }
+    public void setPreNoticeSentAt(Instant preNoticeSentAt) { this.preNoticeSentAt = preNoticeSentAt; }
+    public Instant getWaitUntil() { return waitUntil; }
+    public void setWaitUntil(Instant waitUntil) { this.waitUntil = waitUntil; }
+    public Instant getDisputeOpenedAt() { return disputeOpenedAt; }
+    public void setDisputeOpenedAt(Instant disputeOpenedAt) { this.disputeOpenedAt = disputeOpenedAt; }
+    public Instant getFinalNoticeSentAt() { return finalNoticeSentAt; }
+    public void setFinalNoticeSentAt(Instant finalNoticeSentAt) { this.finalNoticeSentAt = finalNoticeSentAt; }
+    public NoticeChannel getNoticeChannel() { return noticeChannel; }
+    public void setNoticeChannel(NoticeChannel noticeChannel) { this.noticeChannel = noticeChannel; }
+    public String getAssessmentNote() { return assessmentNote; }
+    public void setAssessmentNote(String assessmentNote) { this.assessmentNote = assessmentNote; }
+    public Instant getDecidedAt() { return decidedAt; }
+    public void setDecidedAt(Instant decidedAt) { this.decidedAt = decidedAt; }
+    public UUID getDecidedByUserId() { return decidedByUserId; }
+    public void setDecidedByUserId(UUID decidedByUserId) { this.decidedByUserId = decidedByUserId; }
 
     public Set<CheckKind> getCheckKinds() {
         EnumSet<CheckKind> kinds = EnumSet.noneOf(CheckKind.class);
