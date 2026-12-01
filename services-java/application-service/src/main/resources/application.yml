@@ -41,6 +41,11 @@ jobocate:
   kafka:
     application-events-topic: ${KAFKA_TOPIC_APPLICATION_EVENTS:jobocate.application.events}
     ai-artifact-events-topic: ${KAFKA_TOPIC_AI_ARTIFACT_EVENTS:jobocate.ai.artifact.events}
+    audit-events-topic: ${KAFKA_TOPIC_AUDIT_EVENTS:jobocate.audit.events}
+  background-checks:
+    # Partner used when a firm has not chosen one. "mock" works on a local machine only; a hosted
+    # environment refuses to order through it (IATS-230).
+    default-provider: ${JOBOCATE_BACKGROUND_CHECK_PROVIDER:mock}
   outbox:
     poll-delay-ms: ${JOBOCATE_OUTBOX_POLL_DELAY_MS:1000}
     batch-size: ${JOBOCATE_OUTBOX_BATCH:50}

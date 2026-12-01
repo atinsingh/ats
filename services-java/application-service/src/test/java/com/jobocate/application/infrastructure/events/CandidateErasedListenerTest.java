@@ -31,6 +31,7 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
             interviewWithFeedback(t, a);
             offer(t, a);
             submittal(t, a, a.equals(keepOther) ? otherPerson : person);
+            backgroundCheck(t, a, a.equals(keepOther) ? otherPerson : person);
         }
         placement(tenant, placed, person);
         artifactAbout(tenant, person);
@@ -42,6 +43,9 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
         assertThat(count("applications", "id", open)).isZero();
         assertThat(count("offers", "application_id", open)).isZero();
         assertThat(count("submittals", "application_id", open)).isZero();
+        assertThat(count("background_check_orders", "application_id", open)).isZero();
+        // A placed application keeps its check record; it holds no personal text.
+        assertThat(count("background_check_orders", "application_id", placed)).isOne();
 
         assertThat(count("applications", "id", placed)).isOne();
         assertThat(count("placements", "application_id", placed)).isOne();
@@ -60,6 +64,7 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
             assertThat(count("applications", "id", a)).isOne();
             assertThat(count("application_notes", "application_id", a)).isOne();
             assertThat(count("interview_feedback", "application_id", a)).isOne();
+            assertThat(count("background_check_orders", "application_id", a)).isOne();
             assertThat(text("SELECT cover_letter_text FROM applications WHERE id = :id", a)).isNotNull();
         }
         assertThat(jdbc.queryForObject(
@@ -117,6 +122,16 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
     private void submittal(UUID t, UUID a, UUID c) {
         jdbc.update(
                 "INSERT INTO submittals (id, tenant_id, application_id, job_id, candidate_profile_id, latest_note) VALUES (:id, :t, :a, :j, :c, 'Client liked them')",
+                new MapSqlParameterSource("id", UUID.randomUUID()).addValue("t", t).addValue("a", a).addValue("j", UUID.randomUUID()).addValue("c", c));
+    }
+
+    private void backgroundCheck(UUID t, UUID a, UUID c) {
+        jdbc.update(
+                """
+                INSERT INTO background_check_orders
+                    (id, tenant_id, application_id, job_id, candidate_profile_id, provider, check_kinds, status, disclosure_version)
+                VALUES (:id, :t, :a, :j, :c, 'mock', 'IDENTITY', 'COMPLETE', '2026-12-01')
+                """,
                 new MapSqlParameterSource("id", UUID.randomUUID()).addValue("t", t).addValue("a", a).addValue("j", UUID.randomUUID()).addValue("c", c));
     }
 

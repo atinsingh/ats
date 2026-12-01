@@ -62,6 +62,9 @@ public class CandidateErasureService {
 
         if (!gone.isEmpty()) {
             MapSqlParameterSource g = new MapSqlParameterSource(p.getValues()).addValue("a", gone);
+            // Background check orders hold no personal text, but they hang off the application (IATS-230).
+            // The firm-wide audit log keeps the record that checks were ordered and decided.
+            jdbc.update("DELETE FROM background_check_orders WHERE tenant_id = :t AND application_id IN (:a)", g);
             jdbc.update("DELETE FROM offers WHERE tenant_id = :t AND application_id IN (:a)", g);
             jdbc.update("DELETE FROM submittals WHERE tenant_id = :t AND application_id IN (:a)", g);
             jdbc.update("DELETE FROM applications WHERE tenant_id = :t AND id IN (:a)", g);

@@ -26,5 +26,12 @@ public final class ApplicationErrorCodes {
     public static final String AI_ARTIFACT_INVALID_STATE = "AI_ARTIFACT_INVALID_STATE";
     public static final String AI_ARTIFACT_NOT_REVIEWABLE = "AI_ARTIFACT_NOT_REVIEWABLE";
 
+    public static final String BACKGROUND_CHECK_NOT_FOUND = "BACKGROUND_CHECK_NOT_FOUND";
+    public static final String BACKGROUND_CHECK_DUPLICATE = "BACKGROUND_CHECK_DUPLICATE";
+    public static final String BACKGROUND_CHECK_TOO_EARLY = "BACKGROUND_CHECK_TOO_EARLY";
+    public static final String BACKGROUND_CHECK_INVALID_STATE = "BACKGROUND_CHECK_INVALID_STATE";
+    public static final String BACKGROUND_CHECK_NOT_CONFIGURED = "BACKGROUND_CHECK_NOT_CONFIGURED";
+    public static final String BACKGROUND_CHECK_PROVIDER_ERROR = "BACKGROUND_CHECK_PROVIDER_ERROR";
+
     private ApplicationErrorCodes() {}
 }
