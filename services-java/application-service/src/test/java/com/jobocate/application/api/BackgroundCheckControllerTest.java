@@ -214,7 +214,8 @@ class BackgroundCheckControllerTest extends IntegrationTestBase {
                 .filter(e -> tenant.equals(e.getTenantId()) && e.getEventType().startsWith("audit.background_check"))
                 .map(EventOutboxEntity::getEventType)
                 .toList();
-        assertThat(actions).containsExactly(
+        // findAll() has no order, and events from one transaction share a timestamp, so compare as a set.
+        assertThat(actions).containsExactlyInAnyOrder(
                 "audit.background_check.ordered",
                 "audit.background_check.status_changed",
                 "audit.background_check.status_changed",
