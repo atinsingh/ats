@@ -428,6 +428,26 @@ export type InterviewDebriefRound = {
   scorecards: InterviewFeedback[];
 };
 
+export type InterviewBookingStatus = 'OPEN' | 'BOOKED' | 'DECLINED' | 'WITHDRAWN';
+
+/** A private link where a candidate books one of the offered times. */
+export type InterviewBookingLink = {
+  id: string;
+  applicationId: string;
+  jobId: string;
+  kitId?: string | null;
+  type: InterviewType;
+  durationMinutes: number;
+  location?: string | null;
+  status: InterviewBookingStatus;
+  expiresAt: string;
+  openSlots: string[];
+  interviewId?: string | null;
+  bookedStart?: string | null;
+  candidateTimeZone?: string | null;
+  createdAt?: string | null;
+};
+
 export type ApplicationSummary = {
   id: string;
   jobId: string;
@@ -976,6 +996,32 @@ export function createJobocateClient(options: JobocateClientOptions) {
       debrief: (applicationId: string) =>
         request<InterviewDebriefRound[]>(
           `/api/v1/interviews/debrief?applicationId=${encodeURIComponent(applicationId)}`,
+        ),
+    },
+    interviewBookings: {
+      forApplication: (applicationId: string) =>
+        request<InterviewBookingLink[]>(
+          `/api/v1/interview-bookings?applicationId=${encodeURIComponent(applicationId)}`,
+        ),
+      /** Offers times on a new link. The token comes back once; build the candidate URL from it. */
+      offer: (input: {
+        applicationId: string;
+        type?: InterviewType;
+        durationMinutes?: number;
+        kitId?: string;
+        location?: string;
+        panelUserIds?: string[];
+        slots: string[];
+        expiresInDays?: number;
+      }) =>
+        request<{ link: InterviewBookingLink; token: string }>(`/api/v1/interview-bookings`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      withdraw: (id: string) =>
+        request<InterviewBookingLink>(
+          `/api/v1/interview-bookings/${encodeURIComponent(id)}/withdraw`,
+          { method: 'POST' },
         ),
     },
     interviewKits: {

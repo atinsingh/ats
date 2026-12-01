@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Insyght Interview API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Interviews, interview kits and scorecards. Owned by `application-service`.
     An interview kit is one interview round: focus areas, the questions to ask and a 1 to 4
@@ -10,6 +10,9 @@ info:
     Kits and interviews never move an application; a person does that.
     Scorecards are always the signed-in user's. A panel member sees colleagues' scorecards for
     an interview only after submitting their own (IATS-241).
+    Candidate self-scheduling (IATS-242): a recruiter offers times on a private link; the job
+    portal's server calls `/internal/v1/interview-bookings/*` with the internal token and the
+    candidate's link token in the body. Only a hash of the link token is stored.
     Field names are camelCase, as the service returns them.
 
 servers:
@@ -265,11 +268,179 @@ paths:
               schema: { type: array, items: { $ref: '#/components/schemas/DebriefRound' } }
         '403': { description: Not a recruiter role }
 
+  /api/v1/interview-bookings:
+    get:
+      summary: Booking links for one application, newest first
+      operationId: listInterviewBookingLinks
+      parameters:
+        - { name: applicationId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Links. The token is never returned again.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/BookingLink' } }
+        '403': { description: Not a recruiter role }
+    post:
+      summary: Offer interview times on a new private link
+      operationId: offerInterviewTimes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferTimesRequest' }
+      responses:
+        '201':
+          description: The link and its token, shown once.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [link, token]
+                properties:
+                  link: { $ref: '#/components/schemas/BookingLink' }
+                  token: { type: string, description: Put in the candidate's booking URL. Not stored. }
+        '400': { description: 'VALIDATION_FAILED (no times, under 2 hours notice, over 60 days out, over 20 times)' }
+        '404': { description: 'APPLICATION_NOT_FOUND or INTERVIEW_KIT_NOT_FOUND' }
+        '409': { description: 'INTERVIEW_INVALID_STATE (closed application)' }
+
+  /api/v1/interview-bookings/{id}/withdraw:
+    post:
+      summary: Withdraw a link; a booked interview is cancelled with it
+      operationId: withdrawInterviewBookingLink
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Withdrawn.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingLink' }
+        '404': { description: BOOKING_LINK_NOT_FOUND }
+        '409': { description: BOOKING_LINK_CLOSED }
+
+  /internal/v1/interview-bookings/lookup:
+    post:
+      summary: (Job portal server) What the candidate sees on their booking link
+      operationId: lookupInterviewBooking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string } } }
+      responses:
+        '200':
+          description: The candidate's view.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CandidateBookingView' }
+        '401': { description: Missing or wrong internal token }
+        '404': { description: BOOKING_LINK_NOT_FOUND }
+
+  /internal/v1/interview-bookings/book:
+    post:
+      summary: (Job portal server) Book a time, or move a booking more than 12 hours away
+      operationId: bookInterviewTime
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, start]
+              properties:
+                token: { type: string }
+                start: { type: string, format: date-time }
+                timeZone: { type: string, description: 'IANA zone, e.g. America/Toronto' }
+      responses:
+        '200':
+          description: Booked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CandidateBookingView' }
+        '400': { description: 'VALIDATION_FAILED (unknown time zone)' }
+        '404': { description: BOOKING_LINK_NOT_FOUND }
+        '409': { description: 'BOOKING_SLOT_UNAVAILABLE, or BOOKING_LINK_CLOSED (expired, withdrawn, declined, or under 12 hours to change)' }
+
+  /internal/v1/interview-bookings/decline:
+    post:
+      summary: (Job portal server) Decline; a booked interview is cancelled
+      operationId: declineInterviewBooking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Declined.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CandidateBookingView' }
+        '404': { description: BOOKING_LINK_NOT_FOUND }
+        '409': { description: BOOKING_LINK_CLOSED }
+
 components:
   securitySchemes:
     bearerJwt: { $ref: './_common.yaml#/components/securitySchemes/bearerJwt' }
 
   schemas:
+    BookingStatus:
+      type: string
+      enum: [OPEN, BOOKED, DECLINED, WITHDRAWN]
+
+    OfferTimesRequest:
+      type: object
+      required: [applicationId, slots]
+      properties:
+        applicationId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/InterviewType' }
+        durationMinutes: { type: integer, minimum: 10, maximum: 480, description: "Defaults to the kit's length, else 45." }
+        kitId: { type: [string, 'null'], format: uuid }
+        location: { type: [string, 'null'] }
+        panelUserIds: { type: array, maxItems: 10, items: { type: string, format: uuid } }
+        slots: { type: array, minItems: 1, maxItems: 20, items: { type: string, format: date-time } }
+        expiresInDays: { type: integer, minimum: 1, maximum: 30, default: 14 }
+
+    BookingLink:
+      type: object
+      required: [id, applicationId, jobId, type, durationMinutes, status, expiresAt, openSlots]
+      properties:
+        id: { type: string, format: uuid }
+        applicationId: { type: string, format: uuid }
+        jobId: { type: string, format: uuid }
+        kitId: { type: [string, 'null'], format: uuid }
+        type: { $ref: '#/components/schemas/InterviewType' }
+        durationMinutes: { type: integer }
+        location: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/BookingStatus' }
+        expiresAt: { type: string, format: date-time }
+        openSlots: { type: array, items: { type: string, format: date-time } }
+        interviewId: { type: [string, 'null'], format: uuid }
+        bookedStart: { type: [string, 'null'], format: date-time }
+        candidateTimeZone: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+
+    CandidateBookingView:
+      type: object
+      description: No tenant, application or interviewer ids.
+      required: [jobId, type, durationMinutes, status, expiresAt, openSlots, canChange]
+      properties:
+        jobId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/InterviewType' }
+        durationMinutes: { type: integer }
+        location: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/BookingStatus' }
+        expiresAt: { type: string, format: date-time }
+        openSlots: { type: array, items: { type: string, format: date-time } }
+        bookedStart: { type: [string, 'null'], format: date-time }
+        canChange: { type: boolean }
+
     InterviewType:
       type: string
       enum: [PHONE, VIDEO, ONSITE, TECHNICAL, PANEL]
