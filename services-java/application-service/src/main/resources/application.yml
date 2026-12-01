@@ -46,6 +46,14 @@ jobocate:
     # Partner used when a firm has not chosen one. "mock" works on a local machine only; a hosted
     # environment refuses to order through it (IATS-230).
     default-provider: ${JOBOCATE_BACKGROUND_CHECK_PROVIDER:mock}
+    certn:
+      # CertnCentric API (IATS-231). Sandbox by default; production Canada is https://api.ca.certn.co.
+      base-url: ${JOBOCATE_CERTN_BASE_URL:https://api.sandbox.certn.co}
+      # From Certn's Client Portal > Integrations. Secrets come from the secret store, never Git.
+      api-key: ${JOBOCATE_CERTN_API_KEY:}
+      webhook-secret: ${JOBOCATE_CERTN_WEBHOOK_SECRET:}
+      # Link to a case in Certn's portal, e.g. https://.../cases/{caseId}. Blank shows no link.
+      case-url-template: ${JOBOCATE_CERTN_CASE_URL_TEMPLATE:}
   outbox:
     poll-delay-ms: ${JOBOCATE_OUTBOX_POLL_DELAY_MS:1000}
     batch-size: ${JOBOCATE_OUTBOX_BATCH:50}

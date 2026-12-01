@@ -144,6 +144,43 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Settings' }
 
+  /webhooks/background-checks/certn:
+    get:
+      summary: Certn endpoint check; echoes the challenge as text/plain (IATS-231)
+      operationId: verifyCertnWebhook
+      security: []
+      parameters:
+        - { name: challenge, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9._~-]{1,256}$' } }
+      responses:
+        '200': { description: The challenge, as text/plain. }
+        '400': { description: Missing or unexpected challenge. }
+    post:
+      summary: Certn event (CASE_STATUS_CHANGED, CHECK_STATUS_CHANGED, CASE_REPORT_READY)
+      description: |
+        X-Signature must be the hex HMAC-SHA256 of the raw body with Certn's signing key. The event
+        only names the case; the case is re-read from Certn. Repeated event_ids are ignored.
+      operationId: receiveCertnWebhook
+      security: []
+      parameters:
+        - { name: X-Signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_id, event_type, object_id]
+              properties:
+                event_id: { type: string }
+                event_type: { type: string }
+                object_id: { type: string }
+                object_type: { type: string }
+                case_status: { type: string }
+      responses:
+        '200': { description: Applied, a repeat, or a case not ordered through Insyght. }
+        '401': { description: Missing or wrong signature. }
+        '503': { description: No signing key configured, or Certn could not be read back; Certn retries. }
+
 components:
   securitySchemes:
     bearerJwt: { $ref: './_common.yaml#/components/securitySchemes/bearerJwt' }

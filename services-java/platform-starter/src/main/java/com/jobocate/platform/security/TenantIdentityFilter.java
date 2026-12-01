@@ -77,10 +77,13 @@ public class TenantIdentityFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
         String path = request.getRequestURI();
-        // Actuator, internal, and (auth-issuing) public auth routes bypass tenant resolution.
+        // Actuator, internal, (auth-issuing) public auth routes and partner webhooks bypass tenant
+        // resolution. Webhooks carry no user or tenant; each controller verifies the partner's
+        // signature itself (IATS-231).
         return path.startsWith("/actuator")
                 || path.startsWith("/internal/")
-                || path.startsWith("/api/auth/");
+                || path.startsWith("/api/auth/")
+                || path.startsWith("/webhooks/");
     }
 
     @Override

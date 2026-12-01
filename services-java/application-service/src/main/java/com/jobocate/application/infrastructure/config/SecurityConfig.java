@@ -32,6 +32,9 @@ public class SecurityConfig {
                 reg ->
                         reg.requestMatchers("/actuator/**", "/error")
                                 .permitAll()
+                                // IATS-231: partner webhooks prove themselves with a signature, checked in the controller.
+                                .requestMatchers("/webhooks/background-checks/**")
+                                .permitAll()
                                 .requestMatchers("/internal/**")
                                 .hasRole(Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/jobs/*/applications")

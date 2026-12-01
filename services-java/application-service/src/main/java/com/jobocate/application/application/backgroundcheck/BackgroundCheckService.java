@@ -230,6 +230,9 @@ public class BackgroundCheckService {
         try {
             provider.cancel(current.getProviderCaseId());
         } catch (ProviderException e) {
+            if (BackgroundCheckProvider.CANCEL_AT_PARTNER.equals(e.code())) {
+                throw invalidState("Cancel this check in the partner's portal; the status here updates when they confirm");
+            }
             throw new ApplicationException(
                     ApplicationErrorCodes.BACKGROUND_CHECK_PROVIDER_ERROR,
                     HttpStatus.BAD_GATEWAY,
@@ -360,6 +363,12 @@ public class BackgroundCheckService {
                     ApplicationErrorCodes.BACKGROUND_CHECK_NOT_CONFIGURED,
                     HttpStatus.CONFLICT,
                     "No background check partner called '" + key + "' is set up");
+        }
+        if (!p.isConfigured()) {
+            throw new ApplicationException(
+                    ApplicationErrorCodes.BACKGROUND_CHECK_NOT_CONFIGURED,
+                    HttpStatus.CONFLICT,
+                    "The background check partner's credentials are not set up yet");
         }
         if (!p.isReal() && !HostedEnvironmentGuard.isLocal(environment)) {
             throw new ApplicationException(
