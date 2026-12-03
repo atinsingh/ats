@@ -17,7 +17,7 @@ const MAX_JOBS = 25;
 export default async function PipelinePage() {
   const title = 'Pipeline';
   const subtitle = 'Every open job, stage by stage. Stalled people are where to act first.';
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   if (!cfg.jobServiceUrl || !cfg.applicationServiceUrl) {
     return (
       <RecruiterShell title={title} subtitle={subtitle}>
@@ -36,10 +36,12 @@ export default async function PipelinePage() {
   const jobsClient = createJobocateClient({
     baseUrl: cfg.jobServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
   const appsClient = createJobocateClient({
     baseUrl: cfg.applicationServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
 
   let jobs: Job[] = [];

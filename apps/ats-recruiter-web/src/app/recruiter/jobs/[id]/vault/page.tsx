@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 /** Rank the firm's own database for this order, with the reasons behind each match. */
 export default async function JobVaultPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
 
   if (!cfg.jobServiceUrl) {
     return (
@@ -20,7 +20,7 @@ export default async function JobVaultPage({ params }: { params: Promise<{ id: s
     );
   }
 
-  const client = createJobocateClient({ baseUrl: cfg.jobServiceUrl, getTenantId: () => cfg.tenantId });
+  const client = createJobocateClient({ baseUrl: cfg.jobServiceUrl, getTenantId: () => cfg.tenantId, getAccessToken: () => cfg.accessToken });
   let job: Job | null = null;
   let error: string | null = null;
   try {
@@ -52,7 +52,7 @@ export default async function JobVaultPage({ params }: { params: Promise<{ id: s
       }
     >
       <VaultRanker
-        candidateServiceUrl={cfg.candidateServiceUrl}
+        candidateServiceUrl={cfg.candidateServiceUrl ? cfg.browser.candidate : null}
         tenantId={cfg.tenantId}
         userId={cfg.recruiterUserId}
         initial={initialSkills(job.skills)}

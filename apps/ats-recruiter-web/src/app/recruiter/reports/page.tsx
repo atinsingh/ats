@@ -27,7 +27,7 @@ async function loadReport(cfg: RecruiterConfig): Promise<LiveReport | null> {
 
 export default async function ReportsPage() {
   // Real counts whenever application-service answers; otherwise labelled representative data.
-  const live = await loadReport(readRecruiterConfig());
+  const live = await loadReport(await readRecruiterConfig());
   const data = live ?? {
     funnel: representativeFunnel(),
     sources: representativeSources(),

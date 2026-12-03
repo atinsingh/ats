@@ -75,7 +75,7 @@ export default async function CommandCenterPage() {
   // Summarises the same data each module shows: real wherever its service answers, labelled
   // samples otherwise. Agent runs and connections have no service yet, so they stay samples.
   // It only links to the modules; every decision is still made in the Review queue.
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const [liveProposals, liveAgenda, liveSubmittals, livePlacements] = await Promise.all([
     loadLiveProposals(cfg),
     loadAgenda(cfg),

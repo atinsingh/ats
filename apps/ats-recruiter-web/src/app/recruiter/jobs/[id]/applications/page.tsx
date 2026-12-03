@@ -37,7 +37,7 @@ export default async function JobApplicationsPage({
   const sp = await searchParams;
   const view = sp.view === 'list' ? 'list' : 'kanban';
 
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   if (!cfg.applicationServiceUrl || !cfg.jobServiceUrl) {
     return (
       <RecruiterShell title="Applicants">
@@ -52,10 +52,12 @@ export default async function JobApplicationsPage({
   const jobClient = createJobocateClient({
     baseUrl: cfg.jobServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
   const appClient = createJobocateClient({
     baseUrl: cfg.applicationServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
 
   let job: Job | null = null;

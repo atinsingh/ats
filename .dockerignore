@@ -1,0 +1,12 @@
+.git
+**/node_modules
+**/.next
+**/.turbo
+**/.gradle
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+**/*.log
+infra/test-env/.env
+infra/test-env/*.local.*

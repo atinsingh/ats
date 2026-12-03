@@ -86,6 +86,38 @@ class TenantIdentityFilterTest {
     }
 
     @Test
+    void actingUserHeaderAlwaysMatchesTheTokenSubject() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID user = UUID.randomUUID();
+        Instant now = Instant.now();
+        String token =
+                Jwts.builder()
+                        .subject(user.toString())
+                        .expiration(Date.from(now.plusSeconds(60)))
+                        .claim("tenant_id", tenant.toString())
+                        .signWith(Keys.hmacShaKeyFor(SECRET))
+                        .compact();
+        OncePerRequestFilter filter = new TenantIdentityFilter(SECRET, false);
+
+        // Someone else's id in the header is replaced by the signed-in person's.
+        MockHttpServletRequest spoofed = new MockHttpServletRequest("POST", "/api/v1/submittals/x/approve");
+        spoofed.addHeader("Authorization", "Bearer " + token);
+        spoofed.addHeader(TenantIdentityFilter.DEV_USER_HEADER, UUID.randomUUID().toString());
+        String[] seen = new String[1];
+        filter.doFilter(spoofed, new MockHttpServletResponse(), (rq, rs) ->
+                seen[0] = ((jakarta.servlet.http.HttpServletRequest) rq).getHeader("x-jobocate-user-id"));
+        assertThat(seen[0]).isEqualTo(user.toString());
+
+        // No header at all: controllers still see who is acting.
+        MockHttpServletRequest bare = new MockHttpServletRequest("POST", "/api/v1/submittals/x/approve");
+        bare.addHeader("Authorization", "Bearer " + token);
+        seen[0] = null;
+        filter.doFilter(bare, new MockHttpServletResponse(), (rq, rs) ->
+                seen[0] = ((jakarta.servlet.http.HttpServletRequest) rq).getHeader(TenantIdentityFilter.DEV_USER_HEADER));
+        assertThat(seen[0]).isEqualTo(user.toString());
+    }
+
+    @Test
     void devHeaderGrantsAllRolesByDefault() throws Exception {
         UUID tenant = UUID.randomUUID();
         OncePerRequestFilter filter = new TenantIdentityFilter(SECRET, true);

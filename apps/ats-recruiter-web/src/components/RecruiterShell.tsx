@@ -36,6 +36,15 @@ export function RecruiterShell({
                 New job
               </Link>
             )}
+            {process.env.RECRUITER_OIDC_ISSUER ? (
+              // A plain link: sign-out is a server route that clears the session and ends Keycloak's.
+              <a
+                href="/auth/logout"
+                className="inline-flex h-control items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors duration-fast hover:bg-muted"
+              >
+                Sign out
+              </a>
+            ) : null}
           </div>
         </div>
         <div className="mt-6">{children}</div>

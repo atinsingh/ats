@@ -4,8 +4,8 @@ import { readRecruiterConfig } from '../../../lib/recruiter-config';
 
 export const dynamic = 'force-dynamic';
 
-export default function ImportPage() {
-  const cfg = readRecruiterConfig();
+export default async function ImportPage() {
+  const cfg = await readRecruiterConfig();
   return (
     <RecruiterShell
       hideNewJob
@@ -13,7 +13,7 @@ export default function ImportPage() {
       subtitle="Bring your past candidates and their resumes into your database, from any ATS export or spreadsheet."
     >
       <ImportWizard
-        candidateServiceUrl={cfg.candidateServiceUrl}
+        candidateServiceUrl={cfg.candidateServiceUrl ? cfg.browser.candidate : null}
         tenantId={cfg.tenantId}
         userId={cfg.recruiterUserId}
       />

@@ -1,0 +1,7 @@
+# insyght-ai-worker (resume reading, trust signals, AI drafts). Build from the repository root.
+FROM python:3.12-slim
+WORKDIR /app
+COPY workers-python/insyght-ai-worker /app
+RUN pip install --no-cache-dir -e ".[s3]" && useradd --system --uid 10001 app
+USER app
+CMD ["python", "-m", "insyght_ai_worker"]

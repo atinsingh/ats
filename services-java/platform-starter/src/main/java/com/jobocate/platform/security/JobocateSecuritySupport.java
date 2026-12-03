@@ -44,7 +44,7 @@ public final class JobocateSecuritySupport {
                         props.oidcIssuer(),
                         props.oidcIssuer() == null
                                 ? null
-                                : new OidcKeyLocator(OidcKeyLocator.keycloakJwks(props.oidcIssuer()))),
+                                : new OidcKeyLocator(OidcKeyLocator.jwksUri(props.oidcIssuer(), System.getenv("JOBOCATE_OIDC_JWKS_URI")))),
                 AnonymousAuthenticationFilter.class);
         // Runs after the identity filters so the MDC copies the resolved
         // tenant + user.
