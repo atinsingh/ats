@@ -38,6 +38,21 @@ Put a TLS proxy (Caddy or nginx) in front of ports 3001, 3000 and 8180, then in
 headers and dev secrets) and re-run `up.sh`. Keep the `*_BIND` values at `127.0.0.1` when the
 proxy runs on the same machine.
 
+## The shared VM (decided 2026-12-03)
+
+One Ubuntu 24.04 VM in a Canadian region (about 4 vCPU, 16 GB RAM, 80 GB disk), with three DNS
+names pointing at it, for example `app.test.insyght.ai` (recruiter app), `apply.test.insyght.ai`
+(apply page) and `login.test.insyght.ai` (sign-in). Then on the VM:
+
+```sh
+bash scripts/test-env/vm-setup.sh app.test.insyght.ai apply.test.insyght.ai login.test.insyght.ai <branch>
+```
+
+It installs Docker and the build tools, opens only ports 22, 80 and 443, puts Caddy (automatic
+Let's Encrypt certificates) in front of the apps, switches the services to `internal-test` mode
+(https only, no dev identity), and runs `up.sh`. The Keycloak admin console is not public; reach
+it with `ssh -L 8180:127.0.0.1:8180 <vm>`. Re-run `scripts/test-env/up.sh` after pulling new code.
+
 ## How sign-in works
 
 - The recruiter app sends people to Keycloak (authorization code with PKCE). Tokens stay on the
