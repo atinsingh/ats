@@ -51,6 +51,7 @@ public class ResumeParsedListener {
             JsonNode root = json.readTree(body);
             UUID resumeId = uuid(root, "resume_id");
             UUID eventId = uuid(root, "event_id");
+            UUID tenantId = uuid(root, "tenant_id");
             if (resumeId == null) {
                 dropped.increment();
                 log.warn("resume.parsed missing resume_id");
@@ -58,7 +59,7 @@ public class ResumeParsedListener {
             }
             boolean isFailure = root.path("failed").asBoolean(false);
             if (isFailure) {
-                service.recordParsedFields(eventId, resumeId, new ResumeParsedFieldsEntity(), true, root.path("error").asText("parser failure"));
+                service.recordParsedFields(eventId, tenantId, resumeId, new ResumeParsedFieldsEntity(), true, root.path("error").asText("parser failure"));
                 failed.increment();
                 return;
             }
@@ -78,7 +79,7 @@ public class ResumeParsedListener {
             JsonNode structured = root.path("structured");
             proposed.setStructured(structured.isObject() ? toMap(structured) : new HashMap<>());
             proposed.setParserVersion(text(root, "parser_version"));
-            service.recordParsedFields(eventId, resumeId, proposed, false, null);
+            service.recordParsedFields(eventId, tenantId, resumeId, proposed, false, null);
             accepted.increment();
         } catch (Exception ex) {
             failed.increment();

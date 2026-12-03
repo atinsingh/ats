@@ -1,19 +1,20 @@
 [project]
 name = "insyght-ai-worker"
-version = "0.3.0"
+version = "0.4.0"
 description = "One worker for resume parsing, embeddings and AI artifacts. Model calls go through the AI gateway."
 requires-python = ">=3.12"
 dependencies = [
   "kafka-python>=2.0.2",
   "httpx>=0.28.0",
   "orjson>=3.10.0",
+  # Resume reading is core: without these, PDFs and Word files can't be rated.
+  "pypdf>=5.1.0",
+  "python-docx>=1.1.2",
 ]
 
 [project.optional-dependencies]
-# Pull weight only when downloading from S3 or parsing PDF / DOCX.
+# Only needed when downloading resumes from S3.
 s3 = ["boto3>=1.35.0"]
-pdf = ["pypdf>=5.1.0"]
-docx = ["python-docx>=1.1.2"]
 dev = ["pytest>=8.3.0", "ruff>=0.8.0"]
 
 [build-system]
