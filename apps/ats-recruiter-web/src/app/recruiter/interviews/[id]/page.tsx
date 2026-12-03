@@ -22,7 +22,7 @@ const FIRM_TIME_ZONE = 'America/Toronto';
  */
 export default async function InterviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const title = 'Interview';
 
   if (!cfg.applicationServiceUrl) {
@@ -34,7 +34,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
   }
 
   const base = cfg.applicationServiceUrl.replace(/\/$/, '');
-  const headers = { 'X-Jobocate-Tenant-Id': cfg.tenantId, 'X-Jobocate-User-Id': cfg.recruiterUserId };
+  const headers = cfg.headers;
   async function get<T>(path: string): Promise<{ data: T | null; status: number }> {
     try {
       const res = await fetch(`${base}${path}`, { headers, cache: 'no-store' });
@@ -93,7 +93,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
         ) : null}
       </div>
       <InterviewRoom
-        baseUrl={base}
+        baseUrl={cfg.browser.application}
         tenantId={cfg.tenantId}
         userId={cfg.recruiterUserId}
         interviewId={i.id}

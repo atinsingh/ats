@@ -20,7 +20,7 @@ export default async function DebriefPage({
   searchParams: Promise<{ application?: string; candidate?: string }>;
 }) {
   const sp = await searchParams;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const title = 'Interview debrief';
   const subtitle = 'Each interviewer’s score and evidence by focus area. No totals: the team decides.';
 
@@ -45,7 +45,7 @@ export default async function DebriefPage({
   let status = 0;
   try {
     const res = await fetch(`${base}/api/v1/interviews/debrief?applicationId=${application}`, {
-      headers: { 'X-Jobocate-Tenant-Id': cfg.tenantId, 'X-Jobocate-User-Id': cfg.recruiterUserId },
+      headers: cfg.headers,
       cache: 'no-store',
     });
     status = res.status;

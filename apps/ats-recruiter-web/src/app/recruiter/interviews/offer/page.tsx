@@ -18,7 +18,7 @@ export default async function OfferTimesPage({
   searchParams: Promise<{ application?: string; candidate?: string }>;
 }) {
   const sp = await searchParams;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const title = 'Offer interview times';
   const subtitle = 'The candidate picks a time on a private link. Nothing is booked until they do.';
 
@@ -40,7 +40,7 @@ export default async function OfferTimesPage({
   }
 
   const base = cfg.applicationServiceUrl.replace(/\/$/, '');
-  const headers = { 'X-Jobocate-Tenant-Id': cfg.tenantId, 'X-Jobocate-User-Id': cfg.recruiterUserId };
+  const headers = cfg.headers;
   async function get<T>(url: string): Promise<{ data: T | null; status: number }> {
     try {
       const res = await fetch(url, { headers, cache: 'no-store' });
@@ -93,7 +93,7 @@ export default async function OfferTimesPage({
         </Link>
       </div>
       <OfferTimes
-        baseUrl={base}
+        baseUrl={cfg.browser.application}
         tenantId={cfg.tenantId}
         userId={cfg.recruiterUserId}
         applicationId={applicationId}
