@@ -22,6 +22,10 @@ const SIGNAL_TEXT: Record<string, string> = {
   HIDDEN_INSTRUCTIONS: 'Instructions aimed at AI screening',
   FUTURE_DATE: 'Dates in the future',
   KEYWORD_STUFFING: 'Keyword stuffing',
+  CHANGED_WORK_HISTORY: 'Job dates differ between their resumes',
+  END_BEFORE_START: 'A job ends before it starts',
+  INVISIBLE_CHARACTERS: 'Invisible characters in the text',
+  DISPOSABLE_EMAIL: 'Throwaway email address',
 };
 
 /** Plain words for a signal code; unknown codes are shown as written, never dropped. */

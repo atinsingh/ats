@@ -61,6 +61,7 @@ public class TrustService {
         signals.addAll(otherNameOnEmail(p));
         signals.addAll(resumeEmailOfSomeoneElse(p));
         signals.addAll(burst(p));
+        signals.addAll(changedWorkHistory(p));
         signals.addAll(textSignals(p));
         signals.sort(Comparator.comparingInt((Signal s) -> ORDER.getOrDefault(s.severity(), 9)));
         return new TrustReport(candidateId, level(signals), signals, DISCLAIMER);
@@ -192,6 +193,86 @@ public class TrustService {
         return jobs != null && jobs >= BURST_JOBS ? List.of(database(
                 "APPLICATION_BURST", "low",
                 "Applied to " + jobs + " different jobs within 24 hours.", List.of())) : List.of();
+    }
+
+    static final int DATE_SHIFT_MONTHS = 6;
+
+    /** One dated job from one resume, as the parser listed it (IATS-230). */
+    record Job(UUID resumeId, java.time.Instant receivedAt, String key, String employer, Integer start, Integer end) {}
+
+    /**
+     * IATS-230: the same person's resumes give different dates for the same employer. People do
+     * tidy their resumes, so it is a reason to ask, at medium, and only for a shift of 6+ months.
+     */
+    private List<Signal> changedWorkHistory(MapSqlParameterSource p) {
+        List<Job> jobs = jdbc.query(
+                """
+                SELECT r.id AS resume_id, r.received_at, j->>'key' AS key, j->>'employer' AS employer,
+                       j->>'start' AS start, j->>'end' AS "end"
+                  FROM resumes r
+                  JOIN resume_parsed_fields f ON f.resume_id = r.id
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(f.structured->'work_history') = 'array'
+                            THEN f.structured->'work_history' ELSE '[]'::jsonb END) j
+                 WHERE r.tenant_id = :t AND r.candidate_profile_id = :c
+                """,
+                p,
+                (rs, i) -> new Job(
+                        rs.getObject("resume_id", UUID.class),
+                        rs.getTimestamp("received_at") == null ? null : rs.getTimestamp("received_at").toInstant(),
+                        rs.getString("key"),
+                        rs.getString("employer"),
+                        month(rs.getString("start")),
+                        month(rs.getString("end"))));
+        return changedWorkHistory(jobs);
+    }
+
+    static List<Signal> changedWorkHistory(List<Job> jobs) {
+        Map<String, List<Job>> byEmployer = new java.util.TreeMap<>();
+        for (Job j : jobs) {
+            if (j.key() != null && !j.key().isBlank() && j.start() != null) {
+                byEmployer.computeIfAbsent(j.key(), k -> new ArrayList<>()).add(j);
+            }
+        }
+        List<Signal> out = new ArrayList<>();
+        for (List<Job> same : byEmployer.values()) {
+            Job first = null, second = null;
+            outer:
+            for (int a = 0; a < same.size(); a++) {
+                for (int b = a + 1; b < same.size(); b++) {
+                    Job x = same.get(a), y = same.get(b);
+                    if (x.resumeId().equals(y.resumeId())) continue;
+                    boolean startMoved = Math.abs(x.start() - y.start()) >= DATE_SHIFT_MONTHS;
+                    boolean endMoved = x.end() != null && y.end() != null && Math.abs(x.end() - y.end()) >= DATE_SHIFT_MONTHS;
+                    if (startMoved || endMoved) {
+                        first = x;
+                        second = y;
+                        break outer;
+                    }
+                }
+            }
+            if (first != null) {
+                out.add(new Signal("CHANGED_WORK_HISTORY", "medium",
+                        "Two resumes from this person give different dates for " + first.employer() + ": "
+                                + span(first) + " and " + span(second) + ". People do tidy resumes; worth asking.",
+                        "DATABASE", null, List.of(), null, List.of()));
+            }
+        }
+        return out;
+    }
+
+    private static Integer month(String yyyyMm) {
+        if (yyyyMm == null || !yyyyMm.matches("\\d{4}-\\d{2}")) return null;
+        return Integer.parseInt(yyyyMm.substring(0, 4)) * 12 + Integer.parseInt(yyyyMm.substring(5)) - 1;
+    }
+
+    private static String span(Job j) {
+        return ym(j.start()) + " to " + (j.end() == null ? "now" : ym(j.end()));
+    }
+
+    private static String ym(int m) {
+        return java.time.Month.of(m % 12 + 1).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+                + " " + (m / 12);
     }
 
     private List<Signal> textSignals(MapSqlParameterSource p) {

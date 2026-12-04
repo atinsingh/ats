@@ -100,3 +100,19 @@ def test_hidden_text_is_a_high_signal_and_hidden_instructions_are_caught():
 
 def test_a_few_hidden_characters_are_not_a_signal():
     assert trust_signals("Sam Lee\nJava developer", hidden_text=["•", "  "]) == []
+
+
+def test_work_history_lists_dated_jobs_with_comparable_employers():
+    from insyght_ai_worker.resume.trust import work_history
+
+    text = (
+        "Acme Staffing Inc., Jan 2019 - Mar 2022\n"
+        "Northwind Labs | Apr 2022 - Present\n"
+        "University of Waterloo, 2014 - 2018\n"
+        "B.Sc. expected May 2027"
+    )
+    jobs = work_history(text, today=TODAY)
+    assert [(j["key"], j["start"], j["end"], j["line"]) for j in jobs] == [
+        ("acme staffing", "2019-01", "2022-03", 1),
+        ("northwind labs", "2022-04", None, 2),
+    ]

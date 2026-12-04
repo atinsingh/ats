@@ -183,6 +183,40 @@ def employment_months(text: str, *, today: date | None = None) -> int:
     return total
 
 
+_EMPLOYER_CLEAN = re.compile(r"[^a-z0-9 ]+")
+_EMPLOYER_SUFFIX = re.compile(r"\b(?:inc|ltd|llc|llp|corp|corporation|co|company|limited|plc|gmbh)\b")
+
+
+def employer_key(name: str) -> str:
+    """Comparable employer name: lower case, letters and digits, no Inc/Ltd/Corp."""
+    key = _EMPLOYER_SUFFIX.sub(" ", _EMPLOYER_CLEAN.sub(" ", name.lower()))
+    return " ".join(key.split())
+
+
+def work_history(text: str, *, today: date | None = None) -> list[dict]:
+    """Jobs with dates, one per date range: the words before the range on its line name the
+    employer or role. Used to compare a person's resumes over time (IATS-230). School lines and
+    expected dates are left out."""
+    today = today or datetime.now(UTC).date()
+    jobs = []
+    for no, line in enumerate(text.splitlines(), start=1):
+        if _EXPECTED.search(line) or _SCHOOL.search(line):
+            continue
+        for m in _RANGE.finditer(line):
+            label = line[: m.start()].strip(" ,|-–—:()\t")
+            key = employer_key(label)
+            if len(key) < 2:
+                continue
+            start = f"{int(m.group('year1')):04d}-{_month(m, 1, 1):02d}"
+            if m.group("open"):
+                end = None
+            else:
+                year2 = int(m.group("year2"))
+                end = f"{year2:04d}-{_month(m, 2, today.month if year2 == today.year else 12):02d}"
+            jobs.append({"employer": label[:120], "key": key[:120], "start": start, "end": end, "line": no})
+    return jobs[:40]
+
+
 def _dates(lines: list[str], today: date) -> list[Signal]:
     now = today.year * 12 + today.month
     out: list[Signal] = []
