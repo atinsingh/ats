@@ -22,6 +22,9 @@ spring:
   flyway:
     table: flyway_admin_schema_history
     baseline-on-migrate: true
+    # IATS-246: services share one database. Baseline at 0 so a service starting after
+    # another still runs its own V1 instead of skipping it.
+    baseline-version: 0
 
 management:
   endpoints:
