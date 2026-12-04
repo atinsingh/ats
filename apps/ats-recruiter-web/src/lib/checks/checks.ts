@@ -213,3 +213,31 @@ export function dateTimeText(iso: string | null): string {
         timeZone: 'America/Toronto',
       });
 }
+
+/** Application stages where an identity-only check can be ordered, before any offer (IATS-248). */
+export const IDENTITY_STAGES = ['INTERVIEW_SCHEDULED', 'INTERVIEWED'] as const;
+
+export function canOfferIdentityCheck(applicationStatus: string): boolean {
+  return (IDENTITY_STAGES as readonly string[]).includes(applicationStatus);
+}
+
+/**
+ * The newest identity check for an application, in words for the candidate page. A person reads
+ * it before the final interview; it never moves the application.
+ */
+export function identitySummary(
+  checks: Pick<Check, 'kinds' | 'status' | 'result' | 'orderedAt'>[],
+): { text: string; tone: Tone; active: boolean } | null {
+  const latest = checks
+    .filter((c) => c.kinds.includes('IDENTITY'))
+    .sort((a, b) => Date.parse(b.orderedAt) - Date.parse(a.orderedAt))[0];
+  if (!latest) return null;
+  // A cancelled, expired or refused check can be ordered again.
+  const active = !['CANCELLED', 'EXPIRED', 'ORDER_FAILED'].includes(latest.status);
+  if (latest.status !== 'COMPLETE') {
+    const s = statusText(latest.status);
+    return { text: `Identity check: ${s.text.toLowerCase()}`, tone: s.tone, active };
+  }
+  if (latest.result === 'CLEAR') return { text: 'Identity confirmed by the partner', tone: 'ok', active };
+  return { text: 'Identity check needs a person to review the report', tone: 'warning', active };
+}

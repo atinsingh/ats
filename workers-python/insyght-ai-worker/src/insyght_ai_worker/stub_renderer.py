@@ -86,4 +86,38 @@ def render_artifact(
             "We will tell you as soon as we hear more. If anything has changed on your side, "
             "such as other offers or your availability, just reply.\n\nThanks"
         )
+    if kind == "CALL_NOTE":
+        return _call_note(str(inputs.get("notes", "")))
     return f"Auto-generated artifact for {kind}."
+
+
+_CALL_SECTIONS = (
+    ("Availability", ("available", "availability", "notice", "start", "free from")),
+    ("Pay and rate", ("$", "rate", "salary", "per hour", "/h", "/hr", "pay")),
+    ("Location and work style", ("remote", "hybrid", "on site", "onsite", "relocat", "commute")),
+    ("Other interviews or offers", ("interviewing", "offer", "other role", "other process")),
+    ("Next steps", ("follow up", "follow-up", "send", "next", "will ", "call back", "todo", "to do")),
+)
+
+
+def _call_note(notes: str) -> str:
+    """IATS-245: sort the recruiter's own sentences under headings. Nothing is added or inferred;
+    sentences that fit no heading stay under Other, so nothing the recruiter wrote is lost."""
+    import re
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", notes) if s.strip()]
+    if not sentences:
+        return "No call notes were given."
+    grouped: dict[str, list[str]] = {}
+    for sentence in sentences:
+        low = sentence.lower()
+        heading = next(
+            (h for h, words in _CALL_SECTIONS if any(w in low for w in words)), "Other"
+        )
+        grouped.setdefault(heading, []).append(sentence)
+    order = [h for h, _ in _CALL_SECTIONS] + ["Other"]
+    parts = ["Call notes (check before saving)"]
+    for heading in order:
+        if heading in grouped:
+            parts.append(f"\n{heading}:\n" + "\n".join(f"- {s}" for s in grouped[heading]))
+    return "\n".join(parts)

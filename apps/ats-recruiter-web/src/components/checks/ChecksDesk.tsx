@@ -56,7 +56,7 @@ type Props = {
   initialChecks: Check[];
   initialSettings: Settings | null;
   names: Record<string, string>;
-  prefill: { applicationId: string; name: string; email: string } | null;
+  prefill: { applicationId: string; name: string; email: string; identityOnly?: boolean } | null;
 };
 
 /**
@@ -225,11 +225,13 @@ function OrderForm({
   busy,
   onOrder,
 }: {
-  prefill: { applicationId: string; name: string; email: string };
+  prefill: { applicationId: string; name: string; email: string; identityOnly?: boolean };
   busy: boolean;
   onOrder: (kinds: CheckKind[], email: string) => Promise<boolean>;
 }) {
   const [kinds, setKinds] = useState<CheckKind[]>(['IDENTITY']);
+  const identityOnly = prefill.identityOnly === true;
+  const choices = identityOnly ? KINDS.filter((k) => k.kind === 'IDENTITY') : KINDS;
   const [email, setEmail] = useState(prefill.email);
   const [told, setTold] = useState(false);
   const [done, setDone] = useState(false);
@@ -237,14 +239,21 @@ function OrderForm({
   if (done) return null;
   return (
     <section className={card} aria-labelledby="checks-order">
-      <h2 id="checks-order" className="font-display text-[22px] leading-7">Order a check for {prefill.name}</h2>
+      <h2 id="checks-order" className="font-display text-[22px] leading-7">
+        {identityOnly ? `Confirm ${prefill.name}'s identity before the final interview` : `Order a check for ${prefill.name}`}
+      </h2>
+      {identityOnly ? (
+        <p className="text-sm text-muted-foreground">
+          Only the identity check can run before an offer. Record checks wait until a person makes an offer.
+        </p>
+      ) : null}
       <p className="text-sm text-muted-foreground">
         Order only the checks this job needs. The partner emails the candidate, who gives consent and their details on the
         partner&apos;s own pages. We never see their SIN or date of birth.
       </p>
       <fieldset className="grid gap-2 sm:grid-cols-2">
         <legend className="mb-1 text-sm font-semibold">Checks</legend>
-        {KINDS.map((k) => (
+        {choices.map((k) => (
           <label key={k.kind} className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"
@@ -267,7 +276,11 @@ function OrderForm({
       </label>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={told} onChange={(e) => setTold(e.target.checked)} />
-        <span>I told the candidate, in writing, that we will run a background check through our partner for this offer.</span>
+        <span>
+          {identityOnly
+            ? 'I told the candidate, in writing, that our partner will confirm their identity before the final interview.'
+            : 'I told the candidate, in writing, that we will run a background check through our partner for this offer.'}
+        </span>
       </label>
       <div className="flex flex-wrap items-center gap-3">
         <Button

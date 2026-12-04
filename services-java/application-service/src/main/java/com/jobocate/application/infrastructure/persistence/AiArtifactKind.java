@@ -23,5 +23,7 @@ public enum AiArtifactKind {
     /** Recruiter-facing shortlist recommendation for a job. */
     SHORTLIST_RECOMMENDATION,
     /** Candidate-facing weekly status update while a submittal is with a client (IATS-238). */
-    CANDIDATE_UPDATE
+    CANDIDATE_UPDATE,
+    /** Recruiter-facing structured note from a call, approved before it is kept (IATS-245). */
+    CALL_NOTE
 }

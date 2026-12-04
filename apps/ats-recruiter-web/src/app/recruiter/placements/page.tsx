@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 import { cn } from '@jobocate/ui';
 
 import { RecruiterShell } from '../../../components/RecruiterShell';
@@ -16,6 +18,8 @@ import {
   type Flag,
   type PlacementStatus,
 } from '../../../lib/placements/placements';
+import { matchText } from '../../../lib/placements/redeploy';
+import { loadRedeployMatches } from '../../../lib/placements/redeploy-live';
 import { representativePlacements } from '../../../lib/placements/representative';
 import { loadPlacements } from '../../../lib/live/loaders';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
@@ -57,6 +61,8 @@ export default async function PlacementsPage() {
   const all = live ?? representativePlacements(today);
   const rows = sortPlacements(all, today);
   const totals = placementTotals(all, today);
+  // Redeployment suggestions need real people; samples never get matched to real orders.
+  const matches = live ? await loadRedeployMatches(cfg, live, today) : null;
 
   return (
     <RecruiterShell
@@ -122,6 +128,7 @@ export default async function PlacementsPage() {
               {rows.map((p) => {
                 const status = placementStatus(p, today);
                 const flags = placementFlags(p, today);
+                const fits = matches?.get(p.id);
                 return (
                   <tr key={p.id}>
                     <th scope="row" className="whitespace-nowrap px-4 py-3 text-left font-medium">
@@ -166,6 +173,27 @@ export default async function PlacementsPage() {
                           </span>
                         ))}
                       </div>
+                      {fits ? (
+                        <div className="mt-1.5 text-caption text-muted-foreground">
+                          <span>{matchText(fits)}</span>
+                          {fits.length ? (
+                            <ul className="mt-0.5 flex flex-col gap-0.5">
+                              {fits.map((m) => (
+                                <li key={m.jobId}>
+                                  <Link
+                                    href={`/recruiter/jobs/${encodeURIComponent(m.jobId)}/vault`}
+                                    className="font-medium text-foreground underline-offset-2 hover:underline"
+                                  >
+                                    {m.title}
+                                  </Link>{' '}
+                                  <span className="tabular-nums">Fit {m.score}</span>
+                                  {m.missing.length ? `, missing ${m.missing.slice(0, 2).join(', ')}` : ''}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -175,8 +203,9 @@ export default async function PlacementsPage() {
         </section>
         <p className="text-caption text-muted-foreground">
           Margin is (bill − pay) ÷ bill, before burden. Ended placements are not shown. For anyone
-          ending soon without an extension, the Account agent drafts a redeployment check-in in your
-          Review queue.
+          ending soon without an extension, open orders they fit are listed under their status, ranked
+          with the same Fit score as the vault, and the Account agent drafts a redeployment check-in
+          in your Review queue. You decide who to call.
         </p>
       </div>
     </RecruiterShell>
