@@ -72,3 +72,6 @@ coverage/
 .remember/
 .claude/settings.local.json
 .cursor/
+
+# Ranking test output (IATS-214): holds a firm's candidate IDs, never commit
+/ranking-test/
