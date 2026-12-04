@@ -33,6 +33,9 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       auto-offset-reset: earliest
+    admin:
+      # IATS-228: bring existing resume topics in line with the short retention below.
+      modify-topic-configs: true
 
 management:
   endpoints:
@@ -62,6 +65,9 @@ jobocate:
     resume-parsed-topic: ${KAFKA_TOPIC_RESUME_PARSED:jobocate.resume.parsed}
     resume-parsed-group: ${KAFKA_GROUP_CANDIDATE_RESUME_PROJECTOR:jobocate-candidate-resume-projector}
     resume-parsed-consumer-enabled: ${JOBOCATE_RESUME_PARSED_CONSUMER_ENABLED:true}
+    # How long the resume topics keep a message (they hold resume text and contact details).
+    resume-retention: ${JOBOCATE_RESUME_TOPIC_RETENTION:P3D}
+    manage-topics: ${JOBOCATE_KAFKA_MANAGE_TOPICS:true}
   outbox:
     poll-delay-ms: ${JOBOCATE_OUTBOX_POLL_DELAY_MS:1000}
     batch-size: ${JOBOCATE_OUTBOX_BATCH:50}

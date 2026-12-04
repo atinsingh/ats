@@ -6,7 +6,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
- * Boots PostgreSQL once per test class. Kafka consumers, the outbox publisher and S3 are off,
+ * Boots PostgreSQL once per test class. Kafka consumers, topic setup, the outbox publisher and S3 are off,
  * and the dev tenant header is allowed so tests can act as a tenant.
  */
 @SpringBootTest(
@@ -14,6 +14,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
         properties = {
             "spring.kafka.bootstrap-servers=PLAINTEXT://localhost:1",
             "jobocate.kafka.resume-parsed-consumer-enabled=false",
+            "jobocate.kafka.manage-topics=false",
             "jobocate.outbox.publisher.enabled=false",
             "jobocate.s3.enabled=false",
             "jobocate.security.allow-dev-tenant-header=true"
