@@ -71,15 +71,44 @@ public class RetentionService {
         return rule(tenantId);
     }
 
+    private ApplicationDataGateway applicationData;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setApplicationData(ApplicationDataGateway applicationData) {
+        this.applicationData = applicationData;
+    }
+
+    /**
+     * People due under the rule. IATS-232: someone with an open application, or application or
+     * interview activity since the cutoff, is still in a pipeline and is never due. When that can't
+     * be checked, the person is left off the list rather than risk erasing them mid-process.
+     */
     @Transactional(readOnly = true)
     public List<DueCandidate> due(UUID tenantId, Instant now, int limit) {
-        return jdbc.query(
+        int max = Math.max(1, Math.min(limit, 500));
+        MapSqlParameterSource p = dueParams(tenantId, now);
+        Instant cutoff = ((Timestamp) p.getValue("cutoff")).toInstant();
+        List<DueCandidate> rows = jdbc.query(
                 DUE_SQL + " ORDER BY last_activity_at ASC LIMIT :limit",
-                dueParams(tenantId, now).addValue("limit", Math.max(1, Math.min(limit, 500))),
+                p.addValue("limit", Math.min(max * 2, 1000)),
                 (rs, i) -> new DueCandidate(
                         rs.getObject("id", UUID.class),
                         rs.getString("full_name"),
                         rs.getTimestamp("last_activity_at").toInstant()));
+        List<DueCandidate> out = new java.util.ArrayList<>();
+        for (DueCandidate c : rows) {
+            if (out.size() >= max) break;
+            if (stillInPipeline(tenantId, c.candidateProfileId(), cutoff)) continue;
+            out.add(c);
+        }
+        return out;
+    }
+
+    private boolean stillInPipeline(UUID tenantId, UUID candidateId, Instant cutoff) {
+        if (applicationData == null) return true;
+        return applicationData.activity(tenantId, candidateId)
+                .map(a -> a.openApplications() > 0 || (a.lastActivityAt() != null && !a.lastActivityAt().isBefore(cutoff)))
+                .orElse(true);
     }
 
     @Transactional(readOnly = true)
@@ -119,8 +148,7 @@ public class RetentionService {
                             .addValue("u", userId));
             privacy.eraseCandidate(tenantId, userId, c.candidateProfileId());
         }
-        int left = jdbc.queryForObject(
-                "SELECT count(*) FROM (" + DUE_SQL + ") d", dueParams(tenantId, now), Integer.class);
+        int left = due(tenantId, now, 500).size();
         audit.record(tenantId, "retention.purge", "tenant", tenantId, Map.of("purged", batch.size(), "still_due", left));
         log.info("retention purge tenant={} purged={} stillDue={}", tenantId, batch.size(), left);
         return new PurgeResult(batch.size(), left);

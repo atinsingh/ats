@@ -121,6 +121,30 @@ class RetentionControllerTest extends IntegrationTestBase {
     }
 
     @Test
+    void peopleStillInAPipelineAreNeverPurged() throws Exception {
+        // IATS-232: no new resume for 30 months, but an open application or recent interview.
+        UUID tenant = UUID.randomUUID();
+        UUID open = person(tenant, "Open Application", 30);
+        UUID interviewed = person(tenant, "Recent Interview", 30);
+        UUID unknown = person(tenant, "Cannot Check", 30);
+        com.jobocate.candidate.support.FakeApplicationData.ACTIVITY.put(open,
+                new com.jobocate.candidate.support.FakeApplicationData.Pipeline(1, null));
+        com.jobocate.candidate.support.FakeApplicationData.ACTIVITY.put(interviewed,
+                new com.jobocate.candidate.support.FakeApplicationData.Pipeline(0, java.time.Instant.now().minusSeconds(86_400)));
+        com.jobocate.candidate.support.FakeApplicationData.UNREACHABLE.put(unknown, true);
+
+        mvc.perform(as(get("/api/v1/privacy/retention/due"), tenant, "RECRUITER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(as(post("/api/v1/privacy/retention/purge"), tenant, "TENANT_ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.purged").value(0));
+        assertThat(exists(open)).isTrue();
+        assertThat(exists(interviewed)).isTrue();
+        assertThat(exists(unknown)).isTrue();
+    }
+
+    @Test
     void holdOnAnotherFirmsPersonIsNotFound() throws Exception {
         UUID otherFirm = person(UUID.randomUUID(), "Other Firm", 30);
         mvc.perform(as(post("/api/v1/privacy/retention/hold"), UUID.randomUUID(), "RECRUITER")

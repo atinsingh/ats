@@ -56,6 +56,13 @@ public class PrivacyService {
         this.candidateEventsTopic = candidateEventsTopic;
     }
 
+    private ApplicationDataGateway applicationData;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setApplicationData(ApplicationDataGateway applicationData) {
+        this.applicationData = applicationData;
+    }
+
     public enum Kind { ACCESS, DELETION }
 
     public record CreateCommand(UUID candidateProfileId, Kind kind, String requesterContact, String note, Instant receivedAt) {}
@@ -160,7 +167,16 @@ public class PrivacyService {
                 """,
                 p,
                 String.class);
-        if ("OPEN".equals(req.status())) {
+        // IATS-232: applications, interviews, scorecards, offers, checks and AI drafts live in
+        // application-service. Without them the answer is incomplete, so the request stays open.
+        java.util.Optional<String> apps = applicationData == null
+                ? java.util.Optional.empty()
+                : applicationData.personalData(tenantId, req.candidateProfileId());
+        String part = apps.orElse(
+                "{\"status\":\"NOT_COLLECTED\",\"note\":\"Applications, interviews, scorecards, offers, checks and AI drafts"
+                        + " could not be collected. The request stays open; export again.\"}");
+        json = json.substring(0, json.lastIndexOf('}')) + ", \"applicationData\": " + part + "}";
+        if (apps.isPresent() && "OPEN".equals(req.status())) {
             complete(tenantId, userId, requestId);
         }
         audit.record(tenantId, "privacy.export", "privacy_request", requestId,

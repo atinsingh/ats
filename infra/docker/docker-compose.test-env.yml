@@ -26,6 +26,8 @@ x-java: &java
     JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN:?set JOBOCATE_INTERNAL_TOKEN in infra/test-env/.env}
     # IATS-226: the public portal gets its own token, accepted only on the portal's routes.
     JOBOCATE_PORTAL_TOKEN: ${JOBOCATE_PORTAL_TOKEN:?set JOBOCATE_PORTAL_TOKEN in infra/test-env/.env}
+    # candidate-service asks application-service for access exports and retention (IATS-232).
+    APPLICATION_SERVICE_INTERNAL_URL: http://application-service:8084
     JOBOCATE_OIDC_ISSUER: ${PUBLIC_KEYCLOAK_URL:-http://localhost:8180}/realms/insyght
     JOBOCATE_OIDC_JWKS_URI: http://keycloak:8180/realms/insyght/protocol/openid-connect/certs
     OTEL_SDK_DISABLED: "true"
@@ -64,7 +66,7 @@ services:
 
   keycloak:
     ports: !override ["${KEYCLOAK_BIND:-127.0.0.1}:8180:8180"]
-    # IATS-231b: production mode on its own Postgres database, not the dev-mode file store.
+    # IATS-231: production mode on its own Postgres database, not the dev-mode file store.
     command: ["start", "--import-realm", "--http-port=8180", "--health-enabled=true"]
     depends_on:
       keycloak-db: { condition: service_completed_successfully }
