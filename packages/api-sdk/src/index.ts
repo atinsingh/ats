@@ -395,7 +395,9 @@ export type InterviewFeedback = {
   id: string;
   interviewId: string;
   applicationId: string;
-  interviewerUserId: string;
+  /** Null for a client interviewer's scorecard (see guestLinkId). */
+  interviewerUserId?: string | null;
+  guestLinkId?: string | null;
   kitId?: string | null;
   overallScore?: number | null;
   recommendation?: InterviewRecommendation | null;
@@ -419,13 +421,30 @@ export type InterviewDebriefRound = {
   scheduledStart: string;
   status: InterviewStatus;
   interviewers: { userId: string; submitted: boolean }[];
+  guests: { guestLinkId: string; name: string; organization?: string | null; submitted: boolean }[];
   hiddenUntilYouSubmit: boolean;
   areas: {
     key: string;
     name: string;
-    scores: { interviewerUserId: string; score: number | null; note?: string | null }[];
+    scores: {
+      interviewerUserId?: string | null;
+      guestLinkId?: string | null;
+      score: number | null;
+      note?: string | null;
+    }[];
   }[];
   scorecards: InterviewFeedback[];
+};
+
+/** A client interviewer invited to one interview. */
+export type InterviewGuest = {
+  id: string;
+  interviewId: string;
+  name: string;
+  organization?: string | null;
+  expiresAt: string;
+  revokedAt?: string | null;
+  submitted: boolean;
 };
 
 export type InterviewBookingStatus = 'OPEN' | 'BOOKED' | 'DECLINED' | 'WITHDRAWN';
@@ -991,6 +1010,19 @@ export function createJobocateClient(options: JobocateClientOptions) {
           method: 'PUT',
           body: JSON.stringify({ userIds }),
         }),
+      guests: (id: string) =>
+        request<InterviewGuest[]>(`/api/v1/interviews/${encodeURIComponent(id)}/guests`),
+      /** Invites a client interviewer. The token comes back once; build their link from it. */
+      inviteGuest: (id: string, input: { name: string; organization?: string }) =>
+        request<{ guest: InterviewGuest; token: string }>(
+          `/api/v1/interviews/${encodeURIComponent(id)}/guests`,
+          { method: 'POST', body: JSON.stringify(input) },
+        ),
+      revokeGuest: (id: string, guestId: string) =>
+        request<InterviewGuest>(
+          `/api/v1/interviews/${encodeURIComponent(id)}/guests/${encodeURIComponent(guestId)}/revoke`,
+          { method: 'POST' },
+        ),
       /** Ended interviews where the signed-in user still owes a scorecard. */
       scorecardsDue: () => request<InterviewRecord[]>(`/api/v1/interviews/scorecards-due`),
       debrief: (applicationId: string) =>

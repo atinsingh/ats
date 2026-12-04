@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Insyght Interview API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Interviews, interview kits and scorecards. Owned by `application-service`.
     An interview kit is one interview round: focus areas, the questions to ask and a 1 to 4
@@ -13,6 +13,8 @@ info:
     Candidate self-scheduling (IATS-242): a recruiter offers times on a private link; the job
     portal's server calls `/internal/v1/interview-bookings/*` with the internal token and the
     candidate's link token in the body. Only a hash of the link token is stored.
+    Client interviewers (IATS-243) score through their own private link the same way
+    (`/internal/v1/interview-guests/*`) and never see anyone else's scores.
     Field names are camelCase, as the service returns them.
 
 servers:
@@ -385,6 +387,105 @@ paths:
         '404': { description: BOOKING_LINK_NOT_FOUND }
         '409': { description: BOOKING_LINK_CLOSED }
 
+  /api/v1/interviews/{id}/guests:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Client interviewers invited to an interview
+      operationId: listInterviewGuests
+      responses:
+        '200':
+          description: Guests, oldest first. Tokens are never returned again.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/InterviewGuest' } }
+        '404': { description: INTERVIEW_NOT_FOUND }
+    post:
+      summary: Invite a client interviewer (at most 5 active per interview)
+      operationId: inviteInterviewGuest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 120 }
+                organization: { type: string, maxLength: 120 }
+      responses:
+        '201':
+          description: The guest and their link token, shown once.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guest, token]
+                properties:
+                  guest: { $ref: '#/components/schemas/InterviewGuest' }
+                  token: { type: string }
+        '400': { description: VALIDATION_FAILED }
+        '404': { description: INTERVIEW_NOT_FOUND }
+        '409': { description: 'GUEST_LINK_CLOSED (cancelled interview)' }
+
+  /api/v1/interviews/{id}/guests/{guestId}/revoke:
+    post:
+      summary: Close a client interviewer's link
+      operationId: revokeInterviewGuest
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: guestId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterviewGuest' }
+        '404': { description: GUEST_LINK_NOT_FOUND }
+
+  /internal/v1/interview-guests/lookup:
+    post:
+      summary: (Job portal server) What a client interviewer sees on their link
+      operationId: lookupInterviewGuest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string } } }
+      responses:
+        '200':
+          description: The guest's view.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GuestScorecardView' }
+        '401': { description: Missing or wrong internal token }
+        '404': { description: GUEST_LINK_NOT_FOUND }
+
+  /internal/v1/interview-guests/submit:
+    post:
+      summary: (Job portal server) A client interviewer sends their scorecard, once, after the interview starts
+      operationId: submitInterviewGuestScorecard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/InterviewFeedbackRequest' }
+                - type: object
+                  required: [token]
+                  properties:
+                    token: { type: string }
+      responses:
+        '200':
+          description: Sent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GuestScorecardView' }
+        '400': { description: VALIDATION_FAILED }
+        '404': { description: GUEST_LINK_NOT_FOUND }
+        '409': { description: 'SCORECARD_DUPLICATE, or GUEST_LINK_CLOSED (not started, expired, revoked, cancelled)' }
+
 components:
   securitySchemes:
     bearerJwt: { $ref: './_common.yaml#/components/securitySchemes/bearerJwt' }
@@ -440,6 +541,34 @@ components:
         openSlots: { type: array, items: { type: string, format: date-time } }
         bookedStart: { type: [string, 'null'], format: date-time }
         canChange: { type: boolean }
+
+    InterviewGuest:
+      type: object
+      required: [id, interviewId, name, expiresAt, submitted]
+      properties:
+        id: { type: string, format: uuid }
+        interviewId: { type: string, format: uuid }
+        name: { type: string }
+        organization: { type: [string, 'null'] }
+        expiresAt: { type: string, format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+        submitted: { type: boolean }
+
+    GuestScorecardView:
+      type: object
+      description: No ids of the firm, application or other interviewers, and no other scores.
+      required: [guestName, jobId, type, status, scheduledStart, scheduledEnd, focusAreas, submitted, canSubmit]
+      properties:
+        guestName: { type: string }
+        jobId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/InterviewType' }
+        status: { type: string }
+        scheduledStart: { type: string, format: date-time }
+        scheduledEnd: { type: string, format: date-time }
+        kitName: { type: [string, 'null'] }
+        focusAreas: { type: array, items: { $ref: '#/components/schemas/FocusArea' } }
+        submitted: { type: boolean }
+        canSubmit: { type: boolean }
 
     InterviewType:
       type: string
@@ -557,6 +686,15 @@ components:
         scheduledStart: { type: string, format: date-time }
         status: { type: string }
         interviewers: { type: array, items: { $ref: '#/components/schemas/PanelMember' } }
+        guests:
+          type: array
+          items:
+            type: object
+            properties:
+              guestLinkId: { type: string, format: uuid }
+              name: { type: string }
+              organization: { type: [string, 'null'] }
+              submitted: { type: boolean }
         hiddenUntilYouSubmit: { type: boolean }
         areas:
           type: array
@@ -571,7 +709,8 @@ components:
                 items:
                   type: object
                   properties:
-                    interviewerUserId: { type: string, format: uuid }
+                    interviewerUserId: { type: [string, 'null'], format: uuid }
+                    guestLinkId: { type: [string, 'null'], format: uuid }
                     score: { type: [integer, 'null'] }
                     note: { type: [string, 'null'] }
         scorecards: { type: array, items: { $ref: '#/components/schemas/InterviewFeedback' } }
@@ -586,12 +725,13 @@ components:
 
     InterviewFeedback:
       type: object
-      required: [id, interviewId, applicationId, interviewerUserId, scores, submittedAt]
+      required: [id, interviewId, applicationId, scores, submittedAt]
       properties:
         id: { type: string, format: uuid }
         interviewId: { type: string, format: uuid }
         applicationId: { type: string, format: uuid }
-        interviewerUserId: { type: string, format: uuid }
+        interviewerUserId: { type: [string, 'null'], format: uuid, description: Null for a client interviewer's scorecard. }
+        guestLinkId: { type: [string, 'null'], format: uuid }
         kitId: { type: [string, 'null'], format: uuid }
         overallScore: { type: [integer, 'null'] }
         recommendation: { type: [string, 'null'] }

@@ -22,6 +22,8 @@ public final class ApplicationErrorCodes {
     public static final String BOOKING_LINK_NOT_FOUND = "BOOKING_LINK_NOT_FOUND";
     public static final String BOOKING_LINK_CLOSED = "BOOKING_LINK_CLOSED";
     public static final String BOOKING_SLOT_UNAVAILABLE = "BOOKING_SLOT_UNAVAILABLE";
+    public static final String GUEST_LINK_NOT_FOUND = "GUEST_LINK_NOT_FOUND";
+    public static final String GUEST_LINK_CLOSED = "GUEST_LINK_CLOSED";
     public static final String PLACEMENT_NOT_FOUND = "PLACEMENT_NOT_FOUND";
     public static final String PLACEMENT_DUPLICATE = "PLACEMENT_DUPLICATE";
     public static final String PLACEMENT_NOT_HIRED = "PLACEMENT_NOT_HIRED";

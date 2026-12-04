@@ -37,9 +37,12 @@ public class InterviewFeedbackEntity {
     @Column(name = "tenant_id", nullable = false)
     private UUID tenantId;
 
-    @NotNull
-    @Column(name = "interviewer_user_id", nullable = false)
+    /** The signed-in interviewer; null when a client interviewer scored through a guest link. */
+    @Column(name = "interviewer_user_id")
     private UUID interviewerUserId;
+
+    @Column(name = "guest_link_id")
+    private UUID guestLinkId;
 
     @Min(1)
     @Max(5)
@@ -126,6 +129,14 @@ public class InterviewFeedbackEntity {
 
     public String getSummary() {
         return summary;
+    }
+
+    public UUID getGuestLinkId() {
+        return guestLinkId;
+    }
+
+    public void setGuestLinkId(UUID guestLinkId) {
+        this.guestLinkId = guestLinkId;
     }
 
     public UUID getKitId() {

@@ -131,6 +131,7 @@ public class InterviewController {
                                         r.scheduledStart(),
                                         r.status(),
                                         r.interviewers(),
+                                        r.guests(),
                                         r.hiddenUntilYouSubmit(),
                                         r.areas(),
                                         r.scorecards().stream().map(this::toResponse).toList()))
@@ -143,6 +144,7 @@ public class InterviewController {
                 f.getInterviewId(),
                 f.getApplicationId(),
                 f.getInterviewerUserId(),
+                f.getGuestLinkId(),
                 f.getKitId(),
                 f.getOverallScore() == null ? null : f.getOverallScore().intValue(),
                 f.getRecommendation(),
@@ -171,6 +173,7 @@ public class InterviewController {
             Instant scheduledStart,
             InterviewStatus status,
             List<ScorecardService.PanelMember> interviewers,
+            List<ScorecardService.DebriefGuest> guests,
             boolean hiddenUntilYouSubmit,
             List<ScorecardService.DebriefArea> areas,
             List<FeedbackResponse> scorecards) {}
@@ -216,6 +219,7 @@ public class InterviewController {
             UUID interviewId,
             UUID applicationId,
             UUID interviewerUserId,
+            UUID guestLinkId,
             UUID kitId,
             Integer overallScore,
             Recommendation recommendation,
