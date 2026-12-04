@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   JobocateHttpError,
   createJobocateClient,
@@ -134,7 +135,7 @@ export function ApplyForm({
           </p>
         ) : resumes.length === 0 ? (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            You don&apos;t have a resume on file. <a href="/candidate/resumes" className="underline">Upload one</a> to apply.
+            You don&apos;t have a resume on file. <Link href="/candidate/resumes" className="underline">Upload one</Link> to apply.
           </p>
         ) : (
           <select

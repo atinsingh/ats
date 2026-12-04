@@ -129,7 +129,7 @@ export function UploadForm({
           {(stage === 'idle' || stage === 'error') && 'Upload resume'}
         </button>
         <p className="text-xs text-slate-500">
-          Parsing runs in the background — you'll get a chance to review extracted fields next.
+          Parsing runs in the background — you&apos;ll get a chance to review extracted fields next.
         </p>
       </div>
 
