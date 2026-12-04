@@ -1,0 +1,315 @@
+openapi: 3.1.0
+info:
+  title: Insyght Interview API
+  version: 0.2.0
+  description: |
+    Interviews, interview kits and scorecards. Owned by `application-service`.
+    An interview kit is one interview round: focus areas, the questions to ask and a 1 to 4
+    rubric with written anchors. Kits with a `jobId` form that job's interview loop, in
+    `position` order; kits without one are the firm's library and are copied into a job.
+    Kits and interviews never move an application; a person does that.
+    Field names are camelCase, as the service returns them.
+
+servers:
+  - url: http://localhost:8084
+    description: Local
+
+security:
+  - bearerJwt: []
+
+paths:
+  /api/v1/interview-kits:
+    get:
+      summary: A job's interview loop (with jobId) or the firm's kit library (RECRUITER, HIRING_MANAGER, TENANT_ADMIN)
+      operationId: listInterviewKits
+      parameters:
+        - { name: jobId, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Kits in round order (job) or by name (library). Removed kits are left out.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/InterviewKit' } }
+    post:
+      summary: Create a kit for a job's loop or the library
+      operationId: createInterviewKit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InterviewKitRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterviewKit' }
+        '400':
+          description: VALIDATION_FAILED (no focus areas, missing rubric anchor, repeated key, more than 12 rounds).
+          content:
+            application/json:
+              schema: { $ref: './_common.yaml#/components/schemas/Error' }
+
+  /api/v1/interview-kits/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: One kit
+      operationId: getInterviewKit
+      responses:
+        '200':
+          description: The kit.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterviewKit' }
+        '404':
+          description: INTERVIEW_KIT_NOT_FOUND (also for another firm's kit).
+          content:
+            application/json:
+              schema: { $ref: './_common.yaml#/components/schemas/Error' }
+    put:
+      summary: Replace a kit's name, type, length, position and focus areas (jobId is ignored)
+      operationId: updateInterviewKit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InterviewKitRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterviewKit' }
+        '400': { description: VALIDATION_FAILED }
+        '404': { description: INTERVIEW_KIT_NOT_FOUND }
+        '409': { description: 'INTERVIEW_INVALID_STATE (the kit was removed)' }
+    delete:
+      summary: Remove a kit from its loop or the library. Interviews that used it keep their link.
+      operationId: archiveInterviewKit
+      responses:
+        '204': { description: Removed. }
+        '404': { description: INTERVIEW_KIT_NOT_FOUND }
+
+  /api/v1/interview-kits/{id}/copy:
+    post:
+      summary: Copy a kit into a job's loop as its last round
+      operationId: copyInterviewKit
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId]
+              properties:
+                jobId: { type: string, format: uuid }
+      responses:
+        '201':
+          description: The new copy. Editing it leaves the source unchanged.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterviewKit' }
+        '404': { description: INTERVIEW_KIT_NOT_FOUND }
+
+  /api/v1/interviews:
+    get:
+      summary: Upcoming interviews in a window, or every interview of one application
+      operationId: listInterviews
+      parameters:
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: applicationId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100, maximum: 200 } }
+      responses:
+        '200':
+          description: Interviews, soonest first.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Interview' } }
+    post:
+      summary: Schedule an interview. Never moves the application's stage.
+      operationId: scheduleInterview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScheduleInterviewRequest' }
+      responses:
+        '201':
+          description: Scheduled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interview' }
+        '400': { description: 'VALIDATION_FAILED (bad times, or a kit from another job)' }
+        '404': { description: 'APPLICATION_NOT_FOUND or INTERVIEW_KIT_NOT_FOUND' }
+        '409': { description: 'INTERVIEW_INVALID_STATE (closed application)' }
+
+  /api/v1/interviews/{id}/cancel:
+    post:
+      summary: Cancel with a reason
+      operationId: cancelInterview
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interview' }
+
+  /api/v1/interviews/{id}/feedback:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Scorecards for an interview
+      operationId: listInterviewFeedback
+      responses:
+        '200':
+          description: Scorecards, oldest first.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/InterviewFeedback' } }
+    post:
+      summary: Submit a scorecard (needs X-Jobocate-User-Id)
+      operationId: submitInterviewFeedback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InterviewFeedbackRequest' }
+      responses:
+        '201':
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterviewFeedback' }
+
+components:
+  securitySchemes:
+    bearerJwt: { $ref: './_common.yaml#/components/securitySchemes/bearerJwt' }
+
+  schemas:
+    InterviewType:
+      type: string
+      enum: [PHONE, VIDEO, ONSITE, TECHNICAL, PANEL]
+
+    FocusArea:
+      type: object
+      required: [key, name, rubric]
+      properties:
+        key: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,47}$', description: Unique within the kit. }
+        name: { type: string, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 500 }
+        questions:
+          type: array
+          maxItems: 10
+          items: { type: string, maxLength: 500 }
+        rubric:
+          type: object
+          description: What a 1, 2, 3 and 4 look like. All four anchors are required.
+          required: ['1', '2', '3', '4']
+          additionalProperties: false
+          properties:
+            '1': { type: string, maxLength: 500 }
+            '2': { type: string, maxLength: 500 }
+            '3': { type: string, maxLength: 500 }
+            '4': { type: string, maxLength: 500 }
+
+    InterviewKitRequest:
+      type: object
+      required: [name, interviewType, focusAreas]
+      properties:
+        jobId: { type: [string, 'null'], format: uuid, description: Omit for a library kit. Used on create only. }
+        name: { type: string, maxLength: 120 }
+        position: { type: integer, minimum: 0, maximum: 99, description: Round order within the job. }
+        interviewType: { $ref: '#/components/schemas/InterviewType' }
+        durationMinutes: { type: integer, minimum: 10, maximum: 480, default: 45 }
+        focusAreas:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: '#/components/schemas/FocusArea' }
+
+    InterviewKit:
+      type: object
+      required: [id, name, position, interviewType, durationMinutes, focusAreas]
+      properties:
+        id: { type: string, format: uuid }
+        jobId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        position: { type: integer }
+        interviewType: { $ref: '#/components/schemas/InterviewType' }
+        durationMinutes: { type: integer }
+        focusAreas: { type: array, items: { $ref: '#/components/schemas/FocusArea' } }
+        updatedAt: { type: string, format: date-time }
+
+    ScheduleInterviewRequest:
+      type: object
+      required: [applicationId, type, scheduledStart, scheduledEnd]
+      properties:
+        applicationId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/InterviewType' }
+        scheduledStart: { type: string, format: date-time }
+        scheduledEnd: { type: string, format: date-time }
+        location: { type: [string, 'null'] }
+        meetingUrl: { type: [string, 'null'] }
+        kitId: { type: [string, 'null'], format: uuid, description: The job's own kit or a library kit. }
+
+    Interview:
+      type: object
+      required: [id, applicationId, jobId, type, status, scheduledStart, scheduledEnd]
+      properties:
+        id: { type: string, format: uuid }
+        applicationId: { type: string, format: uuid }
+        jobId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/InterviewType' }
+        status: { type: string, enum: [SCHEDULED, RESCHEDULED, COMPLETED, CANCELLED, NO_SHOW] }
+        scheduledStart: { type: string, format: date-time }
+        scheduledEnd: { type: string, format: date-time }
+        location: { type: [string, 'null'] }
+        meetingUrl: { type: [string, 'null'] }
+        cancellationReason: { type: [string, 'null'] }
+        kitId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+
+    AreaScore:
+      type: object
+      required: [area, score]
+      properties:
+        area: { type: string }
+        score: { type: integer, minimum: 1, maximum: 5 }
+        note: { type: [string, 'null'] }
+
+    InterviewFeedbackRequest:
+      type: object
+      properties:
+        overallScore: { type: integer, minimum: 1, maximum: 5 }
+        recommendation: { type: string, enum: [STRONG_HIRE, HIRE, NO_HIRE, STRONG_NO_HIRE] }
+        scores: { type: array, items: { $ref: '#/components/schemas/AreaScore' } }
+        summary: { type: string }
+
+    InterviewFeedback:
+      type: object
+      required: [id, interviewId, applicationId, interviewerUserId, scores, submittedAt]
+      properties:
+        id: { type: string, format: uuid }
+        interviewId: { type: string, format: uuid }
+        applicationId: { type: string, format: uuid }
+        interviewerUserId: { type: string, format: uuid }
+        overallScore: { type: [integer, 'null'] }
+        recommendation: { type: [string, 'null'] }
+        scores: { type: array, items: { $ref: '#/components/schemas/AreaScore' } }
+        summary: { type: [string, 'null'] }
+        submittedAt: { type: string, format: date-time }

@@ -73,7 +73,11 @@ public class SecurityConfig {
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
-                                .requestMatchers("/api/v1/interviews", "/api/v1/interviews/**")
+                                .requestMatchers(
+                                        "/api/v1/interviews",
+                                        "/api/v1/interviews/**",
+                                        "/api/v1/interview-kits",
+                                        "/api/v1/interview-kits/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),
                                         Role.HIRING_MANAGER.name(),
