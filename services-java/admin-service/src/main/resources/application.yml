@@ -15,6 +15,10 @@ spring:
     properties:
       hibernate:
         jdbc.time_zone: UTC
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+    consumer:
+      auto-offset-reset: earliest
   flyway:
     table: flyway_admin_schema_history
     baseline-on-migrate: true
@@ -29,3 +33,7 @@ jobocate:
   security:
     jwt-secret: ${JOBOCATE_JWT_SECRET:jobocate-local-jwt-secret-change-me!!!}
     allow-dev-tenant-header: ${JOBOCATE_ALLOW_HEADER_TENANT:true}
+  kafka:
+    audit-events-topic: ${KAFKA_TOPIC_AUDIT_EVENTS:jobocate.audit.events}
+    audit-group: jobocate-admin-audit
+    audit-autostart: true
