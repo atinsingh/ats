@@ -14,8 +14,14 @@ import {
   readApplyServerConfig,
   sendToIntake,
 } from '../../../../lib/apply/server';
+import { HONEYPOT_FIELD, clientAddress, createLimiter, looksScripted } from '../../../../lib/apply/limit';
 
 export const dynamic = 'force-dynamic';
+
+// IATS-231: one address may send a few applications in ten minutes, one email a few an hour.
+const perAddress = createLimiter(5, 10 * 60_000);
+const perEmail = createLimiter(3, 60 * 60_000);
+const SLOW_DOWN = 'Too many applications from here in a short time. Please wait a few minutes and try again.';
 
 /**
  * Receives a public application. Checks the form again, finds the published job (which decides
@@ -28,6 +34,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ jobId: 
 
   const cfg = readApplyServerConfig();
   if (!cfg) return fail(503, 'Applications are not open on this site yet.');
+
+  const address = clientAddress(req.headers.get('x-forwarded-for'), req.headers.get('x-real-ip'));
+  if (!perAddress.take(address)) return fail(429, SLOW_DOWN);
 
   let form: FormData;
   try {
@@ -45,6 +54,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ jobId: 
     consent: form.get('consent') === 'yes',
     resume: file ? { name: file.name, type: file.type, size: file.size } : null,
   };
+  // A filled hidden field: answer as if it worked so the script learns nothing, and keep nothing.
+  if (looksScripted(text(form, HONEYPOT_FIELD))) return NextResponse.json({ ok: true }, { status: 201 });
+
   const errors = validateApplication(fields);
   const mimeType = file ? resumeMimeType(file.name, file.type) : null;
   if (Object.keys(errors).length > 0 || !file || !mimeType) {
@@ -53,6 +65,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ jobId: 
       { status: 422 },
     );
   }
+
+  if (!perEmail.take(fields.email.trim().toLowerCase())) return fail(429, SLOW_DOWN);
 
   const target = await lookupApplyTarget(cfg, jobId).catch(() => null);
   if (!target) return fail(404, 'This job is no longer accepting applications.');

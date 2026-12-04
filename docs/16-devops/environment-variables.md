@@ -24,8 +24,10 @@
 | `S3_ENDPOINT` | S3 API endpoint (MinIO locally) |
 | `S3_BUCKET_RESUMES` | Resume object bucket |
 | `DATABASE_URL` or `SPRING_DATASOURCE_URL` | JDBC URL to Postgres |
-| `JOBOCATE_JWT_SECRET` | Shared HS256 secret for demo JWT issuance and validation across Java services |
-| `JOBOCATE_ALLOW_HEADER_TENANT` | When `true`, allows `X-Jobocate-Tenant-Id` for local dev only (must be `false` in production) |
+| `JOBOCATE_JWT_SECRET` | Shared HS256 secret for demo JWT issuance and validation across Java services. Once a sign-in provider (`JOBOCATE_OIDC_ISSUER`) is set, HS256 tokens are refused everywhere except `JOBOCATE_ENVIRONMENT=local` (IATS-231). Tokens without an expiry are always refused. |
+| `JOBOCATE_ALLOW_HEADER_TENANT` | Defaults to `false` (IATS-231). `make java` sets it to `true` with `JOBOCATE_ENVIRONMENT=local`; never set it in a shared or hosted environment |
+| `APPLICATION_SERVICE_INTERNAL_URL` | candidate-service only: where it asks application-service for a person's pipeline data, used by access exports and the retention purge (IATS-232). Unset means exports stay open as "not collected" and nobody is purged |
+| `INGEST_TOKEN` | resume-ingestion-service only: required bearer token for its internal endpoints. Unset means the service answers 503 (IATS-231) |
 
 ## Frontend (Next.js)
 
