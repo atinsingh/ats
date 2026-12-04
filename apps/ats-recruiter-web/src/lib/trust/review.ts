@@ -1,0 +1,39 @@
+/**
+ * Pure helpers for the Trust review list (IATS-227). No value imports so node --test can load this
+ * file directly.
+ */
+
+export type TrustReviewItem = {
+  candidateProfileId: string;
+  fullName: string;
+  level: 'HIGH' | 'MEDIUM';
+  signalCodes: string[];
+  computedAt: string;
+};
+
+const SIGNAL_TEXT: Record<string, string> = {
+  SHARED_RESUME_FILE: 'Same resume file as someone else',
+  SIMILAR_RESUME_TEXT: 'Resume text mostly copied from someone else',
+  SHARED_PHONE: 'Phone number used by someone else',
+  RESUME_EMAIL_BELONGS_TO_OTHER: "Resume email belongs to someone else",
+  OTHER_NAME_ON_EMAIL: 'Applied with this email under another name',
+  APPLICATION_BURST: 'Many applications in a day',
+  HIDDEN_TEXT: 'Hidden text in the file',
+  HIDDEN_INSTRUCTIONS: 'Instructions aimed at AI screening',
+  FUTURE_DATE: 'Dates in the future',
+  KEYWORD_STUFFING: 'Keyword stuffing',
+};
+
+/** Plain words for a signal code; unknown codes are shown as written, never dropped. */
+export function signalText(code: string): string {
+  return SIGNAL_TEXT[code] ?? code.replaceAll('_', ' ').toLowerCase();
+}
+
+export function levelText(level: TrustReviewItem['level']): { label: string; tone: 'danger' | 'warning' } {
+  return level === 'HIGH' ? { label: 'Look closely', tone: 'danger' } : { label: 'Check', tone: 'warning' };
+}
+
+export function reviewFailureMessage(status: number): string {
+  if (status === 401 || status === 403) return 'You are signed out or not allowed to see Trust for this firm.';
+  return 'The Trust review list could not be loaded. Try again in a moment.';
+}

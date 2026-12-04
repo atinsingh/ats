@@ -43,6 +43,7 @@ public class ResumeService {
     private final ResumeStorage storage;
     private final ResumeEventPublisher events;
     private TextSketchIndex sketches;
+    private TrustReviewService trustReview;
 
     public ResumeService(
             ResumeJpaRepository resumes,
@@ -62,6 +63,11 @@ public class ResumeService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setSketches(TextSketchIndex sketches) {
         this.sketches = sketches;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setTrustReview(TrustReviewService trustReview) {
+        this.trustReview = trustReview;
     }
 
     @Transactional
@@ -126,12 +132,13 @@ public class ResumeService {
     public void delete(UUID candidateId, UUID resumeId) {
         UUID tenantId = TenantContext.requireTenant();
         ResumeEntity row = ownedResume(tenantId, candidateId, resumeId);
-        // Object deletion is best-effort — if S3 returns an error, we keep the
-        // DB row so we don't orphan storage (TODO: lifecycle policy / janitor).
+        // IATS-228: delete the file first. If storage fails, the request fails and the row stays, so
+        // the file is never orphaned where erasure can't find it; the person can try again.
         try {
             storage.deleteObject(row.getS3Key());
-        } catch (Exception ex) {
-            log.warn("Resume storage delete failed: id={} err={}", resumeId, ex.getMessage());
+        } catch (RuntimeException ex) {
+            log.warn("Resume storage delete failed: id={} err={}", resumeId, ex.getClass().getSimpleName());
+            throw new ResumeException(ResumeException.Kind.STORAGE_FAILURE, "the resume file could not be deleted; try again");
         }
         resumes.delete(row);
         parsedFields.findByResumeId(resumeId).ifPresent(parsedFields::delete);
@@ -193,6 +200,22 @@ public class ResumeService {
         }
         if (eventId != null) {
             processedEvents.save(new ResumeProcessedEventEntity(eventId, resumeId, Instant.now()));
+        }
+        // IATS-227: once the parse is committed, work out Trust so the review list sees it today.
+        if (!failed && trustReview != null && row.getTenantId() != null) {
+            UUID tenant = row.getTenantId();
+            UUID candidate = row.getCandidateProfileId();
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                trustReview.refresh(tenant, candidate);
+                            }
+                        });
+            } else {
+                trustReview.refresh(tenant, candidate);
+            }
         }
     }
 
