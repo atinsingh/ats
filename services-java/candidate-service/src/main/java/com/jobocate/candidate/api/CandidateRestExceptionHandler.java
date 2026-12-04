@@ -1,5 +1,6 @@
 package com.jobocate.candidate.api;
 
+import com.jobocate.candidate.application.PrivacyException;
 import com.jobocate.candidate.application.ResumeException;
 import com.jobocate.platform.tenant.MissingTenantException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,6 +22,11 @@ public class CandidateRestExceptionHandler {
 
     @ExceptionHandler(ResumeException.class)
     public ResponseEntity<Map<String, Object>> handle(ResumeException ex, HttpServletRequest req) {
+        return envelope(ex.getKind().http().value(), ex.getKind().code(), ex.getMessage(), null, req);
+    }
+
+    @ExceptionHandler(PrivacyException.class)
+    public ResponseEntity<Map<String, Object>> handle(PrivacyException ex, HttpServletRequest req) {
         return envelope(ex.getKind().http().value(), ex.getKind().code(), ex.getMessage(), null, req);
     }
 
