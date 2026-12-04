@@ -115,6 +115,19 @@ services:
     depends_on:
       - jaeger
 
+  # Sign-in (IATS-219). Dev mode with the insyght realm imported on first start; see infra/keycloak.
+  keycloak:
+    image: keycloak/keycloak:26.1.4
+    command: ["start-dev", "--import-realm", "--http-port=8180"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_local_dev_only}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8180:8180"
+    volumes:
+      - ../keycloak/insyght-realm.json:/opt/keycloak/data/import/insyght-realm.json:ro
+
   jaeger:
     image: jaegertracing/all-in-one:1.64.0
     environment:

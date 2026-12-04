@@ -12,9 +12,18 @@ public record JobocateSecurityProperties(
         String jwtSecret,
         boolean allowDevTenantHeader,
         String internalToken,
-        Cors cors) {
+        Cors cors,
+        String oidcIssuer) {
+
+    /** Without an identity provider: HS256 dev tokens (and dev headers, where allowed) only. */
+    public JobocateSecurityProperties(String jwtSecret, boolean allowDevTenantHeader, String internalToken, Cors cors) {
+        this(jwtSecret, allowDevTenantHeader, internalToken, cors, null);
+    }
 
     public JobocateSecurityProperties {
+        if (oidcIssuer != null && oidcIssuer.isBlank()) {
+            oidcIssuer = null;
+        }
         if (jwtSecret == null || jwtSecret.isBlank()) {
             jwtSecret = "jobocate-local-jwt-secret-change-me!!!";
         }

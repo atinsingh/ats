@@ -44,6 +44,8 @@ jobocate:
   security:
     jwt-secret: ${JOBOCATE_JWT_SECRET:jobocate-local-jwt-secret-change-me!!!}
     allow-dev-tenant-header: ${JOBOCATE_ALLOW_HEADER_TENANT:true}
+    # Keycloak realm URL, e.g. http://localhost:8180/realms/insyght (IATS-219)
+    oidc-issuer: ${JOBOCATE_OIDC_ISSUER:}
   internal-token: ${JOBOCATE_INTERNAL_TOKEN:}
   s3:
     enabled: ${JOBOCATE_S3_ENABLED:true}
