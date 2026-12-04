@@ -75,6 +75,8 @@ export default async function JobVaultPage({ params }: { params: Promise<{ id: s
         initial={initialSkills(job.skills)}
         initialMinYears={job.experienceMinYears ?? null}
         assignments={assignments}
+        applicationServiceUrl={cfg.applicationServiceUrl ? cfg.browser.application : null}
+        jobId={job.id}
       />
     </RecruiterShell>
   );

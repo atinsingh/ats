@@ -13,7 +13,9 @@ import {
   StatusPill,
 } from '../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
+import { canSubmit } from '../../../../lib/submittals/form';
 import { ApplicationStatusActions } from './status-actions';
+import { SubmitToClient } from './submit-to-client';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,6 +73,21 @@ export default async function CandidateDetailPage({
       timeline = await appClient.recruiterApplications.timeline(sp.app);
     } catch {
       // Tolerate missing application — recruiter can still view profile.
+    }
+  }
+
+  // Clients for "Submit to a client". A failure only hides the client list, never the page.
+  let clients: { id: string; name: string; channel: string }[] = [];
+  if (application && canSubmit(application.status) && cfg.jobServiceUrl) {
+    try {
+      const jobs = createJobocateClient({
+        baseUrl: cfg.jobServiceUrl,
+        getTenantId: () => cfg.tenantId,
+        getAccessToken: () => cfg.accessToken,
+      });
+      clients = (await jobs.clients.list()).map((c) => ({ id: c.id, name: c.name, channel: c.channel }));
+    } catch {
+      clients = [];
     }
   }
 
@@ -164,6 +181,16 @@ export default async function CandidateDetailPage({
                   current={application.status}
                 />
               </div>
+              {canSubmit(application.status) ? (
+                <div className="mt-5 border-t border-border pt-4">
+                  <SubmitToClient
+                    apiBase={cfg.browser.application}
+                    tenantId={cfg.tenantId}
+                    applicationId={application.id}
+                    clients={clients}
+                  />
+                </div>
+              ) : null}
             </div>
           ) : null}
 

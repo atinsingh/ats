@@ -17,6 +17,7 @@ import {
   type SkillRow,
 } from '../../lib/vault/vault';
 import type { AssignmentNote } from '../../lib/vault/assignment';
+import { addOutcome, type AddOutcome } from '../../lib/vault/add-to-job';
 
 const control =
   'h-control w-full rounded-lg bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -46,8 +47,13 @@ export function VaultRanker({
   initial,
   initialMinYears,
   assignments = {},
+  applicationServiceUrl = null,
+  jobId = null,
 }: {
   candidateServiceUrl: string | null;
+  /** Same-origin application-service address, for "Add to this job". */
+  applicationServiceUrl?: string | null;
+  jobId?: string | null;
   tenantId: string;
   userId: string;
   initial: SkillRow[];
@@ -172,19 +178,30 @@ export function VaultRanker({
         </div>
       </section>
 
-      {ranking ? <Results ranking={ranking} minYears={req.minYears} assignments={assignments} /> : null}
+      {ranking ? (
+        <Results
+          ranking={ranking}
+          minYears={req.minYears}
+          assignments={assignments}
+          add={applicationServiceUrl && jobId ? { base: applicationServiceUrl, jobId, tenantId, userId } : null}
+        />
+      ) : null}
     </div>
   );
 }
+
+type AddTarget = { base: string; jobId: string; tenantId: string; userId: string };
 
 function Results({
   ranking,
   minYears,
   assignments,
+  add,
 }: {
   ranking: Ranking;
   minYears: number | null;
   assignments: Record<string, AssignmentNote>;
+  add: AddTarget | null;
 }) {
   return (
     <section className="flex flex-col gap-4" aria-labelledby="vault-results">
@@ -202,7 +219,7 @@ function Results({
       </div>
       <ol className="flex flex-col gap-3">
         {ranking.results.map((r, i) => (
-          <ResultCard key={r.candidateProfileId} rank={i + 1} r={r} minYears={minYears} assignment={assignments[r.candidateProfileId]} />
+          <ResultCard key={r.candidateProfileId} rank={i + 1} r={r} minYears={minYears} assignment={assignments[r.candidateProfileId]} add={add} />
         ))}
       </ol>
     </section>
@@ -214,12 +231,32 @@ function ResultCard({
   r,
   minYears,
   assignment,
+  add,
 }: {
   rank: number;
   r: FitResult;
   minYears: number | null;
   assignment?: AssignmentNote;
+  add: AddTarget | null;
 }) {
+  const [adding, setAdding] = useState(false);
+  const [outcome, setOutcome] = useState<AddOutcome | null>(null);
+  async function addToJob() {
+    if (!add) return;
+    setAdding(true);
+    try {
+      const res = await fetch(`${add.base.replace(/\/$/, '')}/api/v1/applications`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Jobocate-Tenant-Id': add.tenantId, 'X-Jobocate-User-Id': add.userId },
+        body: JSON.stringify({ jobId: add.jobId, candidateProfileId: r.candidateProfileId, source: 'IMPORT' }),
+      });
+      setOutcome(addOutcome(res.status, await res.text()));
+    } catch {
+      setOutcome(addOutcome(0, ''));
+    } finally {
+      setAdding(false);
+    }
+  }
   const trust = trustText(r.trustLevel);
   const years = yearsText(r.years, minYears);
   return (
@@ -265,6 +302,27 @@ function ResultCard({
       ) : null}
       {r.missingInformation.length > 0 ? (
         <p className="text-sm text-muted-foreground">{r.missingInformation.join(' ')}</p>
+      ) : null}
+      {add ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {outcome?.kind === 'added' ? (
+            <Link
+              href={`/recruiter/candidates/${r.candidateProfileId}?app=${outcome.applicationId}`}
+              className="text-sm font-semibold text-foreground underline"
+            >
+              Added to this job. Open their application
+            </Link>
+          ) : (
+            <Button variant="outline" size="sm" disabled={adding || outcome?.kind === 'already'} onClick={addToJob}>
+              {adding ? 'Adding…' : `Add ${r.fullName.split(' ')[0] || 'them'} to this job`}
+            </Button>
+          )}
+          {outcome && outcome.kind !== 'added' ? (
+            <span role="status" className={outcome.kind === 'failed' ? 'text-sm text-danger' : 'text-sm text-muted-foreground'}>
+              {outcome.message}
+            </span>
+          ) : null}
+        </div>
       ) : null}
     </li>
   );
