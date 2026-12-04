@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
@@ -94,6 +95,26 @@ public class S3ResumeStorage implements ResumeStorage {
                                 .build());
 
         return new UploadTarget(toUri(signed.url()), objectKey, signed.expiration());
+    }
+
+    @Override
+    public String putObject(
+            UUID tenantId,
+            UUID candidateId,
+            UUID resumeId,
+            String contentType,
+            String originalFilename,
+            byte[] bytes) {
+        String objectKey = objectKey(tenantId, candidateId, resumeId, originalFilename);
+        client.putObject(
+                PutObjectRequest.builder()
+                        .bucket(bucket)
+                        .key(objectKey)
+                        .contentType(contentType)
+                        .contentLength((long) bytes.length)
+                        .build(),
+                RequestBody.fromBytes(bytes));
+        return objectKey;
     }
 
     @Override

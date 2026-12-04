@@ -65,6 +65,23 @@ public class ResumeEntity extends AuditableEntity {
     @Column(name = "parser_error")
     private String parserError;
 
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", nullable = false, length = 32)
+    private ResumeSource source = ResumeSource.CANDIDATE_UPLOAD;
+
+    @Column(name = "source_detail", length = 128)
+    private String sourceDetail;
+
+    @Column(name = "job_id")
+    private UUID jobId;
+
+    @Column(name = "received_at", nullable = false)
+    private Instant receivedAt = Instant.now();
+
+    @Column(name = "content_sha256", length = 64)
+    private String contentSha256;
+
     public ResumeEntity() {}
 
     public UUID getId() {
@@ -149,6 +166,46 @@ public class ResumeEntity extends AuditableEntity {
 
     public void setVersionLabel(String versionLabel) {
         this.versionLabel = versionLabel;
+    }
+
+    public ResumeSource getSource() {
+        return source;
+    }
+
+    public void setSource(ResumeSource source) {
+        this.source = source;
+    }
+
+    public String getSourceDetail() {
+        return sourceDetail;
+    }
+
+    public void setSourceDetail(String sourceDetail) {
+        this.sourceDetail = sourceDetail;
+    }
+
+    public UUID getJobId() {
+        return jobId;
+    }
+
+    public void setJobId(UUID jobId) {
+        this.jobId = jobId;
+    }
+
+    public Instant getReceivedAt() {
+        return receivedAt;
+    }
+
+    public void setReceivedAt(Instant receivedAt) {
+        this.receivedAt = receivedAt;
+    }
+
+    public String getContentSha256() {
+        return contentSha256;
+    }
+
+    public void setContentSha256(String contentSha256) {
+        this.contentSha256 = contentSha256;
     }
 
     public void markInProgress() {

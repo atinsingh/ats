@@ -4,6 +4,11 @@ server:
 spring:
   application:
     name: candidate-service
+  servlet:
+    multipart:
+      # Resumes are capped at 10 MiB by ResumeService; leave room for the form fields.
+      max-file-size: 11MB
+      max-request-size: 12MB
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/jobocate}
     username: ${SPRING_DATASOURCE_USERNAME:jobocate}

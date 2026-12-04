@@ -4,5 +4,6 @@ public enum ConsentKind {
     SEARCHABLE,
     AI_TOOLS,
     MARKETING,
-    DATA_PROCESSING_TOS
+    DATA_PROCESSING_TOS,
+    AI_SCREENING_NOTICE
 }
