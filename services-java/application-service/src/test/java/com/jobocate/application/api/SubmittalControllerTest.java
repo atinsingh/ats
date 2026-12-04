@@ -233,4 +233,47 @@ class SubmittalControllerTest extends IntegrationTestBase {
                                 .header(TenantIdentityFilter.DEV_ROLES_HEADER, "CANDIDATE"))
                 .andExpect(status().isForbidden());
     }
+
+    private String applyFor(UUID tenant, UUID candidate) throws Exception {
+        String body = mvc.perform(post("/api/v1/applications")
+                        .header(TENANT, tenant.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(
+                                new CreateApplicationRequest(UUID.randomUUID(), candidate, null, null))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return json.readTree(body).get("id").asText();
+    }
+
+    private ResultActions submitTo(UUID tenant, String applicationId, UUID client, boolean confirm)
+            throws Exception {
+        return mvc.perform(post("/api/v1/submittals")
+                .header(TENANT, tenant.toString())
+                .header("X-Jobocate-User-Id", USER)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicationId\":\"" + applicationId + "\",\"clientId\":\"" + client
+                        + "\",\"confirmResubmit\":" + confirm + "}"));
+    }
+
+    @Test
+    void sendingTheSamePersonToTheSameClientAgainNeedsAPersonToConfirm() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID person = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        submitTo(tenant, applyFor(tenant, person), client, false).andExpect(status().isCreated());
+
+        // Another order at the same client: the client would see a second submittal of this person.
+        String second = applyFor(tenant, person);
+        submitTo(tenant, second, client, false)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("SUBMITTAL_ALREADY_WITH_CLIENT"));
+        submitTo(tenant, second, client, true).andExpect(status().isCreated());
+
+        // A different client, or someone else, is not held back.
+        submitTo(tenant, applyFor(tenant, person), UUID.randomUUID(), false).andExpect(status().isCreated());
+        submitTo(tenant, applyFor(tenant, UUID.randomUUID()), client, false).andExpect(status().isCreated());
+        // Another firm's submittal of the same person never counts.
+        UUID otherFirm = UUID.randomUUID();
+        submitTo(otherFirm, applyFor(otherFirm, person), client, false).andExpect(status().isCreated());
+    }
 }

@@ -9,7 +9,10 @@ import com.jobocate.application.infrastructure.persistence.SubmittalEntity.Submi
 import com.jobocate.application.infrastructure.persistence.SubmittalJpaRepository;
 import com.jobocate.platform.tenant.TenantContext;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
@@ -43,7 +46,21 @@ public class SubmittalService {
             UUID clientId,
             String channel,
             BigDecimal billRate,
-            UUID ownerUserId) {}
+            UUID ownerUserId,
+            boolean confirmResubmit) {
+
+        public CreateCommand(
+                UUID applicationId, UUID clientId, String channel, BigDecimal billRate, UUID ownerUserId) {
+            this(applicationId, clientId, channel, billRate, ownerUserId, false);
+        }
+    }
+
+    /**
+     * How long a submittal of a person to a client counts as the firm's claim on that person at
+     * that client. Clients and VMS programs usually reject a second submittal of the same person
+     * in this window, often from both firms, so a person must confirm before sending again.
+     */
+    static final Duration CLIENT_OWNERSHIP = Duration.ofDays(180);
 
     @Transactional
     public SubmittalEntity create(CreateCommand cmd, UUID actorUserId) {
@@ -75,6 +92,23 @@ public class SubmittalService {
             throw conflict(
                     ApplicationErrorCodes.SUBMITTAL_DUPLICATE,
                     "This application already has an open submittal");
+        }
+        if (cmd.clientId() != null && !cmd.confirmResubmit()) {
+            submittals
+                    .findFirstByTenantIdAndCandidateProfileIdAndClientIdAndCreatedAtAfterAndStatusNotOrderByCreatedAtDesc(
+                            tenant,
+                            app.getCandidateProfileId(),
+                            cmd.clientId(),
+                            Instant.now().minus(CLIENT_OWNERSHIP),
+                            SubmittalStatus.WITHDRAWN)
+                    .ifPresent(
+                            prior -> {
+                                throw conflict(
+                                        ApplicationErrorCodes.SUBMITTAL_ALREADY_WITH_CLIENT,
+                                        "This person was submitted to this client on "
+                                                + LocalDate.ofInstant(prior.getCreatedAt(), ZoneOffset.UTC)
+                                                + ". Confirm before submitting them to the same client again.");
+                            });
         }
         SubmittalEntity s =
                 new SubmittalEntity(

@@ -258,6 +258,11 @@ export type CreateSubmittalInput = {
   channel?: string;
   billRate?: number;
   ownerUserId?: string;
+  /**
+   * The same person went to the same client in the last 180 days. Without this the service answers
+   * 409 SUBMITTAL_ALREADY_WITH_CLIENT; a person sets it after checking with the client.
+   */
+  confirmResubmit?: boolean;
 };
 
 export type PlacementExtension = 'NONE' | 'ASKED' | 'AGREED' | 'DECLINED';

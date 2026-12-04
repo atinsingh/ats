@@ -44,7 +44,8 @@ public class SubmittalController {
                                 body.clientId(),
                                 body.channel(),
                                 body.billRate(),
-                                body.ownerUserId()),
+                                body.ownerUserId(),
+                                Boolean.TRUE.equals(body.confirmResubmit())),
                         actor));
     }
 
@@ -90,7 +91,8 @@ public class SubmittalController {
             UUID clientId,
             String channel,
             BigDecimal billRate,
-            UUID ownerUserId) {}
+            UUID ownerUserId,
+            Boolean confirmResubmit) {}
 
     public record ClientUpdateRequest(SubmittalStatus status, String note) {}
 

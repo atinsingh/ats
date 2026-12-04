@@ -1,6 +1,7 @@
 package com.jobocate.application.infrastructure.persistence;
 
 import com.jobocate.application.infrastructure.persistence.SubmittalEntity.SubmittalStatus;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -22,4 +23,9 @@ public interface SubmittalJpaRepository extends JpaRepository<SubmittalEntity, U
 
     boolean existsByTenantIdAndApplicationIdAndStatusIn(
             UUID tenantId, UUID applicationId, Collection<SubmittalStatus> statuses);
+
+    /** The latest submittal of this person to this client since a date, other than one status. */
+    Optional<SubmittalEntity>
+            findFirstByTenantIdAndCandidateProfileIdAndClientIdAndCreatedAtAfterAndStatusNotOrderByCreatedAtDesc(
+                    UUID tenantId, UUID candidateProfileId, UUID clientId, Instant since, SubmittalStatus not);
 }
