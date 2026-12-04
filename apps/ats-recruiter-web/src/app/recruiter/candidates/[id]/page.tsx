@@ -89,6 +89,14 @@ export default async function CandidateDetailPage({
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {application ? <StatusPill status={application.status} /> : null}
+          {application && (application.status === 'OFFERED' || application.status === 'HIRED') ? (
+            <Link
+              href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}`}
+              className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              Background check
+            </Link>
+          ) : null}
           <Link
             href={`/recruiter/privacy?candidate=${candidate.id}`}
             className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
