@@ -327,6 +327,40 @@ export type DeskRoles = {
   desks: { userId: string; roles: number; newClients: number }[];
 };
 
+/** IATS-247: a VMS requisition the firm supplies. */
+export type VmsSystem = 'BEELINE' | 'FIELDGLASS' | 'VECTORVMS';
+
+export type VmsOrder = {
+  id: string;
+  vms: VmsSystem;
+  program: string;
+  externalId: string;
+  jobId?: string | null;
+  title: string;
+  billRateMax?: number | null;
+  positions?: number | null;
+  submittalLimit?: number | null;
+  dueAt?: string | null;
+  status: 'OPEN' | 'CLOSED';
+  submitted: number;
+  slotsLeft?: number | null;
+  dueSoon: boolean;
+  pastDue: boolean;
+  updatedAt: string;
+};
+
+export type UpsertVmsOrderInput = {
+  vms: VmsSystem;
+  program: string;
+  externalId: string;
+  jobId?: string;
+  title: string;
+  billRateMax?: number;
+  positions?: number;
+  submittalLimit?: number;
+  dueAt?: string;
+};
+
 export type PlacementRecord = {
   id: string;
   applicationId: string;
@@ -908,6 +942,16 @@ export function createJobocateClient(options: JobocateClientOptions) {
         request<DeskRoles>(
           `/api/v1/reports/desk-roles${days != null ? `?days=${encodeURIComponent(String(days))}` : ''}`,
         ),
+    },
+    vmsOrders: {
+      /** Open requisitions, due soonest first. */
+      list: (includeClosed = false) =>
+        request<VmsOrder[]>(`/api/v1/vms-orders${includeClosed ? '?includeClosed=true' : ''}`),
+      /** Adds a requisition, or updates the one with the same VMS, program and id. */
+      upsert: (input: UpsertVmsOrderInput) =>
+        request<VmsOrder>(`/api/v1/vms-orders`, { method: 'POST', body: JSON.stringify(input) }),
+      close: (id: string) =>
+        request<VmsOrder>(`/api/v1/vms-orders/${encodeURIComponent(id)}/close`, { method: 'POST' }),
     },
     placements: {
       /** Newest start first. Recruiter roles only. */

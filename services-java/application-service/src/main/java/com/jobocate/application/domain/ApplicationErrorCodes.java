@@ -33,6 +33,10 @@ public final class ApplicationErrorCodes {
     public static final String SUBMITTAL_DUPLICATE = "SUBMITTAL_DUPLICATE";
     public static final String SUBMITTAL_ALREADY_WITH_CLIENT = "SUBMITTAL_ALREADY_WITH_CLIENT";
     public static final String SUBMITTAL_INVALID_STATE = "SUBMITTAL_INVALID_STATE";
+    public static final String VMS_ORDER_NOT_FOUND = "VMS_ORDER_NOT_FOUND";
+    public static final String VMS_RATE_ABOVE_CAP = "VMS_RATE_ABOVE_CAP";
+    public static final String VMS_SUBMITTAL_LIMIT = "VMS_SUBMITTAL_LIMIT";
+    public static final String VMS_ORDER_CLOSED = "VMS_ORDER_CLOSED";
     public static final String AI_ARTIFACT_NOT_FOUND = "AI_ARTIFACT_NOT_FOUND";
     public static final String AI_ARTIFACT_INVALID_STATE = "AI_ARTIFACT_INVALID_STATE";
     public static final String AI_ARTIFACT_NOT_REVIEWABLE = "AI_ARTIFACT_NOT_REVIEWABLE";

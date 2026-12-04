@@ -37,14 +37,17 @@ public class SubmittalService {
     private final ApplicationJpaRepository applications;
 
     private final ApplicationEventPublisher events;
+    private final VmsOrderService vmsOrders;
 
     public SubmittalService(
             SubmittalJpaRepository submittals,
             ApplicationJpaRepository applications,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events,
+            VmsOrderService vmsOrders) {
         this.submittals = submittals;
         this.applications = applications;
         this.events = events;
+        this.vmsOrders = vmsOrders;
     }
 
     private void changed(SubmittalEntity s) {
@@ -140,6 +143,8 @@ public class SubmittalService {
                                                 + ". Confirm before submitting them to the same client again.");
                             });
         }
+        // IATS-247: the VMS program's own rules (closed, past due, rate cap, submittal limit).
+        vmsOrders.checkNewSubmittal(tenant, app.getJobId(), cmd.billRate(), Instant.now());
         SubmittalEntity s =
                 new SubmittalEntity(
                         UUID.randomUUID(),
