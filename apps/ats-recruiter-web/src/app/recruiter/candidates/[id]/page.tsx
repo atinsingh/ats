@@ -86,7 +86,17 @@ export default async function CandidateDetailPage({
     <RecruiterShell
       title={candidate.fullName || 'Candidate'}
       subtitle={candidate.headline ?? candidate.email}
-      actions={application ? <StatusPill status={application.status} /> : null}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {application ? <StatusPill status={application.status} /> : null}
+          <Link
+            href={`/recruiter/privacy?candidate=${candidate.id}`}
+            className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
+          >
+            Privacy request
+          </Link>
+        </div>
+      }
     >
       {error ? <ErrorBanner message={error} /> : null}
 
