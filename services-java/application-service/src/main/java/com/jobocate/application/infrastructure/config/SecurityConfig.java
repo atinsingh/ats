@@ -67,6 +67,12 @@ public class SecurityConfig {
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
+                                // IATS-249: each recruiter's own Microsoft 365 mailbox and calendar.
+                                .requestMatchers("/api/v1/m365", "/api/v1/m365/**")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/vms-orders", "/api/v1/vms-orders/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),

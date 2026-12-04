@@ -349,6 +349,10 @@ export type VmsOrder = {
   updatedAt: string;
 };
 
+/** The signed-in recruiter's Microsoft 365 connection (IATS-249). */
+export type M365Status = { available: boolean; connected: boolean; mailbox?: string | null; connectedAt?: string | null };
+export type M365Busy = { email: string; start: string; end: string; status: string };
+
 export type UpsertVmsOrderInput = {
   vms: VmsSystem;
   program: string;
@@ -942,6 +946,21 @@ export function createJobocateClient(options: JobocateClientOptions) {
         request<DeskRoles>(
           `/api/v1/reports/desk-roles${days != null ? `?days=${encodeURIComponent(String(days))}` : ''}`,
         ),
+    },
+    m365: {
+      status: () => request<M365Status>(`/api/v1/m365`),
+      /** Microsoft's sign-in address for this recruiter. */
+      connect: () => request<{ url: string }>(`/api/v1/m365/connect`, { method: 'POST' }),
+      complete: (code: string, state: string) =>
+        request<M365Status>(`/api/v1/m365/connect/complete`, { method: 'POST', body: JSON.stringify({ code, state }) }),
+      disconnect: () => request<void>(`/api/v1/m365/connection`, { method: 'DELETE' }),
+      /** Sends an approved candidate email from the recruiter's own mailbox, once. */
+      send: (artifactId: string, to: string, subject: string) =>
+        request<void>(`/api/v1/m365/send`, { method: 'POST', body: JSON.stringify({ artifactId, to, subject }) }),
+      sent: (artifactIds: string[]) =>
+        request<string[]>(`/api/v1/m365/sent?${artifactIds.map((id) => `artifactId=${encodeURIComponent(id)}`).join('&')}`),
+      freeBusy: (emails: string[], start: string, end: string) =>
+        request<M365Busy[]>(`/api/v1/m365/free-busy`, { method: 'POST', body: JSON.stringify({ emails, start, end }) }),
     },
     vmsOrders: {
       /** Open requisitions, due soonest first. */

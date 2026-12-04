@@ -42,6 +42,22 @@ Server-only:
 - `SEARCH_GATEWAY_URL` — Go `search-gateway` base URL for `job-portal-web` `/api/search/jobs` proxy (e.g. `http://localhost:7070`).
 - `PORTAL_SEARCH_TENANT_ID` — Demo tenant UUID for local SERP; replace with session-derived tenant in production.
 
+## Microsoft 365 mail and calendar (application-service, IATS-249)
+
+Off unless `JOBOCATE_M365_ENABLED=true` and every value below is set. Each recruiter connects
+their own mailbox; nothing is sent until a person approves a draft and presses Send.
+
+- `JOBOCATE_M365_CLIENT_ID`, `JOBOCATE_M365_CLIENT_SECRET` — the Azure app registration
+  (Microsoft Entra ID > App registrations). Delegated Graph permissions: `User.Read`,
+  `Mail.Send`, `Calendars.Read`, `offline_access` (secret).
+- `JOBOCATE_M365_REDIRECT_URI` — the recruiter web address `https://<host>/recruiter/settings/m365`,
+  registered as a Web redirect URI on the app.
+- `JOBOCATE_M365_DIRECTORY` — `organizations` (default, any work account) or one directory id.
+- `JOBOCATE_M365_TOKEN_KEY` — 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts stored
+  refresh tokens and signs sign-in state. Changing it disconnects every mailbox (secret).
+- `JOBOCATE_M365_AUTHORITY_URL`, `JOBOCATE_M365_GRAPH_URL` — Microsoft's defaults; point at a
+  stand-in in tests.
+
 ## Bullhorn sync (application-service, IATS-244)
 
 Off unless `JOBOCATE_BULLHORN_ENABLED=true` and every value below is set. One firm per deployment

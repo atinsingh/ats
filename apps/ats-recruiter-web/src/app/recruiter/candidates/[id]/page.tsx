@@ -14,8 +14,15 @@ import {
 } from '../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { callNoteViews, type CallNoteView } from '../../../../lib/calls/call-notes';
-import { canOfferIdentityCheck, identitySummary, type Check, type Tone } from '../../../../lib/checks/checks';
+import {
+  canOfferIdentityCheck,
+  identitySummary,
+  type Check,
+  type Tone,
+} from '../../../../lib/checks/checks';
+import { approvedEmails, type ApprovedEmail } from '../../../../lib/m365/m365';
 import { CallNotes } from './call-notes';
+import { ApprovedEmails } from './send-email';
 import { ApplicationStatusActions } from './status-actions';
 
 export const dynamic = 'force-dynamic';
@@ -59,7 +66,7 @@ export default async function CandidateDetailPage({
     ? createJobocateClient({
         baseUrl: cfg.applicationServiceUrl,
         getTenantId: () => cfg.tenantId,
-    getAccessToken: () => cfg.accessToken,
+        getAccessToken: () => cfg.accessToken,
       })
     : null;
 
@@ -88,9 +95,31 @@ export default async function CandidateDetailPage({
   let callNotes: CallNoteView[] = [];
   if (candidate && appClient) {
     try {
-      callNotes = callNoteViews(await appClient.aiArtifacts.listForSubject('CANDIDATE_PROFILE', id, 100));
+      callNotes = callNoteViews(
+        await appClient.aiArtifacts.listForSubject('CANDIDATE_PROFILE', id, 100),
+      );
     } catch {
       // Notes are extra: the profile still shows without them.
+    }
+  }
+
+  // Approved candidate emails for this application, sendable from the recruiter's Outlook (IATS-249).
+  let emails: ApprovedEmail[] = [];
+  let mailboxConnected = false;
+  if (application && appClient) {
+    try {
+      const drafts = await appClient.aiArtifacts.listForSubject('APPLICATION', application.id, 50);
+      const ids = drafts.filter((d) => d.status === 'APPROVED').map((d) => d.id);
+      const [sentIds, m365] = await Promise.all([
+        ids.length
+          ? appClient.m365.sent(ids).catch(() => [] as string[])
+          : Promise.resolve([] as string[]),
+        appClient.m365.status().catch(() => null),
+      ]);
+      emails = approvedEmails(drafts, sentIds ?? []);
+      mailboxConnected = m365?.connected === true;
+    } catch {
+      emails = [];
     }
   }
 
@@ -182,13 +211,15 @@ export default async function CandidateDetailPage({
                 </Link>
               </div>
               {identity ? (
-                <p className={`mt-2 inline-block rounded-full px-2 py-0.5 text-caption ${IDENTITY_TONE[identity.tone]}`}>
+                <p
+                  className={`mt-2 inline-block rounded-full px-2 py-0.5 text-caption ${IDENTITY_TONE[identity.tone]}`}
+                >
                   {identity.text}
                 </p>
               ) : application && canOfferIdentityCheck(application.status) ? (
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Identity not checked yet. Before the final interview you can ask Certn to confirm this is the
-                  person who applied.
+                  Identity not checked yet. Before the final interview you can ask Certn to confirm
+                  this is the person who applied.
                 </p>
               ) : null}
               <p className="mt-1 text-sm text-muted-foreground">
@@ -220,14 +251,24 @@ export default async function CandidateDetailPage({
           ) : null}
 
           {cfg.applicationServiceUrl ? (
-            <CallNotes
-              apiBase={cfg.browser.application}
-              tenantId={cfg.tenantId}
-              candidateId={candidate.id}
-              applicationId={application?.id ?? null}
-              jobId={application?.jobId ?? null}
-              notes={callNotes}
-            />
+            <>
+              <ApprovedEmails
+                apiBase={cfg.browser.application}
+                tenantId={cfg.tenantId}
+                emails={emails}
+                candidateEmail={candidate.email ?? null}
+                jobTitle={application?.jobTitle ?? null}
+                connected={mailboxConnected}
+              />
+              <CallNotes
+                apiBase={cfg.browser.application}
+                tenantId={cfg.tenantId}
+                candidateId={candidate.id}
+                applicationId={application?.id ?? null}
+                jobId={application?.jobId ?? null}
+                notes={callNotes}
+              />
+            </>
           ) : null}
 
           {candidate.summary ? (
