@@ -72,6 +72,9 @@ public class SubmittalEntity extends AuditableEntity {
     @Column(name = "bill_rate")
     private BigDecimal billRate;
 
+    @Column(name = "pay_rate", precision = 10, scale = 2)
+    private BigDecimal payRate;
+
     @Column(name = "owner_user_id")
     private UUID ownerUserId;
 
@@ -129,6 +132,8 @@ public class SubmittalEntity extends AuditableEntity {
     public SubmittalStatus getStatus() { return status; }
     public BigDecimal getBillRate() { return billRate; }
     public void setBillRate(BigDecimal billRate) { this.billRate = billRate; }
+    public BigDecimal getPayRate() { return payRate; }
+    public void setPayRate(BigDecimal payRate) { this.payRate = payRate; }
     public UUID getOwnerUserId() { return ownerUserId; }
     public void setOwnerUserId(UUID ownerUserId) { this.ownerUserId = ownerUserId; }
     public UUID getApprovedByUserId() { return approvedByUserId; }

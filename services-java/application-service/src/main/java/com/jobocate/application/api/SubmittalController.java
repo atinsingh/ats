@@ -45,7 +45,8 @@ public class SubmittalController {
                                 body.channel(),
                                 body.billRate(),
                                 body.ownerUserId(),
-                                Boolean.TRUE.equals(body.confirmResubmit())),
+                                Boolean.TRUE.equals(body.confirmResubmit()),
+                                body.payRate()),
                         actor));
     }
 
@@ -92,7 +93,8 @@ public class SubmittalController {
             String channel,
             BigDecimal billRate,
             UUID ownerUserId,
-            Boolean confirmResubmit) {}
+            Boolean confirmResubmit,
+            BigDecimal payRate) {}
 
     public record ClientUpdateRequest(SubmittalStatus status, String note) {}
 
@@ -107,6 +109,9 @@ public class SubmittalController {
             String channel,
             SubmittalStatus status,
             BigDecimal billRate,
+            BigDecimal payRate,
+            BigDecimal margin,
+            boolean belowMarginFloor,
             UUID ownerUserId,
             UUID approvedByUserId,
             Instant submittedAt,
@@ -114,6 +119,7 @@ public class SubmittalController {
             String latestNote,
             Instant createdAt) {
         static SubmittalResponse from(SubmittalEntity s) {
+            BigDecimal margin = SubmittalService.margin(s.getBillRate(), s.getPayRate());
             return new SubmittalResponse(
                     s.getId(),
                     s.getApplicationId(),
@@ -123,6 +129,9 @@ public class SubmittalController {
                     s.getChannel(),
                     s.getStatus(),
                     s.getBillRate(),
+                    s.getPayRate(),
+                    margin,
+                    margin != null && margin.compareTo(SubmittalService.MARGIN_FLOOR) < 0,
                     s.getOwnerUserId(),
                     s.getApprovedByUserId(),
                     s.getSubmittedAt(),

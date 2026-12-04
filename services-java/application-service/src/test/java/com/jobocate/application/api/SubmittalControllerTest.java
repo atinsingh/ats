@@ -276,4 +276,32 @@ class SubmittalControllerTest extends IntegrationTestBase {
         UUID otherFirm = UUID.randomUUID();
         submitTo(otherFirm, applyFor(otherFirm, person), client, false).andExpect(status().isCreated());
     }
+
+    private ResultActions submitRates(UUID tenant, String applicationId, String rates) throws Exception {
+        return mvc.perform(post("/api/v1/submittals")
+                .header(TENANT, tenant.toString())
+                .header("X-Jobocate-User-Id", USER)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicationId\":\"" + applicationId + "\"," + rates + "}"));
+    }
+
+    @Test
+    void theMarginIsCheckedBeforeASubmittalGoesOut() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        submitRates(tenant, apply(tenant), "\"billRate\":100,\"payRate\":75")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.margin").value(0.25))
+                .andExpect(jsonPath("$.belowMarginFloor").value(false));
+        // Thin but possible: allowed, and flagged for the person who approves it.
+        submitRates(tenant, apply(tenant), "\"billRate\":100,\"payRate\":90")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.belowMarginFloor").value(true));
+        // Paying more than the client is billed is a typo or a loss: refused.
+        submitRates(tenant, apply(tenant), "\"billRate\":80,\"payRate\":90")
+                .andExpect(status().isBadRequest());
+        // Without a pay rate there is nothing to check.
+        submitRates(tenant, apply(tenant), "\"billRate\":80")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.belowMarginFloor").value(false));
+    }
 }

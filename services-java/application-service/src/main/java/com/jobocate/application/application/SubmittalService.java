@@ -47,12 +47,26 @@ public class SubmittalService {
             String channel,
             BigDecimal billRate,
             UUID ownerUserId,
-            boolean confirmResubmit) {
+            boolean confirmResubmit,
+            BigDecimal payRate) {
 
         public CreateCommand(
                 UUID applicationId, UUID clientId, String channel, BigDecimal billRate, UUID ownerUserId) {
-            this(applicationId, clientId, channel, billRate, ownerUserId, false);
+            this(applicationId, clientId, channel, billRate, ownerUserId, false, null);
         }
+    }
+
+    /**
+     * IATS-237: the lowest gross margin (share of bill) a firm usually accepts. A representative
+     * setting until firm settings exist; below it the submittal is flagged for the approver, never
+     * blocked.
+     */
+    public static final BigDecimal MARGIN_FLOOR = new BigDecimal("0.18");
+
+    /** Gross margin as a share of bill, or null when either rate is missing or bill is zero. */
+    public static BigDecimal margin(BigDecimal bill, BigDecimal pay) {
+        if (bill == null || pay == null || bill.signum() == 0) return null;
+        return bill.subtract(pay).divide(bill, 4, java.math.RoundingMode.HALF_UP);
     }
 
     /**
@@ -68,6 +82,12 @@ public class SubmittalService {
         if (cmd.applicationId() == null) throw invalid("applicationId is required");
         if (cmd.billRate() != null && cmd.billRate().signum() < 0) {
             throw invalid("The bill rate cannot be negative");
+        }
+        if (cmd.payRate() != null && cmd.payRate().signum() < 0) {
+            throw invalid("The pay rate cannot be negative");
+        }
+        if (cmd.billRate() != null && cmd.payRate() != null && cmd.payRate().compareTo(cmd.billRate()) > 0) {
+            throw invalid("The pay rate is above the bill rate: this submittal would lose money");
         }
         String channel = blankToNull(cmd.channel());
         if (channel != null && channel.length() > MAX_CHANNEL) {
@@ -120,6 +140,7 @@ public class SubmittalService {
         s.setClientId(cmd.clientId());
         if (channel != null) s.setChannel(channel);
         s.setBillRate(cmd.billRate());
+        s.setPayRate(cmd.payRate());
         s.setOwnerUserId(cmd.ownerUserId() != null ? cmd.ownerUserId() : actorUserId);
         s.setCreatedByUserId(actorUserId);
         s.setUpdatedByUserId(actorUserId);

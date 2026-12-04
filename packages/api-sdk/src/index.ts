@@ -244,6 +244,12 @@ export type SubmittalRecord = {
   status: SubmittalStatus;
   /** Dollars per hour. */
   billRate?: number | null;
+  /** Dollars per hour offered to the candidate (IATS-237). */
+  payRate?: number | null;
+  /** Gross margin as a share of bill, when both rates are set. */
+  margin?: number | null;
+  /** Under the firm's margin floor: flagged for the approver, never blocked. */
+  belowMarginFloor?: boolean;
   ownerUserId?: string | null;
   approvedByUserId?: string | null;
   submittedAt?: string | null;
@@ -257,6 +263,7 @@ export type CreateSubmittalInput = {
   clientId?: string;
   channel?: string;
   billRate?: number;
+  payRate?: number;
   ownerUserId?: string;
   /**
    * The same person went to the same client in the last 180 days. Without this the service answers
