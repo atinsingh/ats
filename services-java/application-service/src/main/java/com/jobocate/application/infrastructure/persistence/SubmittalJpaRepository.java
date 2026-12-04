@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface SubmittalJpaRepository extends JpaRepository<SubmittalEntity, UUID> {
 
@@ -28,4 +29,8 @@ public interface SubmittalJpaRepository extends JpaRepository<SubmittalEntity, U
     Optional<SubmittalEntity>
             findFirstByTenantIdAndCandidateProfileIdAndClientIdAndCreatedAtAfterAndStatusNotOrderByCreatedAtDesc(
                     UUID tenantId, UUID candidateProfileId, UUID clientId, Instant since, SubmittalStatus not);
+
+    /** Firms with at least one submittal in these statuses (for the weekly candidate updates). */
+    @Query("select distinct s.tenantId from SubmittalEntity s where s.status in :statuses")
+    List<UUID> findTenantsWithStatusIn(Collection<SubmittalStatus> statuses);
 }

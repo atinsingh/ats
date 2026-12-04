@@ -26,6 +26,7 @@ export const ARTIFACT_LABEL: Record<AiArtifactKind, string> = {
   REJECTION_EMAIL: 'Rejection email',
   SCREENING_QUESTIONS: 'Screening questions',
   SHORTLIST_RECOMMENDATION: 'Shortlist recommendation',
+  CANDIDATE_UPDATE: 'Weekly candidate update',
 };
 
 const SUBJECT_LABEL: Record<AiArtifactSubjectType, string> = {
@@ -63,7 +64,7 @@ export function artifactToProposal(a: AiArtifact, now: Date = new Date()): Propo
   const hasText = typeof a.outputText === 'string' && a.outputText.trim().length > 0;
   return {
     id: a.id,
-    kind: a.kind === 'REJECTION_EMAIL' ? 'message' : 'ai-draft',
+    kind: a.kind === 'REJECTION_EMAIL' || a.kind === 'CANDIDATE_UPDATE' ? 'message' : 'ai-draft',
     agent: 'AI drafting',
     title: `${label} for ${SUBJECT_LABEL[a.subjectEntityType] ?? 'a record'}`,
     summary: hasText

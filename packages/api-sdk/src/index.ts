@@ -564,7 +564,8 @@ export type AiArtifactKind =
   | 'INTERVIEW_QA'
   | 'REJECTION_EMAIL'
   | 'SCREENING_QUESTIONS'
-  | 'SHORTLIST_RECOMMENDATION';
+  | 'SHORTLIST_RECOMMENDATION'
+  | 'CANDIDATE_UPDATE';
 
 export type AiArtifactStatus =
   | 'DRAFT'

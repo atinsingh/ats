@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -27,6 +28,7 @@ class SubmittalControllerTest extends IntegrationTestBase {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate db;
 
     private String apply(UUID tenant) throws Exception {
         String body =
@@ -303,5 +305,31 @@ class SubmittalControllerTest extends IntegrationTestBase {
         submitRates(tenant, apply(tenant), "\"billRate\":80")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.belowMarginFloor").value(false));
+    }
+
+    @Test
+    void candidatesWithTheClientGetOneDraftedUpdateAWeekForAPersonToApprove() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String withClient = created(tenant, apply(tenant));
+        approve(tenant, withClient, true).andExpect(status().isOk());
+        created(tenant, apply(tenant)); // still awaiting approval: the candidate has nothing new yet
+
+        var run = post("/api/v1/submittals/candidate-updates")
+                .header(TENANT, tenant.toString())
+                .header("X-Jobocate-User-Id", USER);
+        mvc.perform(run).andExpect(status().isOk())
+                .andExpect(jsonPath("$.drafted").value(1))
+                .andExpect(jsonPath("$.alreadyDraftedThisWeek").value(0));
+        mvc.perform(run).andExpect(status().isOk())
+                .andExpect(jsonPath("$.drafted").value(0))
+                .andExpect(jsonPath("$.alreadyDraftedThisWeek").value(1));
+
+        Integer waiting = db.queryForObject(
+                "SELECT count(*) FROM ai_artifacts WHERE tenant_id = ? AND kind = 'CANDIDATE_UPDATE' AND review_required",
+                Integer.class, tenant);
+        org.assertj.core.api.Assertions.assertThat(waiting).isEqualTo(1);
+        // Another firm drafts nothing from this firm's submittals.
+        mvc.perform(post("/api/v1/submittals/candidate-updates").header(TENANT, UUID.randomUUID().toString()))
+                .andExpect(jsonPath("$.drafted").value(0));
     }
 }

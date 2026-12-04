@@ -27,9 +27,22 @@ public class SubmittalController {
     private static final String USER = "X-Jobocate-User-Id";
 
     private final SubmittalService service;
+    private final com.jobocate.application.application.CandidateUpdateService updates;
 
-    public SubmittalController(SubmittalService service) {
+    public SubmittalController(
+            SubmittalService service, com.jobocate.application.application.CandidateUpdateService updates) {
         this.service = service;
+        this.updates = updates;
+    }
+
+    /**
+     * IATS-238: draft this week's status updates for candidates whose submittal is with a client.
+     * Each draft waits in the Review queue; nothing reaches a candidate without a person's approval.
+     */
+    @PostMapping("/candidate-updates")
+    public com.jobocate.application.application.CandidateUpdateService.Result draftCandidateUpdates(
+            @RequestHeader(value = USER, required = false) UUID actor) {
+        return updates.draftThisWeek(actor);
     }
 
     @PostMapping

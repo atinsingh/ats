@@ -21,5 +21,7 @@ public enum AiArtifactKind {
     /** Recruiter-facing screening question suggestions for a job. */
     SCREENING_QUESTIONS,
     /** Recruiter-facing shortlist recommendation for a job. */
-    SHORTLIST_RECOMMENDATION
+    SHORTLIST_RECOMMENDATION,
+    /** Candidate-facing weekly status update while a submittal is with a client (IATS-238). */
+    CANDIDATE_UPDATE
 }
