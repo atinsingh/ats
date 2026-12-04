@@ -12,18 +12,24 @@ cd "$root"
 envfile=infra/test-env/.env
 compose=(docker compose --env-file "$envfile" -f infra/docker/docker-compose.yml -f infra/docker/docker-compose.test-env.yml)
 
+# 40 random letters and digits. Reads a fixed number of bytes first: piping endless /dev/urandom
+# into `head` ends `tr` with SIGPIPE, which `set -o pipefail` turns into a failed first run.
+random_secret() {
+  head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-40
+}
+
 if [[ ! -f "$envfile" ]]; then
   echo "▶ First run: writing $envfile with random secrets"
-  cp infra/test-env/env.example "$envfile"
-  while grep -q CHANGE_ME "$envfile"; do
-    secret="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
-    sed -i.bak "0,/CHANGE_ME/s//$secret/" "$envfile" && rm -f "$envfile.bak"
-  done
+  # Each CHANGE_ME gets its own value. Plain bash, so it works with macOS and GNU tools alike.
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" == *=CHANGE_ME ]] && line="${line%CHANGE_ME}$(random_secret)"
+    printf '%s\n' "$line"
+  done < infra/test-env/env.example > "$envfile"
   chmod 600 "$envfile"
 fi
 # Settings added after the first run (IATS-226) get their own random value.
 if ! grep -q '^JOBOCATE_PORTAL_TOKEN=' "$envfile"; then
-  echo "JOBOCATE_PORTAL_TOKEN=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)" >> "$envfile"
+  echo "JOBOCATE_PORTAL_TOKEN=$(random_secret)" >> "$envfile"
 fi
 
 if [[ "${1:-}" != "--no-build" ]]; then
