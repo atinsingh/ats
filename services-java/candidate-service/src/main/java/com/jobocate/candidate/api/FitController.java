@@ -4,6 +4,7 @@ import com.jobocate.candidate.application.FitService;
 import com.jobocate.candidate.application.FitService.FitResult;
 import com.jobocate.candidate.application.FitService.Ranking;
 import com.jobocate.candidate.application.FitService.Requirements;
+import com.jobocate.candidate.application.RankingBacktestService;
 import com.jobocate.platform.tenant.TenantContext;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,9 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class FitController {
 
     private final FitService fit;
+    private final RankingBacktestService backtest;
 
-    public FitController(FitService fit) {
+    public FitController(FitService fit, RankingBacktestService backtest) {
         this.fit = fit;
+        this.backtest = backtest;
     }
 
     @PostMapping("/api/v1/candidates/{id}/fit")
@@ -32,5 +35,11 @@ public class FitController {
     @PostMapping("/api/v1/fit/rank")
     public Ranking rank(@RequestBody Requirements body) {
         return fit.rank(TenantContext.requireTenant(), body);
+    }
+
+    /** IATS-213: replay past orders and see where the people the firm placed would have landed. */
+    @PostMapping("/api/v1/fit/backtest")
+    public RankingBacktestService.Report backtest(@RequestBody RankingBacktestService.Request body) {
+        return backtest.run(TenantContext.requireTenant(), body);
     }
 }

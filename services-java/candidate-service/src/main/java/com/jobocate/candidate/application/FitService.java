@@ -237,7 +237,7 @@ public class FitService {
                 rs.getBigDecimal("total_experience_years"));
     }
 
-    private static Requirements clean(Requirements req) {
+    static Requirements clean(Requirements req) {
         if (req == null) {
             throw new PrivacyException(PrivacyException.Kind.VALIDATION_FAILED, "requirements are required");
         }
