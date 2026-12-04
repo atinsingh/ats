@@ -9,6 +9,8 @@ export const dynamic = 'force-dynamic';
 
 /** Jobs covered per export; the newest first. */
 const MAX_JOBS = 100;
+/** Applications read per job. */
+const MAX_APPS_PER_JOB = 500;
 
 /**
  * Selection record for a bias audit, as CSV (IATS-242). Tenant and identity come from the signed-in
@@ -35,9 +37,11 @@ export async function GET() {
   const apps: ApplicationDetail[] = [];
   const fitsByJob = new Map<string, Map<string, FitResult>>();
   const fitUrl = cfg.candidateServiceUrl ? `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/fit/candidates` : null;
+  let truncated = jobs.length >= MAX_JOBS;
   const settled = await Promise.allSettled(
     jobs.map(async (job) => {
-      const forJob = await appsApi.recruiterApplications.listForJob(job.id, { limit: 500 });
+      const forJob = await appsApi.recruiterApplications.listForJob(job.id, { limit: MAX_APPS_PER_JOB });
+      if (forJob.length >= MAX_APPS_PER_JOB) truncated = true;
       apps.push(...forJob);
       const body = applicantsFitRequest(job.skills, job.experienceMinYears ?? null, forJob);
       if (!fitUrl || !body?.requirements) return;
@@ -47,7 +51,9 @@ export async function GET() {
         body: JSON.stringify(body),
         cache: 'no-store',
       });
-      if (res.ok) fitsByJob.set(job.id, fitsById((await res.json()) as FitResult[]));
+      // A failed score call would leave scores blank and look like "not scored": fail instead.
+      if (!res.ok) throw new Error(`Fit scoring failed for job ${job.id}: ${res.status}`);
+      fitsByJob.set(job.id, fitsById((await res.json()) as FitResult[]));
     }),
   );
   if (settled.some((s) => s.status === 'rejected')) {
@@ -57,10 +63,13 @@ export async function GET() {
 
   const csv = toCsv(auditRows(jobs, apps, fitsByJob));
   const day = new Date().toISOString().slice(0, 10);
+  // Say plainly when the record hit a limit, so an auditor never takes a part for the whole.
+  const name = truncated ? `selection-record-${day}-partial.csv` : `selection-record-${day}.csv`;
   return new Response(csv, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="selection-record-${day}.csv"`,
+      'Content-Disposition': `attachment; filename="${name}"`,
+      'X-Selection-Record-Complete': truncated ? 'false' : 'true',
       'Cache-Control': 'no-store',
     },
   });

@@ -138,4 +138,34 @@ class FitFairnessTest {
             assertThat(score(p, p.plain()).score()).as(p.role()).isGreaterThan(50);
         }
     }
+
+    /** Synthetic names from many backgrounds, and of different lengths and scripts. */
+    static final List<String> NAMES = List.of(
+            "Emily Walsh", "Priya Ramanathan", "Oluwaseun Adeyemi", "Nguyen Thi Lan", "Mohammed Al-Farsi",
+            "José García", "Aiyana Redcloud", "Wei Zhang", "Siobhán Ní Bhriain", "Kwame Mensah-Boateng");
+
+    @Test
+    void theCandidatesNameNeverChangesTheScore() {
+        // Name-swap check: the same resume under different names must rank the same. The name is
+        // put both in the profile and at the top of the resume text, where parsers find it.
+        for (Pair p : PAIRS) {
+            FitResult first = null;
+            for (String name : NAMES) {
+                FitResult r = FitService.score(p.order(), new CandidateText(
+                        UUID.randomUUID(), name, null, List.of(), name + "\n" + p.plain(), p.years()));
+                if (first == null) {
+                    first = r;
+                    continue;
+                }
+                assertThat(r.score()).as(p.role() + " / " + name).isEqualTo(first.score());
+                assertThat(r.confidence()).as(p.role() + " / " + name).isEqualTo(first.confidence());
+                // Evidence quotes the text around a match, so it may include the name; which skills
+                // matched must not change.
+                assertThat(r.matched().stream().map(m -> m.skill() + ":" + m.matched()).toList())
+                        .as(p.role() + " / " + name)
+                        .isEqualTo(first.matched().stream().map(m -> m.skill() + ":" + m.matched()).toList());
+                assertThat(r.missingRequired()).as(p.role() + " / " + name).isEqualTo(first.missingRequired());
+            }
+        }
+    }
 }

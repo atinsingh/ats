@@ -48,3 +48,11 @@ test('small samples and losses are said plainly', () => {
   assert.ok(small.some((c) => c.includes('Keyword search did better')));
   assert.ok(caveats(base).some((c) => c.includes('5 orders were left out')));
 });
+
+test('a job republished after the hire is still tested as of the first start date', () => {
+  const republished = new Map<string, ProofJob>([
+    ['j9', { id: 'j9', title: 'Welder', skills: ['Welding'], publishedAt: '2026-11-20T09:00:00Z' }],
+  ]);
+  const { cases } = buildCases([{ jobId: 'j9', candidateProfileId: 'w', startDate: '2026-06-01' }], republished);
+  assert.equal(cases[0]!.asOf, '2026-06-01T00:00:00Z', 'resumes added after the hire must not count');
+});

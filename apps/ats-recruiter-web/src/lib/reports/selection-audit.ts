@@ -20,6 +20,19 @@ export type AuditApplication = {
 export type AuditJob = { id: string; title: string };
 
 const REACHED_INTERVIEW = new Set(['INTERVIEW_SCHEDULED', 'INTERVIEWED', 'OFFERED', 'HIRED']);
+/** Closed without being hired: the current status no longer says how far the person got. */
+const CLOSED_UNKNOWN_STAGE = new Set(['REJECTED', 'WITHDRAWN', 'EXPIRED']);
+
+/**
+ * Whether the person reached interview. A rejected or withdrawn application may have been
+ * interviewed first, and the status alone can't tell, so it says "unknown" rather than "no":
+ * counting those as "no" would understate interview rates for exactly the people an audit checks.
+ */
+export function reachedInterview(status: string): 'yes' | 'no' | 'unknown' {
+  if (REACHED_INTERVIEW.has(status)) return 'yes';
+  if (CLOSED_UNKNOWN_STAGE.has(status)) return 'unknown';
+  return 'no';
+}
 const OUTCOME: Record<string, string> = {
   HIRED: 'hired',
   REJECTED: 'not selected',
@@ -72,7 +85,7 @@ export function auditRows(
         scored ? String(scored.score) : '',
         fitBand(scored ? scored.score : null),
         scored ? scored.confidence : '',
-        REACHED_INTERVIEW.has(a.status) ? 'yes' : 'no',
+        reachedInterview(a.status),
         a.status,
         OUTCOME[a.status] ?? 'open',
       ];
