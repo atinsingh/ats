@@ -3,6 +3,7 @@ package com.jobocate.application.api;
 import com.jobocate.application.application.ApplicationService;
 import com.jobocate.application.application.ApplicationService.SubmitApplicationCommand;
 import com.jobocate.application.infrastructure.persistence.ApplicationEntity;
+import com.jobocate.application.infrastructure.persistence.ApplicationSource;
 import com.jobocate.application.infrastructure.persistence.ApplicationStatus;
 import com.jobocate.application.infrastructure.persistence.ApplicationTimelineEntryEntity;
 import jakarta.validation.Valid;
@@ -46,18 +47,23 @@ public class ApplicationController {
     public ApplicationResponse create(
             @Valid @RequestBody CreateApplicationRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestHeader(value = "X-Jobocate-User-Id", required = false) UUID actorUserId,
             @RequestHeader(value = "X-Correlation-Id", required = false) UUID correlationId) {
+        // IATS-246: only recruiters reach this route (candidates apply through the apply link), so
+        // the timeline names the recruiter who added the person, e.g. from the database ranking.
         ApplicationEntity saved =
                 applications.submit(
                         new SubmitApplicationCommand(
                                 request.jobId(),
                                 request.candidateProfileId(),
-                                null,
+                                request.source() == null || request.source() == ApplicationSource.APPLY_LINK
+                                        ? ApplicationSource.DIRECT
+                                        : request.source(),
                                 idempotencyKey,
                                 request.resumeIdUsed(),
                                 request.coverLetterText(),
-                                null,
-                                "CANDIDATE",
+                                actorUserId,
+                                "RECRUITER",
                                 correlationId));
         return ApplicationResponse.from(saved);
     }
@@ -103,7 +109,14 @@ public class ApplicationController {
             @NotNull UUID jobId,
             @NotNull UUID candidateProfileId,
             UUID resumeIdUsed,
-            String coverLetterText) {}
+            String coverLetterText,
+            ApplicationSource source) {
+
+        public CreateApplicationRequest(
+                UUID jobId, UUID candidateProfileId, UUID resumeIdUsed, String coverLetterText) {
+            this(jobId, candidateProfileId, resumeIdUsed, coverLetterText, null);
+        }
+    }
 
     public record ChangeStatusRequest(@NotNull ApplicationStatus to, String rejectionReason) {}
 

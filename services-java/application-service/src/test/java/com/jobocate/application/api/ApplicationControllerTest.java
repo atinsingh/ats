@@ -128,4 +128,66 @@ class ApplicationControllerTest extends IntegrationTestBase {
                     .andExpect(status().isForbidden());
         }
     }
+
+    // IATS-246: candidates apply through the apply link (intake), where the server works out who
+    // they are. This route takes the candidate profile from the body, so a candidate token could
+    // apply in someone else's name; only recruiters may use it.
+    @Test
+    void candidateTokenCannotCreateApplications() throws Exception {
+        CreateApplicationRequest req =
+                new CreateApplicationRequest(UUID.randomUUID(), UUID.randomUUID(), null, null);
+        mvc.perform(post("/api/v1/applications")
+                        .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                        .header(TenantIdentityFilter.DEV_ROLES_HEADER, "CANDIDATE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(req)))
+                .andExpect(status().isForbidden());
+    }
+
+    // IATS-246: replaying an idempotency key with a different job or person must not hand back
+    // someone else's application.
+    @Test
+    void idempotencyKeyReplayForAnotherPersonIsRefused() throws Exception {
+        UUID job = UUID.randomUUID();
+        String key = "replay-" + UUID.randomUUID();
+        mvc.perform(post("/api/v1/applications")
+                        .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(
+                                new CreateApplicationRequest(job, UUID.randomUUID(), null, null))))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/applications")
+                        .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(
+                                new CreateApplicationRequest(job, UUID.randomUUID(), null, null))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    // IATS-246: a recruiter adding someone from the database is recorded as that recruiter.
+    @Test
+    void recruiterAddedApplicationNamesTheRecruiter() throws Exception {
+        UUID recruiter = UUID.randomUUID();
+        String body = """
+                {"jobId":"%s","candidateProfileId":"%s","source":"IMPORT"}
+                """.formatted(UUID.randomUUID(), UUID.randomUUID());
+        String res = mvc.perform(post("/api/v1/applications")
+                        .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                        .header(TenantIdentityFilter.DEV_ROLES_HEADER, "RECRUITER")
+                        .header("X-Jobocate-User-Id", recruiter.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.source").value("IMPORT"))
+                .andReturn().getResponse().getContentAsString();
+        String id = json.readTree(res).get("id").asText();
+        mvc.perform(get("/api/v1/applications/{id}/timeline", id)
+                        .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                        .header(TenantIdentityFilter.DEV_ROLES_HEADER, "RECRUITER"))
+                .andExpect(jsonPath("$[0].actorUserId").value(recruiter.toString()))
+                .andExpect(jsonPath("$[0].actorRole").value("RECRUITER"));
+    }
 }
