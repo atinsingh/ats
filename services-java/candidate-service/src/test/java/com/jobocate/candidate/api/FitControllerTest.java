@@ -85,6 +85,45 @@ class FitControllerTest extends IntegrationTestBase {
     }
 
     @Test
+    void applicantsBatchKeepsRequestOrderAndLeavesOutOtherFirms() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID partial = person(t, "Partial Fit", "Java developer, 3 years.", 3.0);
+        UUID unreadable = person(t, "Unreadable", null, null);
+        UUID best = person(t, "Best Fit", "Java and Kafka on AWS for 9 years.", 9.0);
+        UUID other = person(UUID.randomUUID(), "Other Firm", "Java and Kafka on AWS for 9 years.", 9.0);
+        String body = "{\"candidateIds\":[\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"],\"requirements\":%s}"
+                .formatted(partial, other, unreadable, best, UUID.randomUUID(), ORDER);
+
+        mvc.perform(as(post("/api/v1/fit/candidates"), t).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].candidateProfileId").value(partial.toString()))
+                .andExpect(jsonPath("$[0].fullName").value("Partial Fit"))
+                .andExpect(jsonPath("$[1].candidateProfileId").value(unreadable.toString()))
+                .andExpect(jsonPath("$[1].confidence").value("LOW"))
+                .andExpect(jsonPath("$[2].score").value(100))
+                .andExpect(jsonPath("$[2].trustLevel").value("NONE_FOUND"));
+    }
+
+    @Test
+    void applicantsBatchWithoutRequirementsStillNamesPeopleAndTrust() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID c = person(t, "Named Person", "Java.", 2.0);
+        mvc.perform(as(post("/api/v1/fit/candidates"), t).content("{\"candidateIds\":[\"" + c + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].fullName").value("Named Person"))
+                .andExpect(jsonPath("$[0].trustLevel").value("NONE_FOUND"))
+                .andExpect(jsonPath("$[0].missingInformation[0]").value(org.hamcrest.Matchers.containsString("not measured")));
+    }
+
+    @Test
+    void applicantsBatchNeedsIds() throws Exception {
+        mvc.perform(as(post("/api/v1/fit/candidates"), UUID.randomUUID())
+                        .content("{\"candidateIds\":[],\"requirements\":" + ORDER + "}"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
     void anOrderWithNoSkillsIsRejected() throws Exception {
         mvc.perform(as(post("/api/v1/fit/rank"), UUID.randomUUID()).content("{\"required\":[]}"))
                 .andExpect(status().isUnprocessableEntity());
