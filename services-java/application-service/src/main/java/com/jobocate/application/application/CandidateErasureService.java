@@ -1,0 +1,90 @@
+package com.jobocate.application.application;
+
+import java.util.List;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Applies a {@code candidate.erased} event (IATS-212). Applications without a placement are deleted
+ * with everything under them. An application with a placement stays, because the firm must keep the
+ * placement and its rates for billing and payroll, but every piece of personal text on it is cleared.
+ * Every statement is scoped to the event's tenant. Running it twice changes nothing the second time.
+ */
+@Service
+public class CandidateErasureService {
+
+    private static final Logger log = LoggerFactory.getLogger(CandidateErasureService.class);
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public CandidateErasureService(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public record Result(int applicationsDeleted, int applicationsKeptForPlacement) {}
+
+    @Transactional
+    public Result erase(UUID tenantId, UUID candidateId) {
+        MapSqlParameterSource p = new MapSqlParameterSource("t", tenantId).addValue("c", candidateId);
+        List<UUID> all = jdbc.queryForList(
+                "SELECT id FROM applications WHERE tenant_id = :t AND candidate_profile_id = :c FOR UPDATE", p, UUID.class);
+        List<UUID> placed = all.isEmpty() ? List.of() : jdbc.queryForList(
+                "SELECT DISTINCT application_id FROM placements WHERE tenant_id = :t AND application_id IN (:a)",
+                new MapSqlParameterSource(p.getValues()).addValue("a", all), UUID.class);
+        List<UUID> gone = all.stream().filter(id -> !placed.contains(id)).toList();
+
+        // AI drafts written about the person, whichever application they hang off.
+        jdbc.update(
+                """
+                DELETE FROM ai_artifacts WHERE tenant_id = :t
+                   AND (subject_entity_type = 'CANDIDATE_PROFILE' AND subject_entity_id = :c)
+                """, p);
+
+        if (!all.isEmpty()) {
+            MapSqlParameterSource a = new MapSqlParameterSource(p.getValues()).addValue("a", all);
+            // Personal history on every application, kept or not.
+            for (String sql : List.of(
+                    "DELETE FROM interview_feedback WHERE tenant_id = :t AND application_id IN (:a)",
+                    "DELETE FROM interviews WHERE tenant_id = :t AND application_id IN (:a)",
+                    "DELETE FROM application_notes WHERE tenant_id = :t AND application_id IN (:a)",
+                    "DELETE FROM application_tags WHERE tenant_id = :t AND application_id IN (:a)",
+                    "DELETE FROM application_ratings WHERE tenant_id = :t AND application_id IN (:a)",
+                    "DELETE FROM application_timeline_entries WHERE tenant_id = :t AND application_id IN (:a)",
+                    "DELETE FROM ai_artifacts WHERE tenant_id = :t AND related_application_id IN (:a)")) {
+                jdbc.update(sql, a);
+            }
+        }
+
+        if (!gone.isEmpty()) {
+            MapSqlParameterSource g = new MapSqlParameterSource(p.getValues()).addValue("a", gone);
+            jdbc.update("DELETE FROM offers WHERE tenant_id = :t AND application_id IN (:a)", g);
+            jdbc.update("DELETE FROM submittals WHERE tenant_id = :t AND application_id IN (:a)", g);
+            jdbc.update("DELETE FROM applications WHERE tenant_id = :t AND id IN (:a)", g);
+        }
+
+        if (!placed.isEmpty()) {
+            MapSqlParameterSource k = new MapSqlParameterSource(p.getValues()).addValue("a", placed);
+            jdbc.update(
+                    """
+                    UPDATE applications SET cover_letter_text = NULL, screening_answers = NULL, withdrawal_reason = NULL,
+                           resume_id_used = NULL, source_detail = NULL, updated_at = now()
+                     WHERE tenant_id = :t AND id IN (:a)
+                    """, k);
+            jdbc.update(
+                    "UPDATE offers SET notes = NULL, declined_reason = NULL, updated_at = now() WHERE tenant_id = :t AND application_id IN (:a)",
+                    k);
+            jdbc.update(
+                    "UPDATE submittals SET latest_note = NULL, updated_at = now() WHERE tenant_id = :t AND application_id IN (:a)",
+                    k);
+        }
+
+        log.info("candidate erased tenant={} candidate={} applicationsDeleted={} keptForPlacement={}",
+                tenantId, candidateId, gone.size(), placed.size());
+        return new Result(gone.size(), placed.size());
+    }
+}
