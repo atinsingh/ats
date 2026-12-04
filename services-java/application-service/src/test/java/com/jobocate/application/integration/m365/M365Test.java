@@ -95,10 +95,15 @@ class M365Test extends IntegrationTestBase {
     }
 
     private UUID artifact(UUID tenant, String kind, String status) {
+        return artifact(tenant, kind, status, "APPROVED".equals(status) ? UUID.randomUUID() : null);
+    }
+
+    private UUID artifact(UUID tenant, String kind, String status, UUID approvedBy) {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO ai_artifacts (id, tenant_id, kind, subject_entity_type, subject_entity_id, prompt_version,"
-                        + " model_version, output_text, status) VALUES (?, ?, ?, 'CANDIDATE_PROFILE', ?, 'v1', 'stub', ?, ?)",
-                id, tenant, kind, UUID.randomUUID(), "Hi Sam,\n\nA quick weekly update.\n\nThanks", status);
+                        + " model_version, output_text, status, approved_by_user_id)"
+                        + " VALUES (?, ?, ?, 'CANDIDATE_PROFILE', ?, 'v1', 'stub', ?, ?, ?)",
+                id, tenant, kind, UUID.randomUUID(), "Hi Sam,\n\nA quick weekly update.\n\nThanks", status, approvedBy);
         return id;
     }
 
@@ -142,6 +147,9 @@ class M365Test extends IntegrationTestBase {
         send(tenant, user, artifact(tenant, "CANDIDATE_UPDATE", "READY_FOR_REVIEW"))
                 .andExpect(jsonPath("$.error.code").value("M365_NOT_SENDABLE"));
         send(tenant, user, artifact(tenant, "CALL_NOTE", "APPROVED"))
+                .andExpect(jsonPath("$.error.code").value("M365_NOT_SENDABLE"));
+        // An "approved" email with no named person who approved it is not sendable either.
+        send(tenant, user, artifact(tenant, "CANDIDATE_UPDATE", "APPROVED", null))
                 .andExpect(jsonPath("$.error.code").value("M365_NOT_SENDABLE"));
         assertThat(MS.sent).hasSize(before + 1);
 

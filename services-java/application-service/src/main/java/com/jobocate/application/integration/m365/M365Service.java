@@ -132,7 +132,8 @@ public class M365Service {
             throw invalid("Give a one-line subject of up to " + MAX_SUBJECT + " characters");
         }
         AiArtifactEntity a = artifacts.get(artifactId);
-        if (a.getStatus() != AiArtifactStatus.APPROVED || !SENDABLE.contains(a.getKind())
+        if (a.getStatus() != AiArtifactStatus.APPROVED || a.getApprovedByUserId() == null
+                || !SENDABLE.contains(a.getKind())
                 || a.getOutputText() == null || a.getOutputText().isBlank()) {
             throw new ApplicationException(ApplicationErrorCodes.M365_NOT_SENDABLE, HttpStatus.CONFLICT,
                     "Only an approved candidate email can be sent");
