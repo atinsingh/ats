@@ -59,6 +59,9 @@ public class AiArtifactService {
     @Transactional
     public AiArtifactEntity request(RequestArtifactCommand cmd) {
         UUID tenant = TenantContext.requireTenant();
+        if (cmd.kind() == AiArtifactKind.CALL_NOTE) {
+            requireCallNotes(cmd.inputs());
+        }
 
         if (cmd.idempotencyKey() != null) {
             Optional<AiArtifactEntity> prior =
@@ -358,6 +361,19 @@ public class AiArtifactService {
         row.setHeaders(headers);
 
         outbox.save(row);
+    }
+
+    /** Longest call notes accepted, in characters: about a half-hour call typed up. */
+    public static final int MAX_CALL_NOTES = 8000;
+
+    private static void requireCallNotes(Map<String, Object> inputs) {
+        Object notes = inputs == null ? null : inputs.get("notes");
+        if (!(notes instanceof String text) || text.isBlank() || text.length() > MAX_CALL_NOTES) {
+            throw new ApplicationException(
+                    ApplicationErrorCodes.VALIDATION_FAILED,
+                    HttpStatus.BAD_REQUEST,
+                    "Call notes must be text of 1 to " + MAX_CALL_NOTES + " characters");
+        }
     }
 
     private static boolean reviewRequiredDefault(AiArtifactKind kind, Boolean explicit) {

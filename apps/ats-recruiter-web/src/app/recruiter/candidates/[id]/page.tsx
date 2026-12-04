@@ -13,6 +13,8 @@ import {
   StatusPill,
 } from '../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
+import { callNoteViews, type CallNoteView } from '../../../../lib/calls/call-notes';
+import { CallNotes } from './call-notes';
 import { ApplicationStatusActions } from './status-actions';
 
 export const dynamic = 'force-dynamic';
@@ -71,6 +73,15 @@ export default async function CandidateDetailPage({
       timeline = await appClient.recruiterApplications.timeline(sp.app);
     } catch {
       // Tolerate missing application — recruiter can still view profile.
+    }
+  }
+
+  let callNotes: CallNoteView[] = [];
+  if (candidate && appClient) {
+    try {
+      callNotes = callNoteViews(await appClient.aiArtifacts.listForSubject('CANDIDATE_PROFILE', id, 100));
+    } catch {
+      // Notes are extra: the profile still shows without them.
     }
   }
 
@@ -165,6 +176,17 @@ export default async function CandidateDetailPage({
                 />
               </div>
             </div>
+          ) : null}
+
+          {cfg.applicationServiceUrl ? (
+            <CallNotes
+              apiBase={cfg.browser.application}
+              tenantId={cfg.tenantId}
+              candidateId={candidate.id}
+              applicationId={application?.id ?? null}
+              jobId={application?.jobId ?? null}
+              notes={callNotes}
+            />
           ) : null}
 
           {candidate.summary ? (
