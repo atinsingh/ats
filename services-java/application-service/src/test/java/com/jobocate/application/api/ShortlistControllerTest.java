@@ -89,6 +89,12 @@ class ShortlistControllerTest extends IntegrationTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.people[0].status").value("INTERVIEW"))
                 .andExpect(jsonPath("$.people[0].canAnswer").value(false));
+        // Once answered, the link cannot change it again: no "Pass" after "Interview" (or after an offer).
+        mvc.perform(post("/internal/v1/shortlists/respond").header("Authorization", INTERNAL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + token + "\",\"submittalId\":\"" + a + "\",\"decision\":\"PASS\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("SUBMITTAL_INVALID_STATE"));
         // A submittal not on this link cannot be answered through it.
         mvc.perform(post("/internal/v1/shortlists/respond").header("Authorization", INTERNAL)
                         .contentType(MediaType.APPLICATION_JSON)

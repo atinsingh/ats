@@ -187,6 +187,15 @@ public class ShortlistService {
                 "SELECT count(*) FROM client_shortlist_items WHERE link_id = :l AND submittal_id = :s",
                 new MapSqlParameterSource("l", link.id()).addValue("s", submittalId), Integer.class);
         if (shared == null || shared == 0) throw notFound();
+        // The link only answers a submittal the client is still reviewing. Without this a client
+        // holding an old link could move an offer back to interview, or pass after an offer.
+        String current = jdbc.queryForObject(
+                "SELECT status FROM submittals WHERE tenant_id = :t AND id = :s",
+                new MapSqlParameterSource("t", link.tenantId()).addValue("s", submittalId), String.class);
+        if (!SubmittalStatus.CLIENT_REVIEWING.name().equals(current)) {
+            throw new ApplicationException(ApplicationErrorCodes.SUBMITTAL_INVALID_STATE, HttpStatus.CONFLICT,
+                    "This candidate has already been answered");
+        }
         UUID previous = TenantContext.currentTenantOrNull();
         try {
             TenantContext.setCurrentTenant(link.tenantId());
