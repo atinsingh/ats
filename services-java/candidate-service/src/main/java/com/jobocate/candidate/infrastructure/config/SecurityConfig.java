@@ -35,7 +35,9 @@ public class SecurityConfig {
                                 .hasRole(Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/me/**", "/api/v1/candidates/me/**")
                                 .hasRole(Role.CANDIDATE.name())
-                                .requestMatchers(HttpMethod.POST, "/api/v1/privacy/requests/*/erase")
+                                .requestMatchers(HttpMethod.POST, "/api/v1/privacy/requests/*/erase", "/api/v1/privacy/retention/purge")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
+                                .requestMatchers(HttpMethod.PUT, "/api/v1/privacy/retention")
                                 .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/candidates/**", "/api/v1/imports/**", "/api/v1/privacy/**")
                                 .hasAnyRole(
