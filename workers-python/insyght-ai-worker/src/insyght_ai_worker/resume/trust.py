@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 
@@ -72,11 +73,14 @@ DISPOSABLE_DOMAINS = frozenset({
 })
 
 
-def trust_signals(text: str, *, today: date | None = None) -> list[dict]:
+def trust_signals(text: str, *, today: date | None = None, hidden_text: Sequence[str] = ()) -> list[dict]:
     """All signals for one resume, most serious first."""
     today = today or datetime.now(UTC).date()
     lines = text.splitlines()
     found: list[Signal] = []
+    found += _hidden(hidden_text)
+    # Hidden instructions are usually hidden text: check those runs too (no line numbers to cite).
+    found += [Signal(x.code, x.severity, x.reason, [], x.excerpt) for x in _injection(list(hidden_text))]
     found += _injection(lines)
     found += _dates(lines, today)
     found += _stuffing(lines)
@@ -89,6 +93,20 @@ def trust_signals(text: str, *, today: date | None = None) -> list[dict]:
         if per_code[s.code] <= MAX_PER_CODE:
             out.append(s.as_dict())
     return out
+
+
+def _hidden(runs: Sequence[str]) -> list[Signal]:
+    """Text in the file a reader can't see: white, near-invisible size, or invisible render mode."""
+    joined = " ".join(r for r in runs if r.strip())
+    if len(joined) < 20:
+        return []
+    return [Signal(
+        "HIDDEN_TEXT", "high",
+        "The file contains text a reader can't see (white, tiny or invisible), often a pasted job "
+        "description or keywords to fool screening. It was left out of the Fit score. Open the "
+        "original file and select all to see it.",
+        [], _excerpt(joined),
+    )]
 
 
 def _excerpt(line: str) -> str:

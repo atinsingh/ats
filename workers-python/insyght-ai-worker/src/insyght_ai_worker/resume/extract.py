@@ -36,6 +36,9 @@ class Extraction:
     text: str = ""
     pages: int | None = None
     reason: str | None = None
+    # Text a reader can't see (white, near-invisible size, or invisible render mode). It is kept
+    # out of ``text`` so it earns no skill credit, and reported as a trust signal instead.
+    hidden_text: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -94,14 +97,74 @@ def _pdf(data: bytes) -> Extraction:
         if reader.is_encrypted and not reader.decrypt(""):
             return Extraction(Status.UNREADABLE, "pdf", reason="The PDF is password protected.")
         pages = len(reader.pages)
-        parts = [(page.extract_text() or "") for page in reader.pages[:MAX_PDF_PAGES]]
+        parts: list[str] = []
+        hidden: list[str] = []
+        for page in reader.pages[:MAX_PDF_PAGES]:
+            visible, page_hidden = _pdf_page(page)
+            parts.append(visible)
+            hidden.extend(page_hidden)
     except (PdfReadError, ValueError, KeyError, TypeError, OSError) as e:
         log.info("pdf unreadable: %s", e)
         return Extraction(Status.UNREADABLE, "pdf", reason="The PDF is damaged and can't be opened.")
     except Exception as e:  # noqa: BLE001 - pypdf raises many internal types on malformed input
         log.info("pdf unreadable (unexpected): %s", type(e).__name__)
         return Extraction(Status.UNREADABLE, "pdf", reason="The PDF is damaged and can't be opened.")
-    return _finish("pdf", "\n".join(parts), pages)
+    return _finish("pdf", "\n".join(parts), pages, tuple(hidden))
+
+
+# Below this effective size (points) text can't be read on the page.
+MIN_VISIBLE_PT = 2.0
+# Fill colours this close to white count as invisible on a white page.
+_WHITE = 0.95
+
+
+def _pdf_page(page) -> tuple[str, list[str]]:
+    """The page's text with hidden runs taken out, and the hidden runs themselves.
+
+    Tracks the fill colour and text render mode through the content stream (with q/Q nesting) and
+    the effective font size from the text matrix. Hidden runs of a few characters are ignored: a
+    stray white space or bullet is not an attempt to fool anyone.
+    """
+    state = {"white": False, "invisible": False}
+    stack: list[dict] = []
+    hidden: list[str] = []
+
+    def before(op, args, cm, tm):
+        try:
+            if op == b"q":
+                stack.append(dict(state))
+            elif op == b"Q" and stack:
+                state.update(stack.pop())
+            elif op == b"Tr" and args:
+                state["invisible"] = int(args[0]) in (3, 7)
+            elif op == b"g" and args:
+                state["white"] = float(args[0]) >= _WHITE
+            elif op == b"rg" and len(args) == 3:
+                state["white"] = all(float(a) >= _WHITE for a in args)
+            elif op == b"k" and len(args) == 4:
+                state["white"] = all(float(a) <= 1 - _WHITE for a in args)
+            elif op in (b"sc", b"scn") and args:
+                nums = [float(a) for a in args if isinstance(a, (int, float))]
+                if len(nums) == 3:
+                    state["white"] = all(n >= _WHITE for n in nums)
+                elif len(nums) == 1:
+                    state["white"] = nums[0] >= _WHITE
+        except (TypeError, ValueError):
+            pass
+
+    def on_text(text, cm, tm, font_dict, font_size):
+        if not text or not text.strip():
+            return
+        scale = abs(tm[3] * cm[3]) or abs(tm[0] * cm[0]) or 1.0
+        tiny = font_size and 0 < font_size * scale < MIN_VISIBLE_PT
+        if state["white"] or state["invisible"] or tiny:
+            hidden.append(text.strip())
+
+    text = page.extract_text(visitor_operand_before=before, visitor_text=on_text) or ""
+    runs = [h for h in hidden if len(h) >= 4]
+    for run in runs:
+        text = text.replace(run, "", 1)
+    return text, runs
 
 
 def _docx(data: bytes) -> Extraction:
@@ -146,7 +209,7 @@ def _block_lines(container) -> list[str]:
     return out
 
 
-def _finish(fmt: str, text: str, pages: int | None) -> Extraction:
+def _finish(fmt: str, text: str, pages: int | None, hidden: tuple[str, ...] = ()) -> Extraction:
     text = text.replace("\x00", "").strip()
     if len(text) < MIN_TEXT_CHARS:
         reason = (
@@ -154,5 +217,5 @@ def _finish(fmt: str, text: str, pages: int | None) -> Extraction:
             if fmt == "pdf"
             else "The file has almost no text."
         )
-        return Extraction(Status.NO_TEXT, fmt, text=text, pages=pages, reason=reason)
-    return Extraction(Status.OK, fmt, text=text, pages=pages)
+        return Extraction(Status.NO_TEXT, fmt, text=text, pages=pages, reason=reason, hidden_text=hidden)
+    return Extraction(Status.OK, fmt, text=text, pages=pages, hidden_text=hidden)

@@ -92,7 +92,7 @@ def parse_resume_upload_event(
             source_format=extraction.source_format,
             pages=extraction.pages,
             # Evidence for a person to weigh, with line citations. Never a decision.
-            trust_signals=trust_signals(raw_text),
+            trust_signals=trust_signals(raw_text, hidden_text=extraction.hidden_text),
         )
 
     normalized = normalize_text(raw_text)
