@@ -42,6 +42,7 @@ public class ResumeService {
     private final CandidateJpaRepository candidates;
     private final ResumeStorage storage;
     private final ResumeEventPublisher events;
+    private TextSketchIndex sketches;
 
     public ResumeService(
             ResumeJpaRepository resumes,
@@ -56,6 +57,11 @@ public class ResumeService {
         this.candidates = candidates;
         this.storage = storage;
         this.events = events;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSketches(TextSketchIndex sketches) {
+        this.sketches = sketches;
     }
 
     @Transactional
@@ -182,6 +188,8 @@ public class ResumeService {
             proposed.setResumeId(resumeId);
             proposed.setCandidateProfileId(row.getCandidateProfileId());
             parsedFields.save(proposed);
+            // IATS-223: fingerprint the text so copied resumes across people can be found.
+            if (sketches != null) sketches.store(row.getTenantId(), row.getCandidateProfileId(), resumeId, proposed.getParsedText());
         }
         if (eventId != null) {
             processedEvents.save(new ResumeProcessedEventEntity(eventId, resumeId, Instant.now()));

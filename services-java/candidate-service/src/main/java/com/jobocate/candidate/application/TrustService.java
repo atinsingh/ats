@@ -26,9 +26,11 @@ public class TrustService {
     private static final Map<String, Integer> ORDER = Map.of("high", 0, "medium", 1, "low", 2, "info", 3);
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final TextSketchIndex sketches;
 
-    public TrustService(NamedParameterJdbcTemplate jdbc) {
+    public TrustService(NamedParameterJdbcTemplate jdbc, TextSketchIndex sketches) {
         this.jdbc = jdbc;
+        this.sketches = sketches;
     }
 
     public record Signal(
@@ -52,7 +54,9 @@ public class TrustService {
             throw new PrivacyException(PrivacyException.Kind.CANDIDATE_NOT_FOUND, "candidate not found");
         }
         List<Signal> signals = new ArrayList<>();
-        signals.addAll(sharedFile(p));
+        List<Signal> file = sharedFile(p);
+        signals.addAll(file);
+        signals.addAll(similarText(tenantId, candidateId, file));
         signals.addAll(sharedPhone(p));
         signals.addAll(resumeEmailOfSomeoneElse(p));
         signals.addAll(burst(p));
@@ -83,6 +87,18 @@ public class TrustService {
         return others.isEmpty() ? List.of() : List.of(database(
                 "SHARED_RESUME_FILE", "high",
                 "The exact same resume file is also kept under " + people(others.size()) + " in your database.",
+                others));
+    }
+
+    /** IATS-223: mostly the same resume text under other people, even when the file differs. */
+    private List<Signal> similarText(UUID tenantId, UUID candidateId, List<Signal> sameFile) {
+        List<UUID> others = new ArrayList<>(sketches.similarPeople(tenantId, candidateId));
+        // People already named by the exact-file check are not repeated.
+        sameFile.forEach(s -> others.removeAll(s.relatedCandidateIds()));
+        return others.isEmpty() ? List.of() : List.of(database(
+                "SIMILAR_RESUME_TEXT", "medium",
+                "Most of this resume's wording also appears in the resume of " + people(others.size())
+                        + " in your database. It can be a shared template or a reused resume; compare them.",
                 others));
     }
 
