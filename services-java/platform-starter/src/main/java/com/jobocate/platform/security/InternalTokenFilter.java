@@ -5,6 +5,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.List;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
 import org.springframework.lang.NonNull;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,10 +26,37 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public class InternalTokenFilter extends OncePerRequestFilter {
 
-    private final String expectedToken;
+    /** Environment variable holding the public job portal's own token (IATS-226). */
+    public static final String PORTAL_TOKEN_ENV = "JOBOCATE_PORTAL_TOKEN";
+
+    /**
+     * The only internal routes the internet-facing job portal needs. Its token opens nothing else,
+     * so a leak from the portal can't reach parsing results, AI results or notifications.
+     */
+    static final List<Pattern> PORTAL_ROUTES = List.of(
+            Pattern.compile("POST /internal/v1/intake/resumes"),
+            Pattern.compile("POST /internal/v1/applications"),
+            Pattern.compile("GET /internal/v1/jobs/[^/]+/apply-target"),
+            Pattern.compile("(GET|POST) /internal/v1/interview-bookings/(lookup|book|decline)"),
+            Pattern.compile("(GET|POST) /internal/v1/interview-guests/(lookup|submit)"));
+
+    private final byte[] expectedToken;
+    private final byte[] portalToken;
 
     public InternalTokenFilter(String expectedToken) {
-        this.expectedToken = expectedToken;
+        this(expectedToken, null);
+    }
+
+    public InternalTokenFilter(String expectedToken, String portalToken) {
+        this.expectedToken = expectedToken.getBytes(StandardCharsets.UTF_8);
+        this.portalToken = portalToken == null || portalToken.isBlank() || portalToken.equals(expectedToken)
+                ? null
+                : portalToken.getBytes(StandardCharsets.UTF_8);
+    }
+
+    static boolean portalRoute(String method, String uri) {
+        String line = method + " " + uri;
+        return PORTAL_ROUTES.stream().anyMatch(p -> p.matcher(line).matches());
     }
 
     @Override
@@ -40,9 +71,14 @@ public class InternalTokenFilter extends OncePerRequestFilter {
             @NonNull FilterChain filterChain)
             throws ServletException, IOException {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (header == null
-                || !header.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())
-                || !header.substring("Bearer ".length()).trim().equals(expectedToken)) {
+        byte[] given = header != null && header.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())
+                ? header.substring("Bearer ".length()).trim().getBytes(StandardCharsets.UTF_8)
+                : null;
+        // Constant-time comparisons, so response timing doesn't leak the token.
+        boolean service = given != null && MessageDigest.isEqual(given, expectedToken);
+        boolean portal = given != null && portalToken != null && MessageDigest.isEqual(given, portalToken)
+                && portalRoute(request.getMethod(), request.getRequestURI());
+        if (!service && !portal) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid internal credentials");
             return;
         }

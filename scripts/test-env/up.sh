@@ -21,6 +21,10 @@ if [[ ! -f "$envfile" ]]; then
   done
   chmod 600 "$envfile"
 fi
+# Settings added after the first run (IATS-226) get their own random value.
+if ! grep -q '^JOBOCATE_PORTAL_TOKEN=' "$envfile"; then
+  echo "JOBOCATE_PORTAL_TOKEN=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)" >> "$envfile"
+fi
 
 if [[ "${1:-}" != "--no-build" ]]; then
   echo "▶ Building service jars"

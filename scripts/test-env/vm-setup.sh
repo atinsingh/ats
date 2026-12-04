@@ -42,6 +42,10 @@ if [[ ! -f $envfile ]]; then
   done
   chmod 600 $envfile
 fi
+# Settings added after the first run (IATS-226) get their own random value.
+if ! grep -q '^JOBOCATE_PORTAL_TOKEN=' $envfile; then
+  echo "JOBOCATE_PORTAL_TOKEN=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)" >> $envfile
+fi
 sed -i "s|^PUBLIC_RECRUITER_URL=.*|PUBLIC_RECRUITER_URL=https://$RECRUITER_HOST|; \
         s|^PUBLIC_PORTAL_URL=.*|PUBLIC_PORTAL_URL=https://$PORTAL_HOST|; \
         s|^PUBLIC_KEYCLOAK_URL=.*|PUBLIC_KEYCLOAK_URL=https://$KEYCLOAK_HOST|; \

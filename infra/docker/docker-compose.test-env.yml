@@ -24,6 +24,8 @@ x-java: &java
     JOBOCATE_ALLOW_HEADER_TENANT: "false"
     JOBOCATE_JWT_SECRET: ${JOBOCATE_JWT_SECRET:?set JOBOCATE_JWT_SECRET in infra/test-env/.env}
     JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN:?set JOBOCATE_INTERNAL_TOKEN in infra/test-env/.env}
+    # IATS-226: the public portal gets its own token, accepted only on the portal's routes.
+    JOBOCATE_PORTAL_TOKEN: ${JOBOCATE_PORTAL_TOKEN:?set JOBOCATE_PORTAL_TOKEN in infra/test-env/.env}
     JOBOCATE_OIDC_ISSUER: ${PUBLIC_KEYCLOAK_URL:-http://localhost:8180}/realms/insyght
     JOBOCATE_OIDC_JWKS_URI: http://keycloak:8180/realms/insyght/protocol/openid-connect/certs
     OTEL_SDK_DISABLED: "true"
@@ -166,5 +168,6 @@ services:
       CANDIDATE_SERVICE_URL: http://candidate-service:8083
       APPLICATION_SERVICE_URL: http://application-service:8084
       SEARCH_GATEWAY_URL: http://search-gateway:7070
-      JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN}
+      # The portal faces the internet: it holds only the narrow portal token (IATS-226).
+      JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_PORTAL_TOKEN}
     ports: ["${PORTAL_BIND:-127.0.0.1}:3000:3000"]

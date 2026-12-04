@@ -35,7 +35,7 @@ public final class JobocateSecuritySupport {
         http.cors(cors -> cors.configurationSource(corsConfig(props)));
 
         http.addFilterBefore(
-                new InternalTokenFilter(props.internalToken()),
+                new InternalTokenFilter(props.internalToken(), System.getenv(InternalTokenFilter.PORTAL_TOKEN_ENV)),
                 AnonymousAuthenticationFilter.class);
         http.addFilterBefore(
                 new TenantIdentityFilter(

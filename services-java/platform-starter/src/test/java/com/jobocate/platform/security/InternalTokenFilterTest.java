@@ -68,4 +68,33 @@ class InternalTokenFilterTest {
         assertThat(downstream[0]).isTrue();
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
+
+    // IATS-226: the public portal's token opens only the portal's routes.
+    private int status(InternalTokenFilter f, String method, String uri, String token) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest(method, uri);
+        req.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        f.doFilter(req, res, (rq, rs) -> {});
+        return res.getStatus();
+    }
+
+    @Test
+    void portalTokenOpensOnlyPortalRoutes() throws Exception {
+        InternalTokenFilter f = new InternalTokenFilter("service-token", "portal-token");
+        assertThat(status(f, "POST", "/internal/v1/intake/resumes", "portal-token")).isEqualTo(200);
+        assertThat(status(f, "GET", "/internal/v1/jobs/abc/apply-target", "portal-token")).isEqualTo(200);
+        assertThat(status(f, "POST", "/internal/v1/interview-guests/submit", "portal-token")).isEqualTo(200);
+        assertThat(status(f, "POST", "/internal/v1/resumes/abc/parsed", "portal-token")).isEqualTo(401);
+        assertThat(status(f, "POST", "/internal/v1/ai-artifacts/abc/result", "portal-token")).isEqualTo(401);
+        assertThat(status(f, "POST", "/internal/v1/notifications", "portal-token")).isEqualTo(401);
+        // The service token still opens everything internal.
+        assertThat(status(f, "POST", "/internal/v1/resumes/abc/parsed", "service-token")).isEqualTo(200);
+    }
+
+    @Test
+    void portalTokenEqualToTheServiceTokenIsIgnored() throws Exception {
+        InternalTokenFilter f = new InternalTokenFilter("same", "same");
+        assertThat(status(f, "POST", "/internal/v1/notifications", "same")).isEqualTo(200);
+        assertThat(status(f, "POST", "/internal/v1/notifications", "other")).isEqualTo(401);
+    }
 }
