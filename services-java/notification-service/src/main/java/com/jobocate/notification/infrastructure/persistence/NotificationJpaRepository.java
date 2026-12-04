@@ -10,9 +10,21 @@ import org.springframework.data.repository.query.Param;
 
 public interface NotificationJpaRepository extends JpaRepository<NotificationEntity, UUID> {
 
-    List<NotificationEntity> findByRecipientUserIdOrderByCreatedAtDesc(UUID recipientUserId, Pageable page);
+    /**
+     * IATS-246: a person's notifications for the firm they are signed in to, plus personal ones
+     * with no firm. People can belong to more than one firm, so the user id alone is not enough.
+     */
+    @Query(
+            "select n from NotificationEntity n where n.recipientUserId = :user "
+                    + "and (n.tenantId = :tenant or n.tenantId is null) order by n.createdAt desc")
+    List<NotificationEntity> findForUserInTenant(
+            @Param("user") UUID recipientUserId, @Param("tenant") UUID tenantId, Pageable page);
 
-    Optional<NotificationEntity> findByIdAndRecipientUserId(UUID id, UUID recipientUserId);
+    @Query(
+            "select n from NotificationEntity n where n.id = :id and n.recipientUserId = :user "
+                    + "and (n.tenantId = :tenant or n.tenantId is null)")
+    Optional<NotificationEntity> findOneForUserInTenant(
+            @Param("id") UUID id, @Param("user") UUID recipientUserId, @Param("tenant") UUID tenantId);
 
     @Query(
             "select count(n) from NotificationEntity n "
