@@ -50,6 +50,12 @@ public class CandidateErasureService {
             // Personal history on every application, kept or not.
             for (String sql : List.of(
                     "DELETE FROM interview_feedback WHERE tenant_id = :t AND application_id IN (:a)",
+                    // Self-scheduling links (IATS-242) hold the candidate's time zone.
+                    """
+                    DELETE FROM interview_booking_slots WHERE tenant_id = :t AND link_id IN
+                      (SELECT id FROM interview_booking_links WHERE tenant_id = :t AND application_id IN (:a))
+                    """,
+                    "DELETE FROM interview_booking_links WHERE tenant_id = :t AND application_id IN (:a)",
                     // Who was on each panel (IATS-241) goes with the interview.
                     """
                     DELETE FROM interview_interviewers WHERE tenant_id = :t AND interview_id IN

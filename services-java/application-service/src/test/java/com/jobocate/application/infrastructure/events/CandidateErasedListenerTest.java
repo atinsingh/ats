@@ -52,7 +52,7 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
         assertThat(text("SELECT cover_letter_text FROM applications WHERE id = :id", placed)).isNull();
         assertThat(text("SELECT notes FROM offers WHERE application_id = :id", placed)).isNull();
         assertThat(text("SELECT latest_note FROM submittals WHERE application_id = :id", placed)).isNull();
-        for (String table : new String[] {"application_notes", "interviews", "interview_feedback"}) {
+        for (String table : new String[] {"application_notes", "interviews", "interview_feedback", "interview_booking_links"}) {
             assertThat(count(table, "application_id", placed)).as(table).isZero();
         }
         assertThat(jdbc.queryForObject(
@@ -114,6 +114,18 @@ class CandidateErasedListenerTest extends IntegrationTestBase {
         jdbc.update(
                 "INSERT INTO interview_interviewers (id, tenant_id, interview_id, user_id) VALUES (:id, :t, :i, :u)",
                 new MapSqlParameterSource("id", UUID.randomUUID()).addValue("t", t).addValue("i", i).addValue("u", UUID.randomUUID()));
+        UUID link = UUID.randomUUID();
+        jdbc.update(
+                """
+                INSERT INTO interview_booking_links (id, tenant_id, application_id, job_id, interview_type, duration_minutes,
+                    token_hash, status, expires_at, interview_id, candidate_time_zone)
+                VALUES (:id, :t, :a, :j, 'VIDEO', 30, :h, 'BOOKED', now() + interval '1 day', :i, 'America/Toronto')
+                """,
+                new MapSqlParameterSource("id", link).addValue("t", t).addValue("a", a).addValue("j", UUID.randomUUID())
+                        .addValue("h", UUID.randomUUID().toString().replace("-", "")).addValue("i", i));
+        jdbc.update(
+                "INSERT INTO interview_booking_slots (id, link_id, tenant_id, starts_at) VALUES (:id, :l, :t, now() + interval '2 days')",
+                new MapSqlParameterSource("id", UUID.randomUUID()).addValue("l", link).addValue("t", t));
     }
 
     private void offer(UUID t, UUID a) {

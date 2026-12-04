@@ -38,6 +38,8 @@ class ApplicationServiceTest extends IntegrationTestBase {
     private static final UUID TENANT_B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
 
     @Autowired BackgroundCheckOrderJpaRepository backgroundCheckRepo;
+    @Autowired com.jobocate.application.infrastructure.persistence.InterviewBookingSlotJpaRepository bookingSlotRepo;
+    @Autowired com.jobocate.application.infrastructure.persistence.InterviewBookingLinkJpaRepository bookingLinkRepo;
 
     @BeforeEach
     void setTenant() {
@@ -55,6 +57,9 @@ class ApplicationServiceTest extends IntegrationTestBase {
         submittalRepo.deleteAll();
         backgroundCheckRepo.deleteAll();
         placementRepo.deleteAll();
+        // Interview booking links (IATS-242) reference applications too.
+        bookingSlotRepo.deleteAll();
+        bookingLinkRepo.deleteAll();
         applications.deleteAll();
     }
 

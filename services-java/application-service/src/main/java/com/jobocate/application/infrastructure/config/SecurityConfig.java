@@ -77,7 +77,9 @@ public class SecurityConfig {
                                         "/api/v1/interviews",
                                         "/api/v1/interviews/**",
                                         "/api/v1/interview-kits",
-                                        "/api/v1/interview-kits/**")
+                                        "/api/v1/interview-kits/**",
+                                        "/api/v1/interview-bookings",
+                                        "/api/v1/interview-bookings/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),
                                         Role.HIRING_MANAGER.name(),
