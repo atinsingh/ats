@@ -66,6 +66,58 @@ class AiArtifactServiceTest extends IntegrationTestBase {
     }
 
     @Test
+    void requestedEventCarriesTheInputsTheWorkerWritesFrom() {
+        // The worker drafts call notes and candidate updates from these inputs. Without them in
+        // the event every draft came out as filler ("No call notes were given").
+        UUID candidate = UUID.randomUUID();
+        service.request(
+                new RequestArtifactCommand(
+                        AiArtifactKind.CALL_NOTE,
+                        AiArtifactSubjectType.CANDIDATE_PROFILE,
+                        candidate,
+                        null, null, null, "v1", null,
+                        Map.of("notes", "Available from 5 Jan, wants 95/h, open to hybrid."),
+                        null, "inputs-1", UUID.randomUUID(), null));
+
+        List<EventOutboxEntity> events = outbox.findAll();
+        assertThat(events).hasSize(1);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> inputs = (Map<String, Object>) events.get(0).getPayload().get("inputs");
+        assertThat(inputs).containsEntry("notes", "Available from 5 Jan, wants 95/h, open to hybrid.");
+    }
+
+    @Test
+    void callerCannotSwitchOffReviewForAnythingThatLeavesTheFirm() {
+        for (AiArtifactKind kind :
+                List.of(
+                        AiArtifactKind.COVER_LETTER,
+                        AiArtifactKind.REJECTION_EMAIL,
+                        AiArtifactKind.CANDIDATE_UPDATE,
+                        AiArtifactKind.CALL_NOTE,
+                        AiArtifactKind.RESUME_VARIANT,
+                        AiArtifactKind.INTERVIEW_QA)) {
+            UUID subject = UUID.randomUUID();
+            AiArtifactEntity created =
+                    service.request(
+                            new RequestArtifactCommand(
+                                    kind,
+                                    AiArtifactSubjectType.CANDIDATE_PROFILE,
+                                    subject,
+                                    null, null, null, "v1", null,
+                                    Map.of("notes", "Spoke for ten minutes."),
+                                    Boolean.FALSE, "no-review-" + kind, UUID.randomUUID(), null));
+            assertThat(created.isReviewRequired()).as(kind.name()).isTrue();
+            AiArtifactEntity ready =
+                    service.recordSuccess(
+                            TENANT_A,
+                            created.getId(),
+                            new RecordResultCommand("Draft", null, "m1", "v1", null, null));
+            assertThat(ready.getStatus()).as(kind.name()).isEqualTo(AiArtifactStatus.READY_FOR_REVIEW);
+            assertThat(ready.getApprovedByUserId()).isNull();
+        }
+    }
+
+    @Test
     void requestIsIdempotentOnIdempotencyKey() {
         UUID candidate = UUID.randomUUID();
         AiArtifactEntity first = service.request(coverLetter(candidate, "dup-key", UUID.randomUUID()));

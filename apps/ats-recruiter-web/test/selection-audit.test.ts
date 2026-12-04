@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { auditRows, csvCell, fitBand, toCsv } from '../src/lib/reports/selection-audit.ts';
+import { auditRows, csvCell, fitBand, reachedInterview, toCsv } from '../src/lib/reports/selection-audit.ts';
 import type { FitResult } from '../src/lib/vault/vault.ts';
 
 const fit = (id: string, score: number, extra: Partial<FitResult> = {}): FitResult => ({
@@ -37,7 +37,7 @@ test('one row per application, no names, outcome decided by a person', () => {
     new Map([['j1', new Map([['c1', fit('c1', 85)], ['c2', fit('c2', 30, { confidence: 'LOW' })]])]]),
   );
   assert.deepEqual(rows[0], ['j1', 'Java Dev', 'a1', 'c1', '2026-11-01', 'indeed', '85', '80-100', 'HIGH', 'yes', 'HIRED', 'hired']);
-  assert.deepEqual(rows[1]!.slice(6), ['30', '0-39', 'LOW', 'no', 'REJECTED', 'not selected']);
+  assert.deepEqual(rows[1]!.slice(6), ['30', '0-39', 'LOW', 'unknown', 'REJECTED', 'not selected']);
   assert.deepEqual(rows[2]!.slice(6), ['', 'not scored', '', 'no', 'SCREENING', 'open']);
   assert.ok(!toCsv(rows).includes('Never exported'));
 });
@@ -58,4 +58,11 @@ test('csv cells are quoted and formula-safe', () => {
   assert.equal(csvCell('=HYPERLINK("x")'), `"'=HYPERLINK(""x"")"`);
   assert.equal(csvCell('-1'), "'-1");
   assert.match(toCsv([]), /^job_id,job_title,/);
+});
+
+test('a closed application never claims the person was not interviewed', () => {
+  assert.equal(reachedInterview('INTERVIEWED'), 'yes');
+  assert.equal(reachedInterview('HIRED'), 'yes');
+  assert.equal(reachedInterview('SCREENING'), 'no');
+  for (const closed of ['REJECTED', 'WITHDRAWN', 'EXPIRED']) assert.equal(reachedInterview(closed), 'unknown');
 });

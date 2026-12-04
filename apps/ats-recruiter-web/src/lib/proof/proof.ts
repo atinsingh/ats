@@ -57,10 +57,14 @@ export function buildCases(
     }
     // The vault as it stood when the order opened. Without a publish date, the earliest start
     // date is the latest moment the order was certainly open.
-    const earliestStart = rows.map((r) => r.startDate).sort()[0]!;
+    // Never later than the first start date either: a job republished after the placement gets a
+    // new publish date, and using it would let resumes added after the hire leak into the test.
+    const earliestStart = `${rows.map((r) => r.startDate).sort()[0]!.slice(0, 10)}T00:00:00Z`;
+    const asOf =
+      job.publishedAt && Date.parse(job.publishedAt) < Date.parse(earliestStart) ? job.publishedAt : earliestStart;
     cases.push({
       label: job.title,
-      asOf: job.publishedAt ?? `${earliestStart}T00:00:00Z`,
+      asOf,
       requirements: { required, niceToHave: [], minYears: job.experienceMinYears ?? null },
       placedCandidateIds: [...new Set(rows.map((r) => r.candidateProfileId))].slice(0, MAX_PLACED),
     });

@@ -204,8 +204,7 @@ export default async function PlacementsPage() {
         <p className="text-caption text-muted-foreground">
           Margin is (bill − pay) ÷ bill, before burden. Ended placements are not shown. For anyone
           ending soon without an extension, open orders they fit are listed under their status, ranked
-          with the same Fit score as the vault, and the Account agent drafts a redeployment check-in
-          in your Review queue. You decide who to call.
+          with the same Fit score as the vault. You decide who to call.
         </p>
       </div>
     </RecruiterShell>

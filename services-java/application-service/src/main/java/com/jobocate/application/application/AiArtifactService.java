@@ -352,6 +352,13 @@ public class AiArtifactService {
         if (extras != null && !extras.isEmpty()) {
             payload.putAll(extras);
         }
+        // The worker writes the draft from these inputs (call notes, stage, names). Only the
+        // request event carries them: later lifecycle events don't need the text.
+        if ("ai.artifact.requested".equals(eventType)
+                && entity.getInputs() != null
+                && !entity.getInputs().isEmpty()) {
+            payload.put("inputs", new HashMap<>(entity.getInputs()));
+        }
         row.setPayload(payload);
 
         Map<String, String> headers = new HashMap<>();
@@ -376,13 +383,18 @@ public class AiArtifactService {
         }
     }
 
-    private static boolean reviewRequiredDefault(AiArtifactKind kind, Boolean explicit) {
-        if (explicit != null) {
-            return explicit;
+    static boolean reviewRequiredDefault(AiArtifactKind kind, Boolean explicit) {
+        // Anything that can leave the firm or be kept on a candidate's record always needs a
+        // person to approve it (PRD §3.12). A caller may ask for review on the recruiter-only
+        // kinds, but can never switch review off for the others.
+        if (alwaysReviewed(kind)) {
+            return true;
         }
-        // Anything candidate-submittable defaults to requiring human review per
-        // PRD §3.12. Recruiter-only outputs (summaries, screening suggestions)
-        // can be auto-approved; recruiter still chooses to use them.
+        return explicit != null && explicit;
+    }
+
+    /** Kinds a person must approve whatever the caller asks for. */
+    public static boolean alwaysReviewed(AiArtifactKind kind) {
         return switch (kind) {
             case CANDIDATE_SUMMARY,
                     MATCH_EXPLANATION,
