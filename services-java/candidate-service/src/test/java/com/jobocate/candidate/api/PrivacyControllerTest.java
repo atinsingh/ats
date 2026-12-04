@@ -80,7 +80,7 @@ class PrivacyControllerTest extends IntegrationTestBase {
         UUID[] p = person(tenant);
         UUID req = request(tenant, p[0], "ACCESS");
 
-        String export = mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", req), tenant, "RECRUITER"))
+        String export = mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", req), tenant, "TENANT_ADMIN"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode doc = json.readTree(export);
@@ -102,7 +102,7 @@ class PrivacyControllerTest extends IntegrationTestBase {
         com.jobocate.candidate.support.FakeApplicationData.UNREACHABLE.put(p[0], true);
         UUID req = request(tenant, p[0], "ACCESS");
 
-        String export = mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", req), tenant, "RECRUITER"))
+        String export = mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", req), tenant, "TENANT_ADMIN"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(json.readTree(export).at("/applicationData/status").asText()).isEqualTo("NOT_COLLECTED");
@@ -141,7 +141,7 @@ class PrivacyControllerTest extends IntegrationTestBase {
         mvc.perform(as(get("/api/v1/privacy/requests/{id}", access), tenant, "RECRUITER"))
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.requesterContact").doesNotExist());
-        mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", access), tenant, "RECRUITER"))
+        mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", access), tenant, "COMPLIANCE_ADMIN"))
                 .andExpect(status().isConflict());
         // Erasing twice is refused.
         mvc.perform(as(post("/api/v1/privacy/requests/{id}/erase", req), tenant, "TENANT_ADMIN"))
@@ -183,13 +183,35 @@ class PrivacyControllerTest extends IntegrationTestBase {
         UUID tenant = UUID.randomUUID();
         UUID[] p = person(tenant);
         UUID req = request(tenant, p[0], "DELETION");
-        mvc.perform(as(post("/api/v1/privacy/requests/{id}/decline", req), tenant, "RECRUITER")
+        mvc.perform(as(post("/api/v1/privacy/requests/{id}/decline", req), tenant, "TENANT_ADMIN")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\" \"}"))
                 .andExpect(status().isUnprocessableEntity());
-        mvc.perform(as(post("/api/v1/privacy/requests/{id}/decline", req), tenant, "RECRUITER")
+        mvc.perform(as(post("/api/v1/privacy/requests/{id}/decline", req), tenant, "TENANT_ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Could not verify identity\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DECLINED"));
+    }
+
+    // IATS-246: a full export holds background checks, scorecards and offers, and declining a
+    // deletion request defeats it, so both are for the firm's admins. Recruiters may log requests.
+    @Test
+    void onlyAdminsExportOrDecline() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID[] p = person(tenant);
+        UUID access = request(tenant, p[0], "ACCESS");
+        UUID deletion = request(tenant, p[0], "DELETION");
+        for (String role : new String[] {"RECRUITER", "HIRING_MANAGER", "INTERVIEWER"}) {
+            mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", access), tenant, role))
+                    .andExpect(status().isForbidden());
+            mvc.perform(as(post("/api/v1/privacy/requests/{id}/decline", deletion), tenant, role)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"reason\":\"Could not verify identity\"}"))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(as(get("/api/v1/privacy/requests"), tenant, "HIRING_MANAGER"))
+                .andExpect(status().isForbidden());
+        mvc.perform(as(post("/api/v1/privacy/requests/{id}/erase", deletion), tenant, "COMPLIANCE_ADMIN"))
+                .andExpect(status().isOk());
     }
 }
