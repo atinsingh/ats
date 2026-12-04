@@ -42,7 +42,13 @@ if [[ "${1:-}" != "--no-build" ]]; then
 fi
 
 echo "▶ Starting"
-"${compose[@]}" up -d --remove-orphans
+# After a Docker restart, Postgres can report healthy late and compose leaves Keycloak "not started"
+# without failing. Run up again until every container starts.
+for attempt in 1 2 3; do
+  "${compose[@]}" up -d --remove-orphans && break
+  echo "  some containers did not start (attempt $attempt); trying again"
+  sleep 10
+done
 
 echo "▶ Waiting for the services to answer"
 for port in 8081 8082 8083 8084 8085 8086 8090; do
@@ -52,6 +58,12 @@ for port in 8081 8082 8083 8084 8085 8086 8090; do
   done
   curl -fsS "http://127.0.0.1:$port/actuator/health" >/dev/null 2>&1 || { echo "service on $port did not start; see: ${compose[*]} logs"; exit 1; }
 done
+
+for _ in $(seq 1 90); do
+  curl -fsS "http://127.0.0.1:8180/realms/insyght" >/dev/null 2>&1 && break
+  sleep 2
+done
+curl -fsS "http://127.0.0.1:8180/realms/insyght" >/dev/null 2>&1 || { echo "Keycloak did not start; see: ${compose[*]} logs keycloak"; exit 1; }
 
 echo "▶ Seeding the demo firm"
 set -a; source "$envfile"; set +a
