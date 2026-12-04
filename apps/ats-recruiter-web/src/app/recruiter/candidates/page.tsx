@@ -12,7 +12,7 @@ import { readRecruiterConfig } from '../../../lib/recruiter-config';
 export const dynamic = 'force-dynamic';
 
 export default async function CandidatesPage() {
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const title = 'Candidates';
   const subtitle = 'Everyone in your firm’s talent database.';
   if (!cfg.candidateServiceUrl) {
@@ -30,6 +30,7 @@ export default async function CandidatesPage() {
   const client = createJobocateClient({
     baseUrl: cfg.candidateServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
 
   let candidates: CandidateSummary[] = [];

@@ -1,0 +1,16 @@
+# HTTPS in front of the internal test environment. Caddy gets certificates from Let's Encrypt
+# automatically once the three DNS names point at this machine. vm-setup.sh fills in the names.
+{$RECRUITER_HOST} {
+	reverse_proxy 127.0.0.1:3001
+}
+
+{$PORTAL_HOST} {
+	reverse_proxy 127.0.0.1:3000
+}
+
+{$KEYCLOAK_HOST} {
+	# Only the insyght realm is public; the Keycloak admin console stays on the machine (SSH tunnel).
+	@admin path /admin* /realms/master*
+	respond @admin 404
+	reverse_proxy 127.0.0.1:8180
+}

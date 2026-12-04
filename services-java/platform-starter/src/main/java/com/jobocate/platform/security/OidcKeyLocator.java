@@ -48,6 +48,17 @@ public class OidcKeyLocator extends LocatorAdapter<Key> {
     }
 
     /** Keycloak's JWKS endpoint for an issuer such as {@code https://id.example/realms/insyght}. */
+    /**
+     * Where to fetch signing keys. Normally the issuer's own Keycloak certs URL. {@code override}
+     * (JOBOCATE_OIDC_JWKS_URI) is for networks where the services reach Keycloak at a different
+     * address than the browser does, such as Docker Compose (keycloak:8180 vs localhost:8180). The
+     * token's issuer is still checked against the configured issuer.
+     */
+    public static URI jwksUri(String issuer, String override) {
+        if (override != null && !override.isBlank()) return URI.create(override.trim());
+        return keycloakJwks(issuer);
+    }
+
     public static URI keycloakJwks(String issuer) {
         String base = issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer;
         return URI.create(base + "/protocol/openid-connect/certs");

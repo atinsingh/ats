@@ -102,6 +102,9 @@ public class IntakeService {
         Instant now = Instant.now();
         ResumeEntity row = storeResume(tenantId, profile, cmd.originalFilename(), mimeType, cmd.bytes(),
                 sha256, source, cmd.sourceDetail(), cmd.jobId(), now);
+        // IATS-224: an existing person's email with another name is kept on the resume, never written
+        // over the profile, so Trust can show it.
+        row.setSubmittedName(trimTo(fullName, 200));
 
         ConsentSource consentSource =
                 source == ResumeSource.IMPORT ? ConsentSource.IMPORT : ConsentSource.APPLY_FLOW;

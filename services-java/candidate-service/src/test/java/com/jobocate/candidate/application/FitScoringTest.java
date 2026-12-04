@@ -64,4 +64,44 @@ class FitScoringTest {
         assertThat(f.confidence()).isEqualTo("LOW");
         assertThat(f.missingInformation()).contains("No readable resume; scored from the profile only.");
     }
+
+    // IATS-222: critique fixes.
+
+    @Test
+    void everydayWordsDoNotCountAsSkillsButTheSkillDoes() {
+        Requirements r = new Requirements(List.of("go", "rest"), List.of(), null);
+        assertThat(FitService.score(r, person("I will go far. Rest of the team agreed.", null, List.of())).missingRequired())
+                .containsExactly("go", "rest");
+        assertThat(FitService.score(r, person("Built REST APIs in Go.", null, List.of())).missingRequired()).isEmpty();
+        assertThat(FitService.score(r, person("Plain text.", null, List.of("go", "rest"))).missingRequired()).isEmpty();
+    }
+
+    @Test
+    void aliasesWorkWhicheverSpellingTheOrderUsed() {
+        Requirements r = new Requirements(List.of("aws", "postgres"), List.of(), null);
+        assertThat(FitService.score(r, person("Ran Amazon Web Services and PostgreSQL.", null, List.of())).missingRequired())
+                .isEmpty();
+        Requirements cs = new Requirements(List.of("c#"), List.of(), null);
+        assertThat(FitService.score(cs, person("VB.NET only.", null, List.of())).missingRequired()).containsExactly("c#");
+    }
+
+    @Test
+    void unknownYearsAreNotScoredAsANo() {
+        Requirements r = new Requirements(List.of("kafka"), List.of(), new BigDecimal("5"));
+        assertThat(FitService.score(r, person(RESUME, null, List.of("kafka"))).score()).isEqualTo(100);
+        assertThat(FitService.score(r, person(RESUME, new BigDecimal("2"), List.of("kafka"))).score()).isEqualTo(88);
+    }
+
+    @Test
+    void mustHavesComeFirstAndTiesNeverFollowTheName() {
+        FitResult allMust = new FitResult(UUID.fromString("00000000-0000-0000-0000-000000000002"), "Zoe", 70, "HIGH",
+                List.of(), List.of(), List.of("aws"), "NOT_MET", List.of(), null);
+        FitResult missingOne = new FitResult(UUID.fromString("00000000-0000-0000-0000-000000000001"), "Adam", 77, "HIGH",
+                List.of(), List.of("kafka"), List.of(), "MET", List.of(), null);
+        FitResult tieA = new FitResult(UUID.fromString("00000000-0000-0000-0000-000000000003"), "Aaron", 70, "HIGH",
+                List.of(), List.of(), List.of("aws"), "NOT_MET", List.of(), null);
+        List<FitResult> sorted = new java.util.ArrayList<>(List.of(missingOne, tieA, allMust));
+        sorted.sort(FitService.ORDER);
+        assertThat(sorted).extracting(FitResult::fullName).containsExactly("Zoe", "Aaron", "Adam");
+    }
 }

@@ -13,6 +13,13 @@ import {
   StatusPill,
 } from '../../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../../lib/recruiter-config';
+import {
+  applicantsFitRequest,
+  fitLine,
+  fitsById,
+  sortApplicants,
+} from '../../../../../lib/applicants/applicants';
+import { trustText, type FitResult } from '../../../../../lib/vault/vault';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,13 +38,14 @@ export default async function JobApplicationsPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; sort?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   const view = sp.view === 'list' ? 'list' : 'kanban';
+  const sort = sp.sort === 'fit' ? 'fit' : 'newest';
 
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   if (!cfg.applicationServiceUrl || !cfg.jobServiceUrl) {
     return (
       <RecruiterShell title="Applicants">
@@ -52,10 +60,12 @@ export default async function JobApplicationsPage({
   const jobClient = createJobocateClient({
     baseUrl: cfg.jobServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
   const appClient = createJobocateClient({
     baseUrl: cfg.applicationServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
 
   let job: Job | null = null;
@@ -73,6 +83,25 @@ export default async function JobApplicationsPage({
       error = e instanceof Error ? e.message : 'Failed to load applicants';
     }
   }
+
+  // Names, Fit and Trust for every applicant in one call (IATS-221). Advice only: a failure leaves
+  // the board as it was, and nobody is hidden or moved out of their stage.
+  let fits = new Map<string, FitResult>();
+  const fitReq = job ? applicantsFitRequest(job.skills, job.experienceMinYears ?? null, apps) : null;
+  if (fitReq && cfg.candidateServiceUrl) {
+    try {
+      const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/fit/candidates`, {
+        method: 'POST',
+        headers: { ...cfg.headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(fitReq),
+        cache: 'no-store',
+      });
+      if (res.ok) fits = fitsById((await res.json()) as FitResult[]);
+    } catch {
+      // Candidate service unreachable: show the board without names, Fit or Trust.
+    }
+  }
+  apps = sortApplicants(apps, fits, view === 'list' ? sort : 'newest');
 
   return (
     <RecruiterShell
@@ -111,15 +140,37 @@ export default async function JobApplicationsPage({
           hint="Share the public job link to start receiving applications."
         />
       ) : view === 'kanban' ? (
-        <KanbanBoard apps={apps} />
+        <KanbanBoard apps={apps} fits={fits} />
       ) : (
-        <ApplicantsTable apps={apps} />
+        <ApplicantsTable apps={apps} fits={fits} jobId={id} sort={sort} />
       )}
+      {fits.size > 0 ? (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Fit and Trust are suggestions from the resume text, not decisions. A person decides who moves forward.
+        </p>
+      ) : null}
     </RecruiterShell>
   );
 }
 
-function KanbanBoard({ apps }: { apps: ApplicationDetail[] }) {
+const TONE: Record<'danger' | 'warning' | 'muted' | 'ok', string> = {
+  danger: 'bg-danger-soft text-danger',
+  warning: 'bg-warning-soft text-warning',
+  muted: 'bg-muted text-muted-foreground',
+  ok: 'bg-success-soft text-success',
+};
+
+function applicantName(a: ApplicationDetail, f: FitResult | undefined): string {
+  return f?.fullName?.trim() || `Candidate ${a.candidateProfileId.slice(0, 8)}`;
+}
+
+function TrustChip({ f }: { f: FitResult | undefined }) {
+  if (!f) return null;
+  const t = trustText(f.trustLevel);
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[t.tone]}`}>{t.label}</span>;
+}
+
+function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<string, FitResult> }) {
   const grouped = groupByStage(apps);
   return (
     <div className="grid auto-cols-[16rem] grid-flow-col gap-3 overflow-x-auto pb-4">
@@ -147,13 +198,17 @@ function KanbanBoard({ apps }: { apps: ApplicationDetail[] }) {
                     className="block rounded-xl border border-border bg-card p-3 shadow-sm hover:shadow-md"
                   >
                     <p className="text-sm font-medium text-foreground">
-                      {a.jobTitle ?? 'Application'}
+                      {applicantName(a, fits.get(a.candidateProfileId))}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Applied {new Date(a.appliedAt).toLocaleDateString()}
                     </p>
-                    <div className="mt-2">
+                    {fitLine(fits.get(a.candidateProfileId)) ? (
+                      <p className="mt-1 text-xs text-foreground">{fitLine(fits.get(a.candidateProfileId))}</p>
+                    ) : null}
+                    <div className="mt-2 flex flex-wrap gap-1">
                       <StatusPill status={a.status} />
+                      <TrustChip f={fits.get(a.candidateProfileId)} />
                     </div>
                   </Link>
                 </li>
@@ -166,13 +221,33 @@ function KanbanBoard({ apps }: { apps: ApplicationDetail[] }) {
   );
 }
 
-function ApplicantsTable({ apps }: { apps: ApplicationDetail[] }) {
+function ApplicantsTable({
+  apps,
+  fits,
+  jobId,
+  sort,
+}: {
+  apps: ApplicationDetail[];
+  fits: Map<string, FitResult>;
+  jobId: string;
+  sort: 'fit' | 'newest';
+}) {
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <table className="min-w-full divide-y divide-slate-200 text-sm">
         <thead className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
           <tr>
             <th className="px-4 py-3">Candidate</th>
+            <th className="px-4 py-3">
+              <Link
+                href={`/recruiter/jobs/${jobId}/applications?view=list&sort=${sort === 'fit' ? 'newest' : 'fit'}`}
+                className="hover:underline"
+                aria-label={sort === 'fit' ? 'Sort by newest' : 'Sort by Fit'}
+              >
+                Fit {sort === 'fit' ? '↓' : ''}
+              </Link>
+            </th>
+            <th className="px-4 py-3">Trust</th>
             <th className="px-4 py-3">Source</th>
             <th className="px-4 py-3">Applied</th>
             <th className="px-4 py-3">Status</th>
@@ -187,8 +262,12 @@ function ApplicantsTable({ apps }: { apps: ApplicationDetail[] }) {
                   href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
                   className="font-medium text-foreground hover:underline"
                 >
-                  {a.candidateProfileId.slice(0, 8)}…
+                  {applicantName(a, fits.get(a.candidateProfileId))}
                 </Link>
+              </td>
+              <td className="px-4 py-3 text-foreground">{fitLine(fits.get(a.candidateProfileId)) ?? '—'}</td>
+              <td className="px-4 py-3">
+                <TrustChip f={fits.get(a.candidateProfileId)} />
               </td>
               <td className="px-4 py-3 text-foreground">{a.source ?? '—'}</td>
               <td className="px-4 py-3 text-foreground">

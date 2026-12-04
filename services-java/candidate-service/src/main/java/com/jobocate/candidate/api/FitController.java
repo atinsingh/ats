@@ -37,6 +37,12 @@ public class FitController {
         return fit.rank(TenantContext.requireTenant(), body);
     }
 
+    /** IATS-221: Fit and Trust for named people, such as a job's applicants. Advisory only. */
+    @PostMapping("/api/v1/fit/candidates")
+    public java.util.List<FitResult> fitMany(@RequestBody FitService.BatchRequest body) {
+        return fit.fitMany(TenantContext.requireTenant(), body);
+    }
+
     /** IATS-213: replay past orders and see where the people the firm placed would have landed. */
     @PostMapping("/api/v1/fit/backtest")
     public RankingBacktestService.Report backtest(@RequestBody RankingBacktestService.Request body) {

@@ -1,0 +1,173 @@
+# Internal test environment: the whole product on one machine, with Keycloak sign-in.
+#
+#   scripts/test-env/up.sh        # builds, starts and seeds; see docs/16-devops/internal-test-environment.md
+#
+# Layered on docker-compose.yml (infrastructure). Settings come from infra/test-env/.env
+# (copy infra/test-env/env.example). Service ports bind to 127.0.0.1 only; testers reach the
+# recruiter app, the apply page and Keycloak.
+
+x-java: &java
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redpanda: { condition: service_healthy }
+    keycloak: { condition: service_healthy }
+  environment: &java-env
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/jobocate
+    SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-jobocate}
+    SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-jobocate_local_dev_only}
+    # Services share one database with their own Flyway history tables. Baseline at 0 so a
+    # service that starts after another still runs its own V1.
+    SPRING_FLYWAY_BASELINE_VERSION: "0"
+    KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    JOBOCATE_ENVIRONMENT: ${JOBOCATE_ENVIRONMENT:-local}
+    JOBOCATE_ALLOW_HEADER_TENANT: "false"
+    JOBOCATE_JWT_SECRET: ${JOBOCATE_JWT_SECRET:?set JOBOCATE_JWT_SECRET in infra/test-env/.env}
+    JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN:?set JOBOCATE_INTERNAL_TOKEN in infra/test-env/.env}
+    # IATS-226: the public portal gets its own token, accepted only on the portal's routes.
+    JOBOCATE_PORTAL_TOKEN: ${JOBOCATE_PORTAL_TOKEN:?set JOBOCATE_PORTAL_TOKEN in infra/test-env/.env}
+    JOBOCATE_OIDC_ISSUER: ${PUBLIC_KEYCLOAK_URL:-http://localhost:8180}/realms/insyght
+    JOBOCATE_OIDC_JWKS_URI: http://keycloak:8180/realms/insyght/protocol/openid-connect/certs
+    OTEL_SDK_DISABLED: "true"
+    JAVA_OPTS: -XX:MaxRAMPercentage=60.0 -Xss512k
+  mem_limit: 768m
+
+services:
+  # Infrastructure stays on this machine only.
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/test-env/.env}
+    ports: !override ["127.0.0.1:5432:5432"]
+  redis:
+    ports: !override ["127.0.0.1:6379:6379"]
+  redpanda:
+    ports: !override ["127.0.0.1:19092:19092"]
+  opensearch:
+    ports: !override ["127.0.0.1:9200:9200"]
+  minio:
+    ports: !override ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+
+  keycloak:
+    ports: !override ["${KEYCLOAK_BIND:-127.0.0.1}:8180:8180"]
+    command: ["start-dev", "--import-realm", "--http-port=8180", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in infra/test-env/.env}
+      # Tokens name this URL as their issuer whichever address fetched them.
+      KC_HOSTNAME: ${PUBLIC_KEYCLOAK_URL:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  ats-core-service:
+    <<: *java
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.java-runtime, args: { SERVICE_DIR: services-java/ats-core-service } }
+    ports: ["127.0.0.1:8081:8081"]
+  job-service:
+    <<: *java
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.java-runtime, args: { SERVICE_DIR: services-java/job-service } }
+    ports: ["127.0.0.1:8082:8082"]
+  candidate-service:
+    <<: *java
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.java-runtime, args: { SERVICE_DIR: services-java/candidate-service } }
+    environment:
+      <<: *java-env
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
+    ports: ["127.0.0.1:8083:8083"]
+  application-service:
+    <<: *java
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.java-runtime, args: { SERVICE_DIR: services-java/application-service } }
+    environment:
+      <<: *java-env
+      # Background checks go to the built-in test partner. Never point a test environment at Certn production.
+      JOBOCATE_BACKGROUND_CHECK_PROVIDER: mock
+    ports: ["127.0.0.1:8084:8084"]
+  admin-service:
+    <<: *java
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.java-runtime, args: { SERVICE_DIR: services-java/admin-service } }
+    ports: ["127.0.0.1:8085:8085"]
+  notification-service:
+    <<: *java
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.java-runtime, args: { SERVICE_DIR: services-java/notification-service } }
+    ports: ["127.0.0.1:8086:8086"]
+  tenant-auth-service:
+    <<: *java
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.java-runtime, args: { SERVICE_DIR: services-java/tenant-auth-service } }
+    ports: ["127.0.0.1:8090:8090"]
+  search-orchestrator-service:
+    <<: *java
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.java-runtime, args: { SERVICE_DIR: services-java/search-orchestrator-service } }
+    depends_on:
+      redpanda: { condition: service_healthy }
+      search-gateway: { condition: service_started }
+    environment:
+      <<: *java-env
+      SEARCH_GATEWAY_URL: http://search-gateway:7070
+      INTERNAL_INDEX_TOKEN: ${JOBOCATE_INTERNAL_TOKEN}
+    ports: ["127.0.0.1:8087:8087"]
+
+  search-gateway:
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.go-runtime, args: { BIN_PATH: services-go/search-gateway/bin/search-gateway } }
+    restart: unless-stopped
+    depends_on:
+      opensearch: { condition: service_healthy }
+    environment:
+      OPENSEARCH_URL: http://opensearch:9200
+      INTERNAL_INDEX_TOKEN: ${JOBOCATE_INTERNAL_TOKEN}
+    ports: ["127.0.0.1:7070:7070"]
+
+  insyght-ai-worker:
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.python-worker }
+    restart: unless-stopped
+    depends_on:
+      redpanda: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
+      APPLICATION_SERVICE_INTERNAL_URL: http://application-service:8084
+      JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN}
+
+  ats-recruiter-web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.nextjs
+      args: { PNPM_FILTER: "@jobocate/ats-recruiter-web" }
+    restart: unless-stopped
+    depends_on: [keycloak, job-service, candidate-service, application-service]
+    environment:
+      JOB_SERVICE_URL: http://job-service:8082
+      CANDIDATE_SERVICE_URL: http://candidate-service:8083
+      APPLICATION_SERVICE_URL: http://application-service:8084
+      AUTH_SERVICE_URL: http://tenant-auth-service:8090
+      SEARCH_GATEWAY_URL: http://search-gateway:7070
+      RECRUITER_OIDC_ISSUER: ${PUBLIC_KEYCLOAK_URL:-http://localhost:8180}/realms/insyght
+      RECRUITER_OIDC_BACKCHANNEL_ISSUER: http://keycloak:8180/realms/insyght
+      RECRUITER_APP_URL: ${PUBLIC_RECRUITER_URL:-http://localhost:3001}
+      RECRUITER_SESSION_SECRET: ${RECRUITER_SESSION_SECRET:?set RECRUITER_SESSION_SECRET in infra/test-env/.env}
+    ports: ["${RECRUITER_BIND:-127.0.0.1}:3001:3001"]
+
+  job-portal-web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.nextjs
+      args: { PNPM_FILTER: "@jobocate/job-portal-web" }
+    restart: unless-stopped
+    depends_on: [job-service, candidate-service, application-service]
+    environment:
+      JOB_SERVICE_URL: http://job-service:8082
+      CANDIDATE_SERVICE_URL: http://candidate-service:8083
+      APPLICATION_SERVICE_URL: http://application-service:8084
+      SEARCH_GATEWAY_URL: http://search-gateway:7070
+      # The portal faces the internet: it holds only the narrow portal token (IATS-226).
+      JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_PORTAL_TOKEN}
+    ports: ["${PORTAL_BIND:-127.0.0.1}:3000:3000"]

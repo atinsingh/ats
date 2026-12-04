@@ -22,13 +22,13 @@ export function readPortalServerConfig(): PortalServerConfig {
   return {
     searchGatewayUrl: nullIfEmpty(process.env.SEARCH_GATEWAY_URL),
     candidateServiceUrl: nullIfEmpty(
-      process.env.NEXT_PUBLIC_CANDIDATE_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
+      process.env.CANDIDATE_SERVICE_URL ?? process.env.NEXT_PUBLIC_CANDIDATE_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
     ),
     jobServiceUrl: nullIfEmpty(
-      process.env.NEXT_PUBLIC_JOB_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
+      process.env.JOB_SERVICE_URL ?? process.env.NEXT_PUBLIC_JOB_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
     ),
     applicationServiceUrl: nullIfEmpty(
-      process.env.NEXT_PUBLIC_APPLICATION_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
+      process.env.APPLICATION_SERVICE_URL ?? process.env.NEXT_PUBLIC_APPLICATION_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
     ),
     tenantId: process.env.PORTAL_SEARCH_TENANT_ID ?? DEMO_TENANT,
     candidateUserId: process.env.PORTAL_DEMO_CANDIDATE_ID ?? DEMO_CANDIDATE,

@@ -12,7 +12,7 @@ import { readRecruiterConfig } from '../../../lib/recruiter-config';
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   if (!cfg.jobServiceUrl) {
     return (
       <RecruiterShell title="Dashboard">
@@ -24,6 +24,7 @@ export default async function DashboardPage() {
   const client = createJobocateClient({
     baseUrl: cfg.jobServiceUrl,
     getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
   });
 
   let jobs: Job[] = [];

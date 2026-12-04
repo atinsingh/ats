@@ -59,6 +59,36 @@ class JobControllerTest extends IntegrationTestBase {
     }
 
     @Test
+    void skillsAreKeptAndReadBack() throws Exception {
+        CreateJobRequest req =
+                new CreateJobRequest(
+                        "Data Engineer", null, null, null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null,
+                        List.of("Kafka", " java ", "Java", "", "PostgreSQL"));
+        String body =
+                mvc.perform(
+                                post("/api/v1/jobs")
+                                        .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(json.writeValueAsBytes(req)))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.skills.length()").value(3))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        String id = json.readTree(body).get("id").asText();
+        // Read back from the database, not the create response.
+        mvc.perform(get("/api/v1/jobs/" + id).header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.skills[0]").value("java"))
+                .andExpect(jsonPath("$.skills[1]").value("Kafka"))
+                .andExpect(jsonPath("$.skills[2]").value("PostgreSQL"));
+        mvc.perform(get("/api/v1/jobs").header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].skills.length()").value(3));
+    }
+
+    @Test
     void publishWithoutRequiredFieldsReturns422() throws Exception {
         CreateJobRequest req =
                 new CreateJobRequest(

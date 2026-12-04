@@ -35,7 +35,7 @@ public final class JobocateSecuritySupport {
         http.cors(cors -> cors.configurationSource(corsConfig(props)));
 
         http.addFilterBefore(
-                new InternalTokenFilter(props.internalToken()),
+                new InternalTokenFilter(props.internalToken(), System.getenv(InternalTokenFilter.PORTAL_TOKEN_ENV)),
                 AnonymousAuthenticationFilter.class);
         http.addFilterBefore(
                 new TenantIdentityFilter(
@@ -44,7 +44,7 @@ public final class JobocateSecuritySupport {
                         props.oidcIssuer(),
                         props.oidcIssuer() == null
                                 ? null
-                                : new OidcKeyLocator(OidcKeyLocator.keycloakJwks(props.oidcIssuer()))),
+                                : new OidcKeyLocator(OidcKeyLocator.jwksUri(props.oidcIssuer(), System.getenv("JOBOCATE_OIDC_JWKS_URI")))),
                 AnonymousAuthenticationFilter.class);
         // Runs after the identity filters so the MDC copies the resolved
         // tenant + user.

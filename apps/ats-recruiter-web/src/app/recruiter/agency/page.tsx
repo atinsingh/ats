@@ -57,7 +57,7 @@ export default async function AgencyPage() {
   // Real desk counts whenever application-service and job-service answer; otherwise labelled
   // representative data. The firm AI policy stays a sample until firm settings are stored.
   // The page only reads and links.
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const today = localDay(new Date(), FIRM_TIME_ZONE);
   const live = await loadAgency(cfg);
 

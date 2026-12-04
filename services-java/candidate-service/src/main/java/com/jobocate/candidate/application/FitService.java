@@ -40,15 +40,34 @@ public class FitService {
     static final Map<String, List<String>> ALIASES = Map.ofEntries(
             Map.entry("kubernetes", List.of("k8s")),
             Map.entry("javascript", List.of("js", "ecmascript")),
-            Map.entry("typescript", List.of("ts")),
+            Map.entry("typescript", List.of()),
             Map.entry("postgresql", List.of("postgres", "psql")),
             Map.entry("go", List.of("golang")),
             Map.entry("node.js", List.of("node", "nodejs")),
             Map.entry("react", List.of("react.js", "reactjs")),
             Map.entry("amazon web services", List.of("aws")),
             Map.entry("google cloud", List.of("gcp")),
-            Map.entry("c#", List.of("csharp", ".net")),
+            Map.entry("c#", List.of("csharp")),
             Map.entry("machine learning", List.of("ml")));
+
+    /**
+     * Skills that are also everyday words ("I will go", "Rest of the team"). In free text they count
+     * only in this exact capitalisation; a parsed skills list still counts in any case.
+     */
+    static final Map<String, String> CASE_SENSITIVE_IN_TEXT = Map.of("go", "Go", "rest", "REST", "r", "R", "c", "C");
+
+    /** Every spelling of a skill, whichever spelling the order used: "aws" also finds "Amazon Web Services". */
+    static List<String> spellings(String skill) {
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        out.add(skill);
+        for (Map.Entry<String, List<String>> e : ALIASES.entrySet()) {
+            if (e.getKey().equals(skill) || e.getValue().contains(skill)) {
+                out.add(e.getKey());
+                out.addAll(e.getValue());
+            }
+        }
+        return new ArrayList<>(out);
+    }
 
     private final NamedParameterJdbcTemplate jdbc;
     private final TrustService trust;
@@ -79,6 +98,16 @@ public class FitService {
     /** What the score reads for one person: their newest parsed resume plus the profile headline. */
     record CandidateText(UUID id, String fullName, String headline, List<String> skills, String text, BigDecimal years) {}
 
+    /**
+     * Ranking order: more must-haves met first (a must-have is a must-have), then the score. Ties
+     * fall back to the candidate id, which carries no meaning; never the name, which is a proxy for
+     * origin and would decide who makes the top 50.
+     */
+    static final Comparator<FitResult> ORDER = Comparator
+            .comparingInt((FitResult f) -> f.missingRequired().size())
+            .thenComparing(Comparator.comparingInt(FitResult::score).reversed())
+            .thenComparing(FitResult::candidateProfileId);
+
     @Transactional(readOnly = true)
     public FitResult fit(UUID tenantId, UUID candidateId, Requirements req) {
         Requirements r = clean(req);
@@ -89,17 +118,69 @@ public class FitService {
         return withTrust(tenantId, score(r, rows.getFirst()));
     }
 
+    /** Most people one batch scores: a big job's applicants, not the whole vault. */
+    public static final int BATCH_LIMIT = 500;
+
+    public static final String NOT_MEASURED = "Fit not measured: the job lists no skills.";
+
+    public record BatchRequest(List<UUID> candidateIds, Requirements requirements) {}
+
+    /**
+     * Fit and Trust for named people, for example a job's applicants (IATS-221). Ids outside the
+     * caller's firm or erased are left out, so the answer never confirms they exist. Order follows
+     * the request; nothing is sorted, hidden or rejected.
+     */
+    @Transactional(readOnly = true)
+    public List<FitResult> fitMany(UUID tenantId, BatchRequest body) {
+        if (body == null || body.candidateIds() == null || body.candidateIds().isEmpty()) {
+            throw new PrivacyException(PrivacyException.Kind.VALIDATION_FAILED, "candidateIds are required");
+        }
+        List<UUID> ids = new ArrayList<>(new LinkedHashSet<>(body.candidateIds()));
+        ids.removeIf(java.util.Objects::isNull);
+        if (ids.size() > BATCH_LIMIT) {
+            throw new PrivacyException(PrivacyException.Kind.VALIDATION_FAILED, "at most " + BATCH_LIMIT + " candidates");
+        }
+        // A job with no skills still gets names and Trust; Fit is then not measured (score 0, LOW,
+        // and the reason in missingInformation), and the screen shows no Fit for it.
+        Requirements r = body.requirements() == null ? null : clean(body.requirements());
+        Map<UUID, CandidateText> byId = new java.util.HashMap<>();
+        for (CandidateText c : loadMany(tenantId, ids)) byId.put(c.id(), c);
+        List<FitResult> out = new ArrayList<>();
+        for (UUID id : ids) {
+            CandidateText c = byId.get(id);
+            if (c == null) continue;
+            FitResult f = r != null ? score(r, c)
+                    : new FitResult(c.id(), c.fullName(), 0, "LOW", List.of(), List.of(), List.of(), "NOT_ASKED",
+                            List.of(NOT_MEASURED), null);
+            out.add(withTrust(tenantId, f));
+        }
+        return out;
+    }
+
+    private List<CandidateText> loadMany(UUID tenantId, List<UUID> ids) {
+        MapSqlParameterSource p = new MapSqlParameterSource("t", tenantId).addValue("ids", ids);
+        String sql = """
+                SELECT DISTINCT ON (c.id) c.id, c.full_name, c.headline, f.skills, f.parsed_text,
+                       f.total_experience_years
+                  FROM candidate_profiles c
+                  LEFT JOIN resumes r ON r.candidate_profile_id = c.id AND r.tenant_id = c.tenant_id
+                  LEFT JOIN resume_parsed_fields f ON f.resume_id = r.id
+                 WHERE c.tenant_id = :t AND c.deleted_at IS NULL AND c.id IN (:ids)
+                 ORDER BY c.id, f.parsed_at DESC NULLS LAST, r.received_at DESC NULLS LAST
+                """;
+        return jdbc.query(sql, p, FitService::row);
+    }
+
     @Transactional(readOnly = true)
     public Ranking rank(UUID tenantId, Requirements req) {
         Requirements r = clean(req);
         List<String> terms = new ArrayList<>();
         for (String s : concat(r.required(), r.niceToHave())) {
-            terms.add(s);
-            terms.addAll(ALIASES.getOrDefault(s, List.of()));
+            terms.addAll(spellings(s));
         }
         List<CandidateText> rows = load(tenantId, null, terms, SCAN_LIMIT);
         List<FitResult> scored = new ArrayList<>(rows.stream().map(c -> score(r, c)).toList());
-        scored.sort(Comparator.comparingInt(FitResult::score).reversed().thenComparing(FitResult::fullName));
+        scored.sort(ORDER);
         List<FitResult> top = scored.stream().limit(RANK_LIMIT).map(f -> withTrust(tenantId, f)).toList();
         Integer unreadable = jdbc.queryForObject(
                 """
@@ -146,7 +227,8 @@ public class FitService {
             weight += 0.2;
             earned += 0.2 * (r.niceToHave().size() - missingNice.size()) / r.niceToHave().size();
         }
-        if (!"NOT_ASKED".equals(years)) {
+        // Unknown years are left out of the score (shown as missing information), not counted as a no.
+        if ("MET".equals(years) || "NOT_MET".equals(years)) {
             weight += 0.1;
             earned += "MET".equals(years) ? 0.1 : 0;
         }
@@ -166,16 +248,17 @@ public class FitService {
     }
 
     static SkillMatch match(String skill, boolean required, Set<String> listed, String text) {
-        List<String> spellings = concat(List.of(skill), ALIASES.getOrDefault(skill, List.of()));
+        List<String> spellings = spellings(skill);
         for (String s : spellings) {
             if (listed.contains(s)) {
                 return new SkillMatch(skill, required, true, "Listed in parsed skills: " + s);
             }
         }
         for (String s : spellings) {
+            String exact = CASE_SENSITIVE_IN_TEXT.get(s);
             Matcher m = Pattern.compile(
-                            "(?<![\\p{Alnum}+#])" + Pattern.quote(s) + "(?![\\p{Alnum}+#])",
-                            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
+                            "(?<![\\p{Alnum}+#])" + Pattern.quote(exact != null ? exact : s) + "(?![\\p{Alnum}+#])",
+                            exact != null ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
                     .matcher(text);
             if (m.find()) {
                 int from = Math.max(0, m.start() - EXCERPT_RADIUS);
@@ -202,12 +285,17 @@ public class FitService {
             where.append(" AND c.id = :c");
         }
         List<String> likes = new ArrayList<>();
+        List<String> hits = new ArrayList<>();
         for (int i = 0; i < anyOf.size(); i++) {
             // Same word rule as the scoring, so short skills like "go" don't pull in every "good".
             p.addValue("p" + i, "(^|[^a-z0-9+#])" + anyOf.get(i).replaceAll("([\\W])", "\\\\$1") + "($|[^a-z0-9+#])");
             likes.add("x.haystack ~ :p" + i);
+            hits.add("(x.haystack ~ :p" + i + ")::int");
         }
         String filter = likes.isEmpty() ? "" : " WHERE " + String.join(" OR ", likes);
+        // When more people match than the scan holds, scan those matching the most skills first,
+        // not whoever sorts first by id.
+        String order = hits.isEmpty() ? "" : " ORDER BY " + String.join(" + ", hits) + " DESC, x.id";
         String sql = """
                 SELECT * FROM (
                   SELECT DISTINCT ON (c.id) c.id, c.full_name, c.headline, f.skills, f.parsed_text,
@@ -219,9 +307,9 @@ public class FitService {
                     LEFT JOIN resume_parsed_fields f ON f.resume_id = r.id
                    WHERE c.tenant_id = :t AND c.deleted_at IS NULL%s
                    ORDER BY c.id, f.parsed_at DESC NULLS LAST, r.received_at DESC NULLS LAST
-                ) x%s
+                ) x%s%s
                 LIMIT :limit
-                """.formatted(where, filter);
+                """.formatted(where, filter, order);
         return jdbc.query(sql, p, FitService::row);
     }
 

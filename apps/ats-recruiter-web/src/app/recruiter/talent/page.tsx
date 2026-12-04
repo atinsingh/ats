@@ -66,7 +66,7 @@ async function loadTalent(cfg: RecruiterConfig, today: string): Promise<TalentJo
 export default async function TalentSearchPage() {
   // Real open jobs and your own database whenever job-service and candidate-service answer.
   // Saved searches have no service yet, so the live page shows none. Otherwise labelled samples.
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const live = await loadTalent(cfg, localDay(new Date(), FIRM_TIME_ZONE));
   return (
     <RecruiterShell

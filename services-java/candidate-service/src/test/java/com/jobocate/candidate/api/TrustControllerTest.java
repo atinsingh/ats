@@ -24,6 +24,7 @@ class TrustControllerTest extends IntegrationTestBase {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
+    @Autowired com.jobocate.candidate.application.TextSketchIndex sketches;
 
     private UUID person(UUID tenant, String name, String email, String phone) {
         UUID id = UUID.randomUUID();
@@ -128,5 +129,51 @@ class TrustControllerTest extends IntegrationTestBase {
         UUID t = UUID.randomUUID();
         UUID c = person(t, "Sam Lee", email(), null);
         trust(UUID.randomUUID(), c).andExpect(status().isNotFound());
+    }
+
+    // IATS-223: copied resume text across people, even when the file is different.
+    private static final String BODY = String.join(" ", java.util.Collections.nCopies(1, """
+            Led a team of six engineers building payment services in Java and Kafka for a national bank.
+            Cut settlement time from two days to four hours by redesigning the batch pipeline and adding
+            idempotent consumers. Owned on-call for the ledger, wrote the incident runbooks, and mentored
+            three junior developers through their first production releases. Migrated forty services from
+            virtual machines to Kubernetes with zero customer-facing downtime, and introduced contract tests
+            between teams so breaking changes were caught before release rather than in production at night.
+            """));
+
+    @Test
+    void mostlyTheSameTextUnderAnotherPersonIsFlaggedEvenWithADifferentFile() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID c = person(t, "Sam Lee", email(), null);
+        UUID copy = person(t, "Alex Kim", email(), null);
+        UUID unrelated = person(t, "Pat Doe", email(), null);
+        UUID t2 = UUID.randomUUID();
+        UUID otherFirm = person(t2, "Jo Roe", email(), null);
+        sketches.store(t, c, resume(t, c, "file-a", null, Instant.now()), "Sam Lee, Toronto. " + BODY);
+        sketches.store(t, copy, resume(t, copy, "file-b", null, Instant.now()), "Alex Kim, Mississauga. " + BODY + " Certified.");
+        sketches.store(t, unrelated, resume(t, unrelated, "file-c", null, Instant.now()),
+                "Pat Doe. " + BODY.replace("Java", "Python").repeat(0) + "Pastry chef for ten years, ".repeat(30));
+        sketches.store(t2, otherFirm, resume(t2, otherFirm, "file-d", null, Instant.now()), BODY);
+
+        trust(t, c).andExpect(status().isOk())
+                .andExpect(jsonPath("$.level").value("MEDIUM"))
+                .andExpect(jsonPath("$.signals[*].code").value(hasItem("SIMILAR_RESUME_TEXT")))
+                .andExpect(jsonPath("$.signals[0].relatedCandidateIds.length()").value(1))
+                .andExpect(jsonPath("$.signals[0].relatedCandidateIds[0]").value(copy.toString()));
+    }
+
+    @Test
+    void anotherNameOnThisEmailIsShownButANameReorderIsNot() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID c = person(t, "Sam Lee", email(), null);
+        UUID r1 = resume(t, c, "s1", null, Instant.now());
+        UUID r2 = resume(t, c, "s2", null, Instant.now());
+        db.update("UPDATE resumes SET submitted_name = 'lee, Sam J.' WHERE id = ?", r1);
+        trust(t, c).andExpect(jsonPath("$.level").value("NONE_FOUND"));
+        db.update("UPDATE resumes SET submitted_name = 'Priya Shah' WHERE id = ?", r2);
+        trust(t, c).andExpect(status().isOk())
+                .andExpect(jsonPath("$.level").value("MEDIUM"))
+                .andExpect(jsonPath("$.signals[0].code").value("OTHER_NAME_ON_EMAIL"))
+                .andExpect(jsonPath("$.signals[0].reason").value(org.hamcrest.Matchers.containsString("Priya Shah")));
     }
 }

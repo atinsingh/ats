@@ -51,7 +51,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 export default async function PlacementsPage() {
   // Real placements whenever application-service answers; otherwise labelled representative
   // data. Pay, bill and timesheets stay in the back office; this view is read-only.
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const today = localDay(new Date(), FIRM_TIME_ZONE);
   const live = await loadPlacements(cfg);
   const all = live ?? representativePlacements(today);

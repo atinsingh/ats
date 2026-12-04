@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
  */
 export default async function InterviewKitsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: jobId } = await params;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const title = 'Interview rounds';
   const subtitle = 'What each round assesses, the questions to ask, and what a 1 to 4 looks like.';
 
@@ -26,7 +26,7 @@ export default async function InterviewKitsPage({ params }: { params: Promise<{ 
   }
 
   const base = cfg.applicationServiceUrl.replace(/\/$/, '');
-  const headers = { 'X-Jobocate-Tenant-Id': cfg.tenantId, 'X-Jobocate-User-Id': cfg.recruiterUserId };
+  const headers = cfg.headers;
   async function get<T>(path: string): Promise<{ data: T | null; status: number }> {
     try {
       const res = await fetch(`${base}${path}`, { headers, cache: 'no-store' });
@@ -48,7 +48,7 @@ export default async function InterviewKitsPage({ params }: { params: Promise<{ 
       </Link>
       {loop.data ? (
         <KitEditor
-          baseUrl={base}
+          baseUrl={cfg.browser.application}
           tenantId={cfg.tenantId}
           userId={cfg.recruiterUserId}
           jobId={jobId}

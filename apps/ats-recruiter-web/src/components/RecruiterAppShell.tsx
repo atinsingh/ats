@@ -8,6 +8,7 @@ import { AppShell, type CommandItem, type NavItem } from '@jobocate/ui';
 const NAV: NavItem[] = [
   { href: '/recruiter/today', label: 'Command center', icon: 'home' },
   { href: '/recruiter/review', label: 'Review queue', icon: 'review' },
+  { href: '/recruiter/trust', label: 'Trust review', icon: 'check' },
   { href: '/recruiter/inbox', label: 'Inbox', icon: 'inbox' },
   { href: '/recruiter/dashboard', label: 'Dashboard', icon: 'dashboard' },
   { href: '/recruiter/jobs', label: 'Jobs', icon: 'briefcase' },
@@ -38,6 +39,7 @@ const KEYWORDS: Record<string, string[]> = {
   '/recruiter/today': ['home', 'today', 'priorities', 'overview', 'start'],
   '/recruiter/candidates': ['people', 'talent', 'resumes', 'profiles'],
   '/recruiter/review': ['approvals', 'approve', 'proposals', 'agents'],
+  '/recruiter/trust': ['fraud', 'trust score', 'fake', 'copied resume', 'duplicate', 'identity'],
   '/recruiter/jobs': ['requisitions', 'roles', 'openings'],
   '/recruiter/pipeline': ['applicants', 'candidates', 'stages'],
   '/recruiter/clients': ['companies', 'accounts', 'customers', 'msa', 'territory'],

@@ -20,7 +20,7 @@ export default async function ChecksPage({
   searchParams: Promise<{ application?: string; candidate?: string }>;
 }) {
   const sp = await searchParams;
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const title = 'Background checks';
   const subtitle = 'Ordered through your partner after an offer. Results inform a person; they never reject anyone.';
 
@@ -34,7 +34,7 @@ export default async function ChecksPage({
 
   const appBase = cfg.applicationServiceUrl.replace(/\/$/, '');
   const candBase = cfg.candidateServiceUrl?.replace(/\/$/, '') ?? null;
-  const headers = { 'X-Jobocate-Tenant-Id': cfg.tenantId, 'X-Jobocate-User-Id': cfg.recruiterUserId };
+  const headers = cfg.headers;
   async function get<T>(url: string): Promise<{ data: T | null; status: number }> {
     try {
       const res = await fetch(url, { headers, cache: 'no-store' });
@@ -74,7 +74,7 @@ export default async function ChecksPage({
   return (
     <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
       <ChecksDesk
-        baseUrl={appBase}
+        baseUrl={cfg.browser.application}
         tenantId={cfg.tenantId}
         userId={cfg.recruiterUserId}
         initialChecks={checks.data}

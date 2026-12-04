@@ -39,7 +39,7 @@ export default async function ClientsPage() {
   // Real clients whenever job-service answers. Revenue is estimated from placements; it shows
   // "Not tracked" when placements can't be loaded. If job-service is down, the page falls back to
   // labelled representative data.
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const now = new Date();
   const revenue = await loadRevenue(cfg, localDay(now, FIRM_TIME_ZONE));
   const live = await loadClients(cfg, revenue);

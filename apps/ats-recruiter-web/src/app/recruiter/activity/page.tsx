@@ -37,7 +37,7 @@ export default async function ActivityPage() {
   // Real activity whenever application-service answers: pipeline moves, AI drafts and the people
   // who decided on them, and submittals approved as sent. Otherwise labelled representative data.
   // The page only reads; it never edits or deletes an event.
-  const cfg = readRecruiterConfig();
+  const cfg = await readRecruiterConfig();
   const now = new Date();
   const today = localDay(now, FIRM_TIME_ZONE);
   const at = (daysAgo: number, time: string) => {
