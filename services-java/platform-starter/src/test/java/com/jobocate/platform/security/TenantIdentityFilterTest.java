@@ -162,6 +162,50 @@ class TenantIdentityFilterTest {
     }
 
     @Test
+    void hostedServicesWithASignInProviderRefuseSharedSecretTokens() throws Exception {
+        // IATS-231: a valid HS256 token signed with the shared secret is refused when HMAC is off.
+        Instant now = Instant.now();
+        String token = Jwts.builder()
+                .subject(UUID.randomUUID().toString())
+                .expiration(Date.from(now.plusSeconds(60)))
+                .claim("tenant_id", UUID.randomUUID().toString())
+                .claim("roles", List.of("SUPER_ADMIN"))
+                .signWith(Keys.hmacShaKeyFor(SECRET))
+                .compact();
+        OncePerRequestFilter filter =
+                new TenantIdentityFilter(SECRET, false, "https://login.example.test/realms/insyght", null, false);
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/jobs");
+        req.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req, res, noopChain());
+        assertThat(res.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+    }
+
+    @Test
+    void aTokenWithoutExpiryIsRefused() throws Exception {
+        String token = Jwts.builder()
+                .subject(UUID.randomUUID().toString())
+                .claim("tenant_id", UUID.randomUUID().toString())
+                .signWith(Keys.hmacShaKeyFor(SECRET))
+                .compact();
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/jobs");
+        req.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        new TenantIdentityFilter(SECRET, false).doFilter(req, res, noopChain());
+        assertThat(res.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+    }
+
+    @Test
+    void sharedSecretTokensStayOnlyForLocalOrProviderlessSetups() {
+        JobocateSecurityProperties withProvider = new JobocateSecurityProperties(
+                "x".repeat(40), false, "t", null, "https://login.example.test/realms/insyght");
+        assertThat(JobocateSecuritySupport.acceptHmacTokens("internal-test", withProvider)).isFalse();
+        assertThat(JobocateSecuritySupport.acceptHmacTokens("local", withProvider)).isTrue();
+        assertThat(JobocateSecuritySupport.acceptHmacTokens(
+                "internal-test", new JobocateSecurityProperties("x".repeat(40), false, "t", null))).isTrue();
+    }
+
+    @Test
     void invalidJwtReturns401() throws Exception {
         OncePerRequestFilter filter = new TenantIdentityFilter(SECRET, false);
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/jobs");

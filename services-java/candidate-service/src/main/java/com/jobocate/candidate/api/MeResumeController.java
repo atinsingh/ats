@@ -42,6 +42,7 @@ public class MeResumeController {
     public UploadUrlResponse requestUploadUrl(
             @RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId,
             @Valid @RequestBody UploadUrlRequest body) {
+        service.requireOwnProfile(candidateId);
         ResumeService.ReservedUpload reserved =
                 service.reserveUpload(candidateId, body.filename(), body.mimeType(), body.sizeBytes());
         return new UploadUrlResponse(
@@ -56,6 +57,7 @@ public class MeResumeController {
             @RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId,
             @PathVariable("id") UUID resumeId,
             @RequestBody(required = false) FinalizeRequest body) {
+        service.requireOwnProfile(candidateId);
         FinalizeRequest safeBody = body == null ? new FinalizeRequest(null, false) : body;
         ResumeEntity row = service.finalizeUpload(
                 candidateId, resumeId, safeBody.versionLabel(), Boolean.TRUE.equals(safeBody.setDefault()));
@@ -64,6 +66,7 @@ public class MeResumeController {
 
     @GetMapping
     public List<ResumeResponse> listMine(@RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId) {
+        service.requireOwnProfile(candidateId);
         return service.listMine(candidateId).stream().map(ResumeResponse::from).toList();
     }
 
@@ -71,6 +74,7 @@ public class MeResumeController {
     public ResumeResponse getOne(
             @RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId,
             @PathVariable("id") UUID resumeId) {
+        service.requireOwnProfile(candidateId);
         return ResumeResponse.from(service.get(candidateId, resumeId));
     }
 
@@ -78,6 +82,7 @@ public class MeResumeController {
     public ResponseEntity<Void> delete(
             @RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId,
             @PathVariable("id") UUID resumeId) {
+        service.requireOwnProfile(candidateId);
         service.delete(candidateId, resumeId);
         return ResponseEntity.noContent().build();
     }
@@ -86,6 +91,7 @@ public class MeResumeController {
     public SignedDownloadResponse signDownload(
             @RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId,
             @PathVariable("id") UUID resumeId) {
+        service.requireOwnProfile(candidateId);
         ResumeStorage.SignedDownload signed = service.signDownload(candidateId, resumeId);
         return new SignedDownloadResponse(signed.url(), signed.expiresAt());
     }
@@ -94,6 +100,7 @@ public class MeResumeController {
     public ParsedFieldsResponse getParsed(
             @RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId,
             @PathVariable("id") UUID resumeId) {
+        service.requireOwnProfile(candidateId);
         ResumeParsedFieldsEntity row = service
                 .parsedFields(candidateId, resumeId)
                 .orElse(null);
@@ -104,6 +111,7 @@ public class MeResumeController {
     public ResponseEntity<ApplyParsedResponse> applyParsed(
             @RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId,
             @PathVariable("id") UUID resumeId) {
+        service.requireOwnProfile(candidateId);
         CandidateProfileEntity profile = service.applyParsedFields(candidateId, resumeId);
         return ResponseEntity.ok(new ApplyParsedResponse(profile.getId(), Instant.now()));
     }
@@ -112,6 +120,7 @@ public class MeResumeController {
     public ResponseEntity<Void> rejectParsed(
             @RequestHeader("X-Jobocate-Candidate-Id") UUID candidateId,
             @PathVariable("id") UUID resumeId) {
+        service.requireOwnProfile(candidateId);
         service.rejectParsedFields(candidateId, resumeId);
         return ResponseEntity.noContent().build();
     }

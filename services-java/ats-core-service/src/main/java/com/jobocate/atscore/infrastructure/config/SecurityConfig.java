@@ -35,10 +35,9 @@ public class SecurityConfig {
                                 .hasRole(Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/tenants/me")
                                 .authenticated()
+                                // Looking up another firm by slug is Insyght staff only (IATS-231).
                                 .requestMatchers("/api/v1/tenants/**")
-                                .hasAnyRole(
-                                        Role.TENANT_ADMIN.name(),
-                                        Role.SUPER_ADMIN.name())
+                                .hasRole(Role.SUPER_ADMIN.name())
                                 .anyRequest()
                                 .authenticated());
         return http.build();

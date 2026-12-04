@@ -58,6 +58,16 @@ public class TenantIdentityFilter extends OncePerRequestFilter {
      */
     public TenantIdentityFilter(
             byte[] jwtSecret, boolean allowDevTenantHeader, String oidcIssuer, Locator<Key> oidcKeys) {
+        this(jwtSecret, allowDevTenantHeader, oidcIssuer, oidcKeys, true);
+    }
+
+    /**
+     * {@code acceptHmacTokens=false} (hosted services with an identity provider): shared-secret
+     * HS256 tokens are refused, so a leaked or guessed secret cannot mint a sign-in (IATS-231).
+     */
+    public TenantIdentityFilter(
+            byte[] jwtSecret, boolean allowDevTenantHeader, String oidcIssuer, Locator<Key> oidcKeys,
+            boolean acceptHmacTokens) {
         this.jwtSecret = Keys.hmacShaKeyFor(padHmacSecret(jwtSecret));
         this.allowDevTenantHeader = allowDevTenantHeader;
         this.oidcIssuer = oidcIssuer;
@@ -66,7 +76,12 @@ public class TenantIdentityFilter extends OncePerRequestFilter {
             @Override
             protected Key locate(JwsHeader header) {
                 String alg = header.getAlgorithm();
-                if (alg != null && alg.startsWith("HS")) return hmac;
+                if (alg != null && alg.startsWith("HS")) {
+                    if (!acceptHmacTokens) {
+                        throw new io.jsonwebtoken.security.SecurityException("shared-secret tokens are not accepted here");
+                    }
+                    return hmac;
+                }
                 if (oidcKeys == null) throw new io.jsonwebtoken.security.SecurityException("no identity provider");
                 return oidcKeys.locate(header);
             }
@@ -119,6 +134,10 @@ public class TenantIdentityFilter extends OncePerRequestFilter {
             String token = auth.substring("Bearer ".length()).trim();
             Jws<Claims> jws = parser.parseSignedClaims(token);
             Claims claims = jws.getPayload();
+            // A token that never expires is a permanent key; refuse it (IATS-231).
+            if (claims.getExpiration() == null) {
+                throw new JwtException("token has no expiry");
+            }
             String alg = jws.getHeader().getAlgorithm();
             if (alg == null || !alg.startsWith("HS")) {
                 // A provider token must come from our provider, not merely be signed by a known key.

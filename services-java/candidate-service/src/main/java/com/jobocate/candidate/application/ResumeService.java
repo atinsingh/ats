@@ -11,6 +11,7 @@ import com.jobocate.candidate.infrastructure.persistence.ResumeParserStatus;
 import com.jobocate.candidate.infrastructure.persistence.ResumeProcessedEventEntity;
 import com.jobocate.candidate.infrastructure.persistence.ResumeProcessedEventJpaRepository;
 import com.jobocate.candidate.infrastructure.storage.ResumeStorage;
+import com.jobocate.platform.security.UserContext;
 import com.jobocate.platform.tenant.TenantContext;
 import java.time.Duration;
 import java.time.Instant;
@@ -78,7 +79,7 @@ public class ResumeService {
 
         CandidateProfileEntity profile = candidates.findById(candidateId)
                 .orElseThrow(() -> new ResumeException(ResumeException.Kind.NOT_FOUND, "candidate not found"));
-        if (profile.getTenantId() != null && !profile.getTenantId().equals(tenantId)) {
+        if (!mayAccess(profile.getTenantId(), candidateId, tenantId)) {
             throw new ResumeException(ResumeException.Kind.NOT_FOUND, "candidate not found");
         }
 
@@ -119,7 +120,7 @@ public class ResumeService {
         UUID tenantId = TenantContext.requireTenant();
         // List then filter — avoids needing a tenant-aware repository method.
         return resumes.findByCandidateProfileIdOrderByCreatedAtDesc(candidateId).stream()
-                .filter(r -> r.getTenantId() == null || r.getTenantId().equals(tenantId))
+                .filter(r -> mayAccess(r.getTenantId(), candidateId, tenantId))
                 .toList();
     }
 
@@ -255,10 +256,36 @@ public class ResumeService {
     private ResumeEntity ownedResume(UUID tenantId, UUID candidateId, UUID resumeId) {
         ResumeEntity row = resumes.findByIdAndCandidateProfileId(resumeId, candidateId)
                 .orElseThrow(() -> new ResumeException(ResumeException.Kind.NOT_FOUND, "resume not found"));
-        if (row.getTenantId() != null && !row.getTenantId().equals(tenantId)) {
+        if (!mayAccess(row.getTenantId(), candidateId, tenantId)) {
             throw new ResumeException(ResumeException.Kind.NOT_FOUND, "resume not found");
         }
         return row;
+    }
+
+    /**
+     * IATS-231: a row belongs to a firm only on an exact tenant match. A row with no tenant (an
+     * old self-signup) is reachable only by the person it belongs to, never by any firm's recruiter.
+     */
+    private boolean mayAccess(UUID rowTenant, UUID candidateId, UUID tenantId) {
+        if (rowTenant != null) return rowTenant.equals(tenantId);
+        return isSignedInCandidate(candidateId);
+    }
+
+    private boolean isSignedInCandidate(UUID candidateId) {
+        UUID user = UserContext.currentUserOrNull();
+        return user != null
+                && candidates.findById(candidateId).map(p -> user.equals(p.getUserId())).orElse(false);
+    }
+
+    /**
+     * The candidate's own pages name their profile in a header; it must be the signed-in person's
+     * profile (IATS-231). Until now any candidate login could name anyone's profile.
+     */
+    @Transactional(readOnly = true)
+    public void requireOwnProfile(UUID candidateId) {
+        if (candidateId == null || !isSignedInCandidate(candidateId)) {
+            throw new ResumeException(ResumeException.Kind.NOT_FOUND, "candidate not found");
+        }
     }
 
     private static void validate(String filename, String mimeType, long sizeBytes) {
