@@ -61,4 +61,13 @@ test.describe('review, interviews and background checks', () => {
     const withPartner = page.getByRole('region', { name: /With the partner/ });
     await expect(withPartner.locator(`a[href*="app=${app.id}"]`)).toBeVisible();
   });
+
+  test('the Reports funnel never shows more than 100% of the step before', async ({ page }) => {
+    await signIn(page, 'riley.recruiter');
+    await page.goto('/recruiter/reports');
+    const funnel = page.getByRole('table').first();
+    await expect(funnel).toBeVisible();
+    const shares = (await funnel.innerText()).match(/\d+%/g) ?? [];
+    expect(shares.map((x) => Number.parseInt(x, 10)).filter((n) => n > 100)).toEqual([]);
+  });
 });

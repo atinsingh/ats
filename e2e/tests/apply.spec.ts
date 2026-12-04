@@ -76,6 +76,30 @@ test.describe('resume intake through the apply link', () => {
     });
   }
 
+  test('a keyword-stuffed resume gets a Trust flag, never a quiet top rank', async ({ page, browser }) => {
+    await signIn(page, 'riley.recruiter');
+    const job = await javaJob(page);
+    const name = `Stuffed ${uniq()}`;
+    const skills = ['Java', 'Spring Boot', 'Kafka', 'PostgreSQL', 'AWS'];
+    const lines = resumeLines(name, 'x@candidates.example', [...skills, ...skills, 'Leadership'], 4);
+    lines.splice(4, 0, 'Java Spring Boot Kafka PostgreSQL AWS expert expert expert.');
+    const candidate = await (await browser.newContext()).newPage();
+    await applyAs(candidate, job.id, name, { name: 'resume.pdf', mimeType: 'application/pdf', buffer: pdf(lines) });
+    const limited = candidate.getByText(/Too many applications from here/);
+    await expect(candidate.getByText(/thank|received|sent/i).first().or(limited)).toBeVisible();
+    const wasLimited = (await limited.count()) > 0;
+    await candidate.context().close();
+    test.skip(wasLimited, 'the apply rate limit was reached by earlier runs from this machine; wait a few minutes');
+
+    await expect(async () => {
+      await page.goto(`/recruiter/jobs/${job.id}/applications?view=list`);
+      const row = page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+      await expect(row).toContainText(/Fit \d+/, { timeout: 3_000 });
+      await expect(row).toContainText('Trust');
+      await expect(row).not.toContainText('no flags', { timeout: 1_000 });
+    }).toPass({ timeout: 90_000 });
+  });
+
   test('the apply form refuses a missing consent and a wrong file type', async ({ page }) => {
     await signIn(page, 'riley.recruiter');
     const job = await javaJob(page);
