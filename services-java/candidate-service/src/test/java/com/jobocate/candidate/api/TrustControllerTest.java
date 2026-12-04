@@ -161,4 +161,19 @@ class TrustControllerTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.signals[0].relatedCandidateIds.length()").value(1))
                 .andExpect(jsonPath("$.signals[0].relatedCandidateIds[0]").value(copy.toString()));
     }
+
+    @Test
+    void anotherNameOnThisEmailIsShownButANameReorderIsNot() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID c = person(t, "Sam Lee", email(), null);
+        UUID r1 = resume(t, c, "s1", null, Instant.now());
+        UUID r2 = resume(t, c, "s2", null, Instant.now());
+        db.update("UPDATE resumes SET submitted_name = 'lee, Sam J.' WHERE id = ?", r1);
+        trust(t, c).andExpect(jsonPath("$.level").value("NONE_FOUND"));
+        db.update("UPDATE resumes SET submitted_name = 'Priya Shah' WHERE id = ?", r2);
+        trust(t, c).andExpect(status().isOk())
+                .andExpect(jsonPath("$.level").value("MEDIUM"))
+                .andExpect(jsonPath("$.signals[0].code").value("OTHER_NAME_ON_EMAIL"))
+                .andExpect(jsonPath("$.signals[0].reason").value(org.hamcrest.Matchers.containsString("Priya Shah")));
+    }
 }

@@ -133,7 +133,8 @@ class CertnWebhookControllerTest extends IntegrationTestBase {
 
     private UUID certnFirm() throws Exception {
         UUID tenant = UUID.randomUUID();
-        mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "TENANT_ADMIN")
+        // Only Insyght staff choose the partner and the firm's group (decided 2026-12-01).
+        mvc.perform(as(put("/api/v1/background-checks/settings"), tenant, "SUPER_ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"provider\":\"certn\",\"providerGroupId\":\"2a1ac795-d744-4604-942b-620b91ce44b9\"}"))
                 .andExpect(status().isOk());

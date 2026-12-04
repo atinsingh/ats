@@ -85,18 +85,35 @@ public class SecurityConfig {
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
-                                .requestMatchers("/api/v1/applications/**")
-                                .authenticated()
+                                // IATS-224: a candidate may submit their own application; reading the
+                                // firm's applications and changing their stage is recruiter work only.
+                                .requestMatchers(HttpMethod.POST, "/api/v1/applications")
+                                .hasAnyRole(
+                                        Role.CANDIDATE.name(),
+                                        Role.RECRUITER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
+                                .requestMatchers("/api/v1/applications", "/api/v1/applications/**")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.HIRING_MANAGER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/ai-artifacts/review-queue")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
-                                .requestMatchers("/api/v1/ai-artifacts/**")
-                                .authenticated()
+                                .requestMatchers("/api/v1/ai-artifacts", "/api/v1/ai-artifacts/**")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.HIRING_MANAGER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
+                                // Anything not listed above is closed until it is given its roles.
                                 .anyRequest()
-                                .authenticated());
+                                .denyAll());
         return http.build();
     }
 }

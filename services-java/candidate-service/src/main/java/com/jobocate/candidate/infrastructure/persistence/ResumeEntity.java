@@ -73,6 +73,10 @@ public class ResumeEntity extends AuditableEntity {
     @Column(name = "source_detail", length = 128)
     private String sourceDetail;
 
+    /** IATS-224: the name typed with this submission (apply link or import), kept to spot mismatches. */
+    @Column(name = "submitted_name", length = 200)
+    private String submittedName;
+
     @Column(name = "job_id")
     private UUID jobId;
 
@@ -182,6 +186,14 @@ public class ResumeEntity extends AuditableEntity {
 
     public void setSourceDetail(String sourceDetail) {
         this.sourceDetail = sourceDetail;
+    }
+
+    public String getSubmittedName() {
+        return submittedName;
+    }
+
+    public void setSubmittedName(String submittedName) {
+        this.submittedName = submittedName;
     }
 
     public UUID getJobId() {

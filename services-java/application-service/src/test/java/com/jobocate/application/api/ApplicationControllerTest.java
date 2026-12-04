@@ -106,4 +106,26 @@ class ApplicationControllerTest extends IntegrationTestBase {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("APPLICATION_NOT_FOUND"));
     }
+
+    // IATS-224: reading the firm's applications and moving their stage is recruiter work.
+    @Test
+    void otherRolesCannotReadOrMoveApplications() throws Exception {
+        UUID app = UUID.randomUUID();
+        for (String role : new String[] {"INTERVIEWER", "FINANCE_ADMIN", "CANDIDATE"}) {
+            mvc.perform(get("/api/v1/applications")
+                            .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                            .header(TenantIdentityFilter.DEV_ROLES_HEADER, role))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/applications/{id}/status", app)
+                            .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                            .header(TenantIdentityFilter.DEV_ROLES_HEADER, role)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"to\":\"HIRED\"}"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/ai-artifacts/{id}/approve", app)
+                            .header(TenantIdentityFilter.DEV_TENANT_HEADER, TENANT.toString())
+                            .header(TenantIdentityFilter.DEV_ROLES_HEADER, role))
+                    .andExpect(status().isForbidden());
+        }
+    }
 }

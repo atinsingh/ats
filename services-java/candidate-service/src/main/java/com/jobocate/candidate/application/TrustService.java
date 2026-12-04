@@ -58,6 +58,7 @@ public class TrustService {
         signals.addAll(file);
         signals.addAll(similarText(tenantId, candidateId, file));
         signals.addAll(sharedPhone(p));
+        signals.addAll(otherNameOnEmail(p));
         signals.addAll(resumeEmailOfSomeoneElse(p));
         signals.addAll(burst(p));
         signals.addAll(textSignals(p));
@@ -100,6 +101,49 @@ public class TrustService {
                 "Most of this resume's wording also appears in the resume of " + people(others.size())
                         + " in your database. It can be a shared template or a reused resume; compare them.",
                 others));
+    }
+
+    /** IATS-224: a submission used this person's email under a clearly different name. */
+    private List<Signal> otherNameOnEmail(MapSqlParameterSource p) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                """
+                SELECT DISTINCT r.submitted_name, c.full_name FROM resumes r
+                  JOIN candidate_profiles c ON c.id = r.candidate_profile_id AND c.tenant_id = r.tenant_id
+                 WHERE r.tenant_id = :t AND r.candidate_profile_id = :c AND r.submitted_name IS NOT NULL
+                """,
+                p);
+        List<String> different = rows.stream()
+                .filter(r -> !sameName((String) r.get("submitted_name"), (String) r.get("full_name")))
+                .map(r -> (String) r.get("submitted_name"))
+                .toList();
+        if (different.isEmpty()) return List.of();
+        return List.of(new Signal("OTHER_NAME_ON_EMAIL", "medium",
+                "Someone applied with this person's email under a different name: " + String.join(", ", different)
+                        + ". It may be a nickname or a typo, or someone else using this email.",
+                "DATABASE", null, List.of(), null, List.of()));
+    }
+
+    /**
+     * Same person's name, loosely: letters only, any case or order, and a middle name or initial
+     * may be added or left out ("Sam Lee" = "lee, sam" = "Sam J. Lee").
+     */
+    static boolean sameName(String a, String b) {
+        java.util.Set<String> x = nameParts(a), y = nameParts(b);
+        if (x.isEmpty() || y.isEmpty()) return true;
+        java.util.Set<String> xs = new java.util.HashSet<>(x), ys = new java.util.HashSet<>(y);
+        xs.removeIf(t -> t.length() == 1);
+        ys.removeIf(t -> t.length() == 1);
+        return x.containsAll(ys) || y.containsAll(xs);
+    }
+
+    private static java.util.Set<String> nameParts(String n) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (n == null) return out;
+        for (String t : java.text.Normalizer.normalize(n.toLowerCase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").split("[^\\p{L}]+")) {
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out;
     }
 
     private List<Signal> sharedPhone(MapSqlParameterSource p) {
