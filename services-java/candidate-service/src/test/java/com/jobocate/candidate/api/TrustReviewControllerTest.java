@@ -83,4 +83,44 @@ class TrustReviewControllerTest extends IntegrationTestBase {
         parsed(resume(t, flagged));
         mvc.perform(as(get("/api/v1/candidates/trust-review"), t)).andExpect(jsonPath("$.length()").value(0));
     }
+
+    @Test
+    void aRecruitersConclusionIsCountedAndResetWhenTheSignalsChange() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID a = person(t, "Sam Lee", "+1 416 555 0111");
+        person(t, "Alex Kim", "416-555-0111");
+        UUID b = person(t, "Jo Park", "+1 416 555 0122");
+        person(t, "Lee Chan", "416-555-0122");
+        UUID c = person(t, "Ri Moss", "+1 416 555 0133");
+        person(t, "Ann Fox", "416-555-0133");
+        parsed(resume(t, a));
+        parsed(resume(t, b));
+        parsed(resume(t, c));
+
+        mvc.perform(as(post("/api/v1/candidates/{id}/trust-review/seen", a), t)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"CONCERN\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(as(post("/api/v1/candidates/{id}/trust-review/seen", b), t)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"CLEARED\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(as(post("/api/v1/candidates/{id}/trust-review/seen", c), t)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"MAYBE\"}"))
+                .andExpect(status().is4xxClientError());
+
+        mvc.perform(as(get("/api/v1/candidates/trust-review/outcomes"), t))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.waiting").value(1))
+                .andExpect(jsonPath("$.concerns").value(1))
+                .andExpect(jsonPath("$.cleared").value(1))
+                .andExpect(jsonPath("$.seenWithoutOutcome").value(0));
+        mvc.perform(as(get("/api/v1/candidates/trust-review/outcomes"), UUID.randomUUID()))
+                .andExpect(jsonPath("$.concerns").value(0));
+
+        // New signals bring the person back with no conclusion.
+        db.update("UPDATE candidate_trust_flags SET signal_codes = '{}' WHERE candidate_profile_id = ?", a);
+        parsed(resume(t, a));
+        mvc.perform(as(get("/api/v1/candidates/trust-review/outcomes"), t))
+                .andExpect(jsonPath("$.waiting").value(2))
+                .andExpect(jsonPath("$.concerns").value(0));
+    }
 }

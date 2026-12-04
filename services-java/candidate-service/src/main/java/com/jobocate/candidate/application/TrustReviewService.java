@@ -59,6 +59,8 @@ public class TrustReviewService {
                                          THEN candidate_trust_flags.reviewed_at END,
                       reviewed_by = CASE WHEN candidate_trust_flags.signal_codes = EXCLUDED.signal_codes
                                          THEN candidate_trust_flags.reviewed_by END,
+                      review_outcome = CASE WHEN candidate_trust_flags.signal_codes = EXCLUDED.signal_codes
+                                         THEN candidate_trust_flags.review_outcome END,
                       signal_codes = EXCLUDED.signal_codes
                     WHERE candidate_trust_flags.tenant_id = EXCLUDED.tenant_id
                     """,
@@ -90,11 +92,43 @@ public class TrustReviewService {
                         rs.getTimestamp("computed_at").toInstant()));
     }
 
+    /** What the recruiter concluded. A record only: it never rejects, hides or contacts anyone. */
+    public enum Outcome { CONCERN, CLEARED }
+
     /** A recruiter looked at the reasons. Returns false when the person isn't in the caller's firm. */
     @Transactional
     public boolean markSeen(UUID tenantId, UUID candidateId, UUID userId) {
+        return markSeen(tenantId, candidateId, userId, null);
+    }
+
+    @Transactional
+    public boolean markSeen(UUID tenantId, UUID candidateId, UUID userId, Outcome outcome) {
         return jdbc.update(
-                "UPDATE candidate_trust_flags SET reviewed_at = now(), reviewed_by = :u WHERE tenant_id = :t AND candidate_profile_id = :c",
-                new MapSqlParameterSource("t", tenantId).addValue("c", candidateId).addValue("u", userId)) > 0;
+                "UPDATE candidate_trust_flags SET reviewed_at = now(), reviewed_by = :u, review_outcome = :o "
+                        + "WHERE tenant_id = :t AND candidate_profile_id = :c",
+                new MapSqlParameterSource("t", tenantId).addValue("c", candidateId).addValue("u", userId)
+                        .addValue("o", outcome == null ? null : outcome.name())) > 0;
+    }
+
+    /**
+     * IATS-236: how the firm's Trust flags turned out, so it can show fraud caught and false alarms
+     * in its own data instead of quoting vendor surveys.
+     */
+    public record Outcomes(int waiting, int concerns, int cleared, int seenWithoutOutcome) {}
+
+    @Transactional(readOnly = true)
+    public Outcomes outcomes(UUID tenantId) {
+        return jdbc.queryForObject(
+                """
+                SELECT count(*) FILTER (WHERE f.reviewed_at IS NULL)                                AS waiting,
+                       count(*) FILTER (WHERE f.review_outcome = 'CONCERN')                         AS concerns,
+                       count(*) FILTER (WHERE f.review_outcome = 'CLEARED')                         AS cleared,
+                       count(*) FILTER (WHERE f.reviewed_at IS NOT NULL AND f.review_outcome IS NULL) AS seen
+                  FROM candidate_trust_flags f
+                  JOIN candidate_profiles c ON c.id = f.candidate_profile_id AND c.tenant_id = f.tenant_id
+                 WHERE f.tenant_id = :t AND f.level IN ('HIGH', 'MEDIUM') AND c.deleted_at IS NULL
+                """,
+                new MapSqlParameterSource("t", tenantId),
+                (rs, i) -> new Outcomes(rs.getInt("waiting"), rs.getInt("concerns"), rs.getInt("cleared"), rs.getInt("seen")));
     }
 }
