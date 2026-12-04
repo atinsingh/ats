@@ -42,3 +42,17 @@ text only. Keep the same facts in both versions, so that only the wording differ
 
 - Bias across protected groups needs voluntary self-ID data and is a Phase 3 bias-audit export.
 - Embedding or model-based scoring (Phase 2) needs its own pairs before it ships.
+
+## Bias-audit export and AI notices (IATS-242)
+
+- **Selection record.** Reports → "Bias-audit export" downloads a CSV with one row per
+  application: the job, a candidate id, the Fit score and band, confidence, whether the person
+  reached interview, and the outcome a person decided. It has no names or contact details.
+  Insyght collects no demographic data, so an independent auditor joins the firm's voluntary
+  self-identification data on the candidate id to work out selection rates and impact ratios
+  (the method NYC Local Law 144 audits use). The export fails as a whole rather than return a
+  partial record.
+- **Notices on apply.** The public apply form adds notices for jobs in New York City, Illinois,
+  Colorado, California and Quebec (`apps/job-portal-web/src/lib/apply/notices.ts`). The general
+  notice already says AI is used, which covers Ontario's job-posting rule. The wording is plain
+  language, not legal advice; each firm confirms its notices with counsel.

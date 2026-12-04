@@ -45,6 +45,14 @@ export default async function ReportsPage() {
           >
             Ranking proof
           </Link>
+          <a
+            href="/recruiter/reports/selection-export"
+            download
+            className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
+            title="One row per application: the Fit score, how far the person got and the outcome a person decided. No names. For a bias audit."
+          >
+            Bias-audit export
+          </a>
           <Link
             href="/recruiter/reports/database-health"
             className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"

@@ -13,7 +13,16 @@ type Status =
 const input =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-200';
 
-export function ApplyLinkForm({ jobId, src }: { jobId: string; src: string }) {
+export function ApplyLinkForm({
+  jobId,
+  src,
+  notices = [],
+}: {
+  jobId: string;
+  src: string;
+  /** Extra AI-use notices for where the job is (IATS-242). */
+  notices?: readonly string[];
+}) {
   const id = useId();
   const idempotencyKey = useMemo(() => `apply-${jobId}-${randomId()}`, [jobId]);
   const [fullName, setFullName] = useState('');
@@ -111,6 +120,9 @@ export function ApplyLinkForm({ jobId, src }: { jobId: string; src: string }) {
           <li>Your details and resume go to the recruiting firm for this job and for other roles they think may suit you.</li>
           <li>The firm keeps them only as long as its retention policy allows. You can ask the firm to see, correct or delete them at any time.</li>
           <li>AI helps the recruiter read and compare applications. A person reviews every application and makes every decision. AI never rejects you on its own.</li>
+          {notices.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
         </ul>
       </section>
 
