@@ -45,6 +45,11 @@ def test_invisible_characters_are_flagged():
 def test_future_and_backwards_dates():
     assert codes("Globex, Jan 2027 - Present") == ["FUTURE_DATE"]
     assert codes("Globex, Mar 2021 - Jan 2020") == ["END_BEFORE_START"]
+    # An expected graduation is normally in the future (IATS-229).
+    assert codes("B.Sc. Computer Science, Sep 2023 - May 2027 (expected)") == []
+    assert codes("Seneca College, 2025 - 2027, graduating May") == []
+    # A job ending in the future is still flagged.
+    assert codes("Globex contract, Jan 2025 - Jun 2027") == ["FUTURE_DATE"]
     # A year-only range ending this year is not "in the future".
     assert codes("Globex, 2024 - 2026") == []
 

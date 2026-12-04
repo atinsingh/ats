@@ -97,6 +97,21 @@ class RankingBacktestControllerTest extends IntegrationTestBase {
     }
 
     @Test
+    void aDatedCaseIgnoresTodaysHeadline() throws Exception {
+        // IATS-229: the headline was rewritten after the placement and names every skill; the resume of
+        // the time does not, so the dated case must not give credit for the headline.
+        UUID t = UUID.randomUUID();
+        UUID placed = person(t, "Placed Person", "Pastry chef.", 8.0, "2025-01-10T00:00:00Z");
+        db.update("UPDATE candidate_profiles SET headline = 'Java Kafka AWS engineer' WHERE id = ?", placed);
+        String body = """
+                {"cases":[{"label":"Order 1","asOf":"2026-01-01T00:00:00Z","requirements":%s,"placedCandidateIds":["%s"]}]}"""
+                .formatted(ORDER, placed);
+        mvc.perform(as(t, body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cases[0].placed[0].fitScore").value(Matchers.lessThan(50)));
+    }
+
+    @Test
     void withoutADateTheLaterApplicantCountsAndTiesGoAgainstFit() throws Exception {
         UUID t = UUID.randomUUID();
         UUID placed = person(t, "Placed Person", "Java and Kafka on AWS for 8 years.", 8.0, "2025-01-10T00:00:00Z");

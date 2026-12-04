@@ -142,6 +142,47 @@ def _month(m: re.Match, n: int, default: int) -> int:
     return default
 
 
+# Education end dates in the future are normal ("May 2027 (expected)").
+_EXPECTED = re.compile(
+    r"\b(?:expected|anticipated|graduat\w*|est\.|in\s+progress|pursuing|candidate\s+for)\b", re.IGNORECASE)
+
+
+_SCHOOL = re.compile(
+    r"\b(?:university|college|school|institute|academy|bachelor|master|ph\.?d|diploma|degree|b\.?sc|m\.?sc|b\.?a|m\.?b\.?a|b\.?tech|m\.?tech)\b",
+    re.IGNORECASE)
+
+
+def employment_months(text: str, *, today: date | None = None) -> int:
+    """Months covered by the resume's date ranges, overlaps counted once, future parts ignored."""
+    today = today or datetime.now(UTC).date()
+    now = today.year * 12 + today.month
+    spans = []
+    for line in text.splitlines():
+        if _EXPECTED.search(line) or _SCHOOL.search(line):
+            continue
+        for m in _RANGE.finditer(line):
+            start = int(m.group("year1")) * 12 + _month(m, 1, 1)
+            if m.group("open"):
+                end = now
+            else:
+                year2 = int(m.group("year2"))
+                end = year2 * 12 + _month(m, 2, today.month if year2 == today.year else 12)
+            end = min(end, now)
+            if start <= end:
+                spans.append((start, end))
+    total, cur_s, cur_e = 0, None, None
+    for s, e in sorted(spans):
+        if cur_e is None or s > cur_e + 1:
+            if cur_e is not None:
+                total += cur_e - cur_s + 1
+            cur_s, cur_e = s, e
+        else:
+            cur_e = max(cur_e, e)
+    if cur_e is not None:
+        total += cur_e - cur_s + 1
+    return total
+
+
 def _dates(lines: list[str], today: date) -> list[Signal]:
     now = today.year * 12 + today.month
     out: list[Signal] = []
@@ -156,6 +197,8 @@ def _dates(lines: list[str], today: date) -> list[Signal]:
                 # A year with no month ends in December, or this month if it is this year.
                 end = year2 * 12 + _month(m, 2, today.month if year2 == today.year else 12)
             if start > now or (not m.group("open") and end > now):
+                if _EXPECTED.search(line):
+                    continue
                 out.append(Signal(
                     "FUTURE_DATE", "medium", "A job date is in the future.", [no], _excerpt(line)))
             elif end < start:

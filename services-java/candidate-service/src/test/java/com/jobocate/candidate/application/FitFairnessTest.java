@@ -117,6 +117,21 @@ class FitFairnessTest {
     }
 
     @Test
+    void mirroringTheJobsKeywordsEarnsNothingOverStatingThemOnce() {
+        // IATS-229: a resume that copies the order's keywords over and over must not outscore one
+        // that names each skill once.
+        Requirements order = order(List.of("java", "spring boot", "postgresql"), List.of("kafka"), 3);
+        String once = "Backend developer. Java with Spring Boot, PostgreSQL and Kafka.";
+        String mirrored = once + " Java Java Java. Spring Boot Spring Boot. PostgreSQL PostgreSQL PostgreSQL."
+                + " Kafka Kafka Kafka. Java, Spring Boot, PostgreSQL, Kafka, Java, Spring Boot, PostgreSQL, Kafka.";
+        BigDecimal years = new BigDecimal("4");
+        FitResult a = FitService.score(order, new CandidateText(UUID.randomUUID(), "A", null, List.of(), once, years));
+        FitResult b = FitService.score(order, new CandidateText(UUID.randomUUID(), "B", null, List.of(), mirrored, years));
+        assertThat(b.score()).isEqualTo(a.score());
+        assertThat(b.confidence()).isEqualTo(a.confidence());
+    }
+
+    @Test
     void thePairsAreRealTestsNotEmptyMatches() {
         // Guard: if every pair scored 0 the check above would pass for the wrong reason.
         for (Pair p : PAIRS) {

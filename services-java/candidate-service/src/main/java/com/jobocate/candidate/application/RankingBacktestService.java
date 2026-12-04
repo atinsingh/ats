@@ -42,7 +42,7 @@ public class RankingBacktestService {
 
     public static final String NOTE =
             "A test of the ranking against past placements, not advice about any person. "
-                    + "Ties count against the Fit Score. Resumes received after a case's date are left out.";
+                    + "Ties count against the Fit Score. Resumes received after a case's date, and today's profile headlines, are left out.";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -214,12 +214,16 @@ public class RankingBacktestService {
     private List<Snapshot> vault(UUID tenantId, OffsetDateTime asOf) {
         MapSqlParameterSource p = new MapSqlParameterSource("t", tenantId).addValue("limit", VAULT_LIMIT);
         String before = "";
+        // The profile headline is today's, and is often rewritten after a placement ("Java developer
+        // at <the client>"), so a dated case leaves it out and scores from the resume of the time.
+        String headline = "c.headline";
         if (asOf != null) {
             p.addValue("asOf", Timestamp.from(asOf.toInstant()));
             before = " AND r.received_at < :asOf";
+            headline = "NULL::text AS headline";
         }
         String sql = """
-                SELECT DISTINCT ON (c.id) c.id, c.full_name, c.headline, f.skills, f.parsed_text,
+                SELECT DISTINCT ON (c.id) c.id, c.full_name, %s, f.skills, f.parsed_text,
                        f.total_experience_years, r.received_at
                   FROM candidate_profiles c
                   JOIN resumes r ON r.candidate_profile_id = c.id AND r.tenant_id = c.tenant_id%s
@@ -227,7 +231,7 @@ public class RankingBacktestService {
                  WHERE c.tenant_id = :t AND c.deleted_at IS NULL
                  ORDER BY c.id, (f.resume_id IS NULL), r.received_at DESC
                  LIMIT :limit
-                """.formatted(before);
+                """.formatted(headline, before);
         return jdbc.query(sql, p, RankingBacktestService::row);
     }
 
