@@ -33,9 +33,10 @@ from insyght_ai_worker.resume.storage import (
     StorageReadError,
     fetch_object_bytes,
 )
+from insyght_ai_worker.resume.trust import trust_signals
 from insyght_ai_worker.runtime import Handler, Outgoing
 
-PARSER_VERSION = "0.3.0"
+PARSER_VERSION = "0.4.0"
 _EVENT_NS = uuid.UUID("6f1d3c52-6a4e-4f0e-9d0b-2b8f6c1e7a10")
 STORAGE_ERROR = "Couldn't download the file from storage."
 
@@ -86,7 +87,13 @@ def parse_resume_upload_event(
             return _failed(payload, extraction.reason or "The file can't be read.", extraction.status.value,
                            source_format=extraction.source_format)
         raw_text = extraction.text
-        structured.update(text_status="OK", source_format=extraction.source_format, pages=extraction.pages)
+        structured.update(
+            text_status="OK",
+            source_format=extraction.source_format,
+            pages=extraction.pages,
+            # Evidence for a person to weigh, with line citations. Never a decision.
+            trust_signals=trust_signals(raw_text),
+        )
 
     normalized = normalize_text(raw_text)
 
