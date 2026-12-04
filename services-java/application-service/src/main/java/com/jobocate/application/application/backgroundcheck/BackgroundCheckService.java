@@ -399,7 +399,7 @@ public class BackgroundCheckService {
         return p;
     }
 
-    private BackgroundCheckOrderEntity load(UUID tenant, UUID id) {
+    BackgroundCheckOrderEntity load(UUID tenant, UUID id) {
         return orders.findByTenantIdAndId(tenant, id)
                 .orElseThrow(() -> new ApplicationException(
                         ApplicationErrorCodes.BACKGROUND_CHECK_NOT_FOUND, HttpStatus.NOT_FOUND, "Background check not found"));

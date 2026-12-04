@@ -1,10 +1,15 @@
 package com.jobocate.application.api;
 
+import com.jobocate.application.application.backgroundcheck.AdverseActionService;
+import com.jobocate.application.application.backgroundcheck.AdverseActionService.PreNoticeCommand;
 import com.jobocate.application.application.backgroundcheck.BackgroundCheckService;
 import com.jobocate.application.application.backgroundcheck.BackgroundCheckService.EffectiveSettings;
 import com.jobocate.application.application.backgroundcheck.BackgroundCheckService.OrderCommand;
 import com.jobocate.application.application.backgroundcheck.BackgroundCheckService.SettingsCommand;
+import com.jobocate.application.domain.backgroundcheck.AdverseStage;
+import com.jobocate.application.domain.backgroundcheck.CheckDecision;
 import com.jobocate.application.domain.backgroundcheck.CheckKind;
+import com.jobocate.application.domain.backgroundcheck.NoticeChannel;
 import com.jobocate.application.domain.backgroundcheck.CheckResult;
 import com.jobocate.application.domain.backgroundcheck.CheckStatus;
 import com.jobocate.application.infrastructure.persistence.BackgroundCheckEventEntity;
@@ -35,9 +40,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class BackgroundCheckController {
 
     private final BackgroundCheckService service;
+    private final AdverseActionService adverse;
 
-    public BackgroundCheckController(BackgroundCheckService service) {
+    public BackgroundCheckController(BackgroundCheckService service, AdverseActionService adverse) {
         this.service = service;
+        this.adverse = adverse;
     }
 
     @PostMapping
@@ -72,6 +79,34 @@ public class BackgroundCheckController {
         return view(service.refresh(id));
     }
 
+    // ---- decisions and adverse action (IATS-232). A person takes every step.
+
+    @PostMapping("/{id}/proceed")
+    public CheckResponse proceed(@PathVariable("id") UUID id) {
+        return view(adverse.proceed(id));
+    }
+
+    @PostMapping("/{id}/adverse-action/pre-notice")
+    public CheckResponse preNotice(@PathVariable("id") UUID id, @RequestBody PreNoticeRequest body) {
+        return view(adverse.preNotice(id, new PreNoticeCommand(
+                body.channel(), body.assessmentNote(), Boolean.TRUE.equals(body.reportAndRightsIncluded()))));
+    }
+
+    @PostMapping("/{id}/adverse-action/dispute")
+    public CheckResponse dispute(@PathVariable("id") UUID id) {
+        return view(adverse.dispute(id));
+    }
+
+    @PostMapping("/{id}/adverse-action/dispute-resolved")
+    public CheckResponse disputeResolved(@PathVariable("id") UUID id) {
+        return view(adverse.disputeResolved(id));
+    }
+
+    @PostMapping("/{id}/adverse-action/final")
+    public CheckResponse finalNotice(@PathVariable("id") UUID id, @RequestBody FinalNoticeRequest body) {
+        return view(adverse.finalNotice(id, body.channel()));
+    }
+
     @GetMapping("/settings")
     public EffectiveSettings settings() {
         return service.settings();
@@ -100,8 +135,36 @@ public class BackgroundCheckController {
                 o.getResultReceivedAt(),
                 o.getClosedAt(),
                 o.getLastSyncedAt(),
-                service.reportUrl(o).orElse(null));
+                service.reportUrl(o).orElse(null),
+                new Adverse(
+                        o.getDecision(),
+                        o.getAdverseStage(),
+                        o.getPreNoticeSentAt(),
+                        o.getWaitUntil(),
+                        o.getDisputeOpenedAt(),
+                        o.getFinalNoticeSentAt(),
+                        o.getNoticeChannel(),
+                        o.getAssessmentNote(),
+                        o.getDecidedAt(),
+                        o.getDecidedByUserId()));
     }
+
+    public record PreNoticeRequest(NoticeChannel channel, String assessmentNote, Boolean reportAndRightsIncluded) {}
+
+    public record FinalNoticeRequest(NoticeChannel channel) {}
+
+    /** The person's decision and the adverse action steps, if any. */
+    public record Adverse(
+            CheckDecision decision,
+            AdverseStage stage,
+            Instant preNoticeSentAt,
+            Instant waitUntil,
+            Instant disputeOpenedAt,
+            Instant finalNoticeSentAt,
+            NoticeChannel noticeChannel,
+            String assessmentNote,
+            Instant decidedAt,
+            UUID decidedByUserId) {}
 
     public record OrderRequest(UUID applicationId, Set<CheckKind> kinds, String candidateEmail, Boolean disclosureGiven) {}
 
@@ -125,7 +188,8 @@ public class BackgroundCheckController {
             Instant resultReceivedAt,
             Instant closedAt,
             Instant lastSyncedAt,
-            String reportUrl) {}
+            String reportUrl,
+            Adverse adverse) {}
 
     public record TimelineEntry(
             String kind, String fromStatus, String toStatus, UUID actorUserId, Instant at, Map<String, Object> detail) {

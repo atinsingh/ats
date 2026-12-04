@@ -114,6 +114,82 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BackgroundCheck' }
 
+  /api/v1/background-checks/{id}/proceed:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: A person decides the result does not affect the offer; withdraws adverse action not yet final (IATS-232)
+      operationId: proceedBackgroundCheck
+      responses:
+        '200': { description: 'Decided., content: { application/json: { schema: { $ref: ''#/components/schemas/BackgroundCheck'' } } }' }
+        '409': { description: 'Not complete yet, or the final notice was already sent.' }
+
+  /api/v1/background-checks/{id}/adverse-action/pre-notice:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Record the pre-adverse notice and start the waiting period
+      description: |
+        Only on a COMPLETE check whose result is REVIEW or CRITERIA_NOT_MET, with no decision yet.
+        The notice must include a copy of the report and a summary of rights, and the person must
+        write an individualized assessment (20-4000 characters). The assessment never goes to the
+        audit log.
+      operationId: sendPreAdverseNotice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel, assessmentNote, reportAndRightsIncluded]
+              properties:
+                channel: { $ref: '#/components/schemas/NoticeChannel' }
+                assessmentNote: { type: string, minLength: 20, maxLength: 4000 }
+                reportAndRightsIncluded: { type: boolean, const: true }
+      responses:
+        '200': { description: 'Waiting period started., content: { application/json: { schema: { $ref: ''#/components/schemas/BackgroundCheck'' } } }' }
+        '400': { description: VALIDATION_FAILED }
+        '409': { description: BACKGROUND_CHECK_INVALID_STATE }
+
+  /api/v1/background-checks/{id}/adverse-action/dispute:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: The candidate disputes the report; blocks the final notice
+      operationId: openBackgroundCheckDispute
+      responses:
+        '200': { description: 'Disputed., content: { application/json: { schema: { $ref: ''#/components/schemas/BackgroundCheck'' } } }' }
+        '409': { description: Not in the waiting period. }
+
+  /api/v1/background-checks/{id}/adverse-action/dispute-resolved:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: The partner finished re-checking; the waiting period starts again
+      operationId: resolveBackgroundCheckDispute
+      responses:
+        '200': { description: 'Waiting again., content: { application/json: { schema: { $ref: ''#/components/schemas/BackgroundCheck'' } } }' }
+        '409': { description: 'No open dispute, partner still re-checking, or the corrected result no longer supports adverse action.' }
+
+  /api/v1/background-checks/{id}/adverse-action/final:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Record the final adverse action notice. Never moves the application.
+      operationId: sendFinalAdverseNotice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel]
+              properties:
+                channel: { $ref: '#/components/schemas/NoticeChannel' }
+      responses:
+        '200': { description: 'Final., content: { application/json: { schema: { $ref: ''#/components/schemas/BackgroundCheck'' } } }' }
+        '409': { description: 'No pre-adverse notice, waiting period not over, or an open dispute.' }
+
   /api/v1/background-checks/settings:
     get:
       summary: The firm's partner settings in effect
@@ -199,6 +275,25 @@ components:
       description: The partner's overall level. Information for a person, never a decision.
       enum: [CLEAR, REVIEW, CRITERIA_NOT_MET, RESTRICTED, NOT_APPLICABLE, null]
 
+    NoticeChannel:
+      type: string
+      enum: [EMAIL, MAIL, IN_PERSON]
+
+    Adverse:
+      type: object
+      description: The person's decision and adverse action steps (IATS-232).
+      properties:
+        decision: { type: ['string', 'null'], enum: [PROCEED, ADVERSE_ACTION, null] }
+        stage: { type: ['string', 'null'], enum: [PRE_NOTICE_SENT, DISPUTED, FINAL_NOTICE_SENT, WITHDRAWN, null] }
+        preNoticeSentAt: { type: ['string', 'null'], format: date-time }
+        waitUntil: { type: ['string', 'null'], format: date-time }
+        disputeOpenedAt: { type: ['string', 'null'], format: date-time }
+        finalNoticeSentAt: { type: ['string', 'null'], format: date-time }
+        noticeChannel: { type: ['string', 'null'] }
+        assessmentNote: { type: ['string', 'null'] }
+        decidedAt: { type: ['string', 'null'], format: date-time }
+        decidedByUserId: { type: ['string', 'null'], format: uuid }
+
     OrderRequest:
       type: object
       required: [applicationId, kinds, candidateEmail, disclosureGiven]
@@ -240,6 +335,7 @@ components:
         closedAt: { type: ['string', 'null'], format: date-time }
         lastSyncedAt: { type: ['string', 'null'], format: date-time }
         reportUrl: { type: ['string', 'null'], format: uri, description: 'The report at the partner, behind its sign-in.' }
+        adverse: { $ref: '#/components/schemas/Adverse' }
 
     TimelineEntry:
       type: object
