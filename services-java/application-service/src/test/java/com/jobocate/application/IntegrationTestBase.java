@@ -18,6 +18,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
             "jobocate.outbox.publisher.enabled=false",
             // Tests call the candidate.erased listener directly; don't start a consumer with no broker.
             "jobocate.kafka.candidate-erased-autostart=false",
+            "jobocate.candidate-updates.schedule-enabled=false",
             "jobocate.security.allow-dev-tenant-header=true"
         })
 public abstract class IntegrationTestBase {

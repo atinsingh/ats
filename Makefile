@@ -13,7 +13,8 @@ js-dev:
 	pnpm dev
 
 java-job-service:
-	./gradlew :services-java:job-service:bootRun --args='--server.port=8082'
+	# Dev identity headers are off unless asked for (IATS-231); this target is for a laptop only.
+	JOBOCATE_ENVIRONMENT=local JOBOCATE_ALLOW_HEADER_TENANT=true ./gradlew :services-java:job-service:bootRun --args='--server.port=8082'
 
 go-search-gateway:
 	cd services-go/search-gateway && go run ./cmd/search-gateway

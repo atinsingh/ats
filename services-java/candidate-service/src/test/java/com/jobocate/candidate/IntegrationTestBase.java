@@ -19,6 +19,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
             "jobocate.s3.enabled=false",
             "jobocate.security.allow-dev-tenant-header=true"
         })
+@org.springframework.context.annotation.Import(com.jobocate.candidate.support.FakeApplicationData.class)
 public abstract class IntegrationTestBase {
 
     // One container for the whole test run. Spring caches the context across test classes, so a

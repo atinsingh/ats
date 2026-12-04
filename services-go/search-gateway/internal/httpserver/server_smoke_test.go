@@ -97,3 +97,15 @@ func TestAutocomplete_RequiresTenantAndShortQueryEmpty(t *testing.T) {
 		t.Fatalf("expected empty suggestions, got %s", rec.Body.String())
 	}
 }
+
+// IATS-231: drafts and closed jobs are not for anyone who can name a tenant.
+func TestSearchJobsGet_UnpublishedNeedsTheInternalToken(t *testing.T) {
+	s := newTestServer(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/search/jobs?include_unpublished=true", nil)
+	req.Header.Set(tenantHeader, "00000000-0000-0000-0000-000000000001")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 got %d body=%s", rec.Code, rec.Body.String())
+	}
+}

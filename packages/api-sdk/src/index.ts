@@ -244,6 +244,12 @@ export type SubmittalRecord = {
   status: SubmittalStatus;
   /** Dollars per hour. */
   billRate?: number | null;
+  /** Dollars per hour offered to the candidate (IATS-237). */
+  payRate?: number | null;
+  /** Gross margin as a share of bill, when both rates are set. */
+  margin?: number | null;
+  /** Under the firm's margin floor: flagged for the approver, never blocked. */
+  belowMarginFloor?: boolean;
   ownerUserId?: string | null;
   approvedByUserId?: string | null;
   submittedAt?: string | null;
@@ -257,7 +263,13 @@ export type CreateSubmittalInput = {
   clientId?: string;
   channel?: string;
   billRate?: number;
+  payRate?: number;
   ownerUserId?: string;
+  /**
+   * The same person went to the same client in the last 180 days. Without this the service answers
+   * 409 SUBMITTAL_ALREADY_WITH_CLIENT; a person sets it after checking with the client.
+   */
+  confirmResubmit?: boolean;
 };
 
 export type PlacementExtension = 'NONE' | 'ASKED' | 'AGREED' | 'DECLINED';
@@ -552,7 +564,8 @@ export type AiArtifactKind =
   | 'INTERVIEW_QA'
   | 'REJECTION_EMAIL'
   | 'SCREENING_QUESTIONS'
-  | 'SHORTLIST_RECOMMENDATION';
+  | 'SHORTLIST_RECOMMENDATION'
+  | 'CANDIDATE_UPDATE';
 
 export type AiArtifactStatus =
   | 'DRAFT'

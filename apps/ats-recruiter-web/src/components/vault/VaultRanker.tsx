@@ -16,6 +16,7 @@ import {
   type SkillChoice,
   type SkillRow,
 } from '../../lib/vault/vault';
+import type { AssignmentNote } from '../../lib/vault/assignment';
 
 const control =
   'h-control w-full rounded-lg bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -44,12 +45,14 @@ export function VaultRanker({
   userId,
   initial,
   initialMinYears,
+  assignments = {},
 }: {
   candidateServiceUrl: string | null;
   tenantId: string;
   userId: string;
   initial: SkillRow[];
   initialMinYears: number | null;
+  assignments?: Record<string, AssignmentNote>;
 }) {
   const [rows, setRows] = useState<SkillRow[]>(initial);
   const [draft, setDraft] = useState('');
@@ -169,12 +172,20 @@ export function VaultRanker({
         </div>
       </section>
 
-      {ranking ? <Results ranking={ranking} minYears={req.minYears} /> : null}
+      {ranking ? <Results ranking={ranking} minYears={req.minYears} assignments={assignments} /> : null}
     </div>
   );
 }
 
-function Results({ ranking, minYears }: { ranking: Ranking; minYears: number | null }) {
+function Results({
+  ranking,
+  minYears,
+  assignments,
+}: {
+  ranking: Ranking;
+  minYears: number | null;
+  assignments: Record<string, AssignmentNote>;
+}) {
   return (
     <section className="flex flex-col gap-4" aria-labelledby="vault-results">
       <div className="flex flex-col gap-1">
@@ -191,14 +202,24 @@ function Results({ ranking, minYears }: { ranking: Ranking; minYears: number | n
       </div>
       <ol className="flex flex-col gap-3">
         {ranking.results.map((r, i) => (
-          <ResultCard key={r.candidateProfileId} rank={i + 1} r={r} minYears={minYears} />
+          <ResultCard key={r.candidateProfileId} rank={i + 1} r={r} minYears={minYears} assignment={assignments[r.candidateProfileId]} />
         ))}
       </ol>
     </section>
   );
 }
 
-function ResultCard({ rank, r, minYears }: { rank: number; r: FitResult; minYears: number | null }) {
+function ResultCard({
+  rank,
+  r,
+  minYears,
+  assignment,
+}: {
+  rank: number;
+  r: FitResult;
+  minYears: number | null;
+  assignment?: AssignmentNote;
+}) {
   const trust = trustText(r.trustLevel);
   const years = yearsText(r.years, minYears);
   return (
@@ -220,6 +241,7 @@ function ResultCard({ rank, r, minYears }: { rank: number; r: FitResult; minYear
         <span className="rounded-full bg-muted px-2.5 py-1 text-foreground">{confidenceText(r.confidence)}</span>
         <span className={`rounded-full px-2.5 py-1 ${TONE[trust.tone]}`}>{trust.label}</span>
         {years ? <span className="rounded-full bg-muted px-2.5 py-1 text-foreground">{years}</span> : null}
+        {assignment ? <span className={`rounded-full px-2.5 py-1 ${TONE[assignment.tone]}`}>{assignment.label}</span> : null}
       </div>
       {r.matched.length > 0 ? (
         <details className="text-sm">

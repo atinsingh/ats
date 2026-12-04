@@ -145,8 +145,9 @@ public class S3ResumeStorage implements ResumeStorage {
     }
 
     private static String objectKey(UUID tenantId, UUID candidateId, UUID resumeId, String filename) {
-        String safeName = (filename == null ? "resume" : filename).toLowerCase(Locale.ROOT);
-        safeName = safeName.replaceAll("[^a-z0-9._-]", "_");
+        // IATS-231: the key travels in Kafka messages and logs, and file names are often the
+        // person's name, so only the extension is kept. The original name stays in the database row.
+        String safeName = "resume" + extension(filename);
         String tenantSegment = tenantId == null ? "shared" : tenantId.toString();
         Instant when = Instant.now();
         return String.format(
@@ -156,6 +157,14 @@ public class S3ResumeStorage implements ResumeStorage {
                 resumeId,
                 when.getEpochSecond(),
                 safeName);
+    }
+
+    static String extension(String filename) {
+        if (filename == null) return "";
+        int dot = filename.lastIndexOf('.');
+        if (dot < 0 || dot == filename.length() - 1) return "";
+        String ext = filename.substring(dot + 1).toLowerCase(Locale.ROOT);
+        return ext.matches("[a-z0-9]{1,5}") ? "." + ext : "";
     }
 
     private static String nonNull(String v, String err) {

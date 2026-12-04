@@ -83,3 +83,10 @@ test('lookups are unique, skip blanks and are capped', () => {
   assert.equal(formatBillRate(95), '$95/hr');
   assert.equal(formatBillRate(92.5), '$92.50/hr');
 });
+
+test('a submittal under the margin floor shows its margin to the approver', () => {
+  const [thin] = toSubmittalRows([rec({ payRate: 82, margin: 0.1135, belowMarginFloor: true })], names, ME);
+  assert.deepEqual(thin.block, { kind: 'margin', detail: 'Margin 11.4% is under your floor' });
+  const [fine] = toSubmittalRows([rec({ payRate: 70, margin: 0.2432, belowMarginFloor: false })], names, ME);
+  assert.equal(fine.block, undefined);
+});

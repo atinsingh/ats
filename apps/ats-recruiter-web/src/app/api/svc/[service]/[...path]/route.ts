@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { crossSiteWrite } from '../../../../../lib/proxy/origin.ts';
 import { readRecruiterConfig, serviceBase } from '../../../../../lib/recruiter-config.ts';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,10 @@ const PASS_HEADERS = ['content-type', 'accept', 'idempotency-key'];
 
 async function forward(req: NextRequest, ctx: { params: Promise<{ service: string; path: string[] }> }) {
   const { service, path } = await ctx.params;
+  const host = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || req.headers.get('host');
+  if (crossSiteWrite({ method: req.method, origin: req.headers.get('origin'), secFetchSite: req.headers.get('sec-fetch-site'), host })) {
+    return NextResponse.json({ error: { message: 'This change must be made from Insyght itself.' } }, { status: 403 });
+  }
   const cfg = await readRecruiterConfig();
   const base = serviceBase(cfg, service);
   if (!base) return NextResponse.json({ error: { message: `Unknown or unset service: ${service}` } }, { status: 404 });

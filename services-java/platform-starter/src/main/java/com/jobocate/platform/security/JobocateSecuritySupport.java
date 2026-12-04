@@ -29,7 +29,8 @@ public final class JobocateSecuritySupport {
     public static HttpSecurity applyDefaults(HttpSecurity http, JobocateSecurityProperties props)
             throws Exception {
         // IATS-215: a hosted service never trusts dev identity headers or dev secrets.
-        HostedEnvironmentGuard.enforce(HostedEnvironmentGuard.currentEnvironment(), props);
+        String environment = HostedEnvironmentGuard.currentEnvironment();
+        HostedEnvironmentGuard.enforce(environment, props);
         http.csrf(csrf -> csrf.disable());
         http.sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         http.cors(cors -> cors.configurationSource(corsConfig(props)));
@@ -44,12 +45,18 @@ public final class JobocateSecuritySupport {
                         props.oidcIssuer(),
                         props.oidcIssuer() == null
                                 ? null
-                                : new OidcKeyLocator(OidcKeyLocator.jwksUri(props.oidcIssuer(), System.getenv("JOBOCATE_OIDC_JWKS_URI")))),
+                                : new OidcKeyLocator(OidcKeyLocator.jwksUri(props.oidcIssuer(), System.getenv("JOBOCATE_OIDC_JWKS_URI"))),
+                        // Hosted with a sign-in provider: only the provider's signed tokens.
+                        acceptHmacTokens(environment, props)),
                 AnonymousAuthenticationFilter.class);
         // Runs after the identity filters so the MDC copies the resolved
         // tenant + user.
         http.addFilterAfter(new RequestLoggingFilter(), AnonymousAuthenticationFilter.class);
         return http;
+    }
+
+    static boolean acceptHmacTokens(String environment, JobocateSecurityProperties props) {
+        return props.oidcIssuer() == null || HostedEnvironmentGuard.isLocal(environment);
     }
 
     /**

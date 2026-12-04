@@ -3,6 +3,7 @@ package httpserver
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -111,6 +112,12 @@ func (s *Server) handleSearchJobsGet(w http.ResponseWriter, r *http.Request) {
 	params, err := ParseJobsSearchParams(r.URL.Query())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_query_params", err.Error())
+		return
+	}
+	// IATS-231: the tenant header is unauthenticated (public job search), so draft and closed
+	// jobs are only for a caller holding the internal token.
+	if params.IncludeUnpublished && !s.authorizeInternal(r) {
+		writeError(w, http.StatusForbidden, "unpublished_not_allowed", "include_unpublished needs the internal token")
 		return
 	}
 	body := buildJobsSearchBodyFromParams(tenant, params, nil)
@@ -411,7 +418,7 @@ func (s *Server) authorizeInternal(r *http.Request) bool {
 		return false
 	}
 	got := r.Header.Get("X-Internal-Token")
-	return got != "" && got == expected
+	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(expected)) == 1
 }
 
 // validateIndexDocument enforces the schema invariants the gateway must guard

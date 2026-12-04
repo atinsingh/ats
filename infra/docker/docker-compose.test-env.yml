@@ -26,6 +26,8 @@ x-java: &java
     JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN:?set JOBOCATE_INTERNAL_TOKEN in infra/test-env/.env}
     # IATS-226: the public portal gets its own token, accepted only on the portal's routes.
     JOBOCATE_PORTAL_TOKEN: ${JOBOCATE_PORTAL_TOKEN:?set JOBOCATE_PORTAL_TOKEN in infra/test-env/.env}
+    # candidate-service asks application-service for access exports and retention (IATS-232).
+    APPLICATION_SERVICE_INTERNAL_URL: http://application-service:8084
     JOBOCATE_OIDC_ISSUER: ${PUBLIC_KEYCLOAK_URL:-http://localhost:8180}/realms/insyght
     JOBOCATE_OIDC_JWKS_URI: http://keycloak:8180/realms/insyght/protocol/openid-connect/certs
     OTEL_SDK_DISABLED: "true"
@@ -47,10 +49,32 @@ services:
   minio:
     ports: !override ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
 
+  # Creates the keycloak database once; safe to run on every start.
+  keycloak-db:
+    image: postgres:16-alpine
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/test-env/.env}
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        psql -h postgres -U ${POSTGRES_USER:-jobocate} -d postgres -tAc
+        "SELECT 1 FROM pg_database WHERE datname = 'keycloak'" | grep -q 1
+        || psql -h postgres -U ${POSTGRES_USER:-jobocate} -d postgres -c "CREATE DATABASE keycloak"
+    restart: "no"
+
   keycloak:
     ports: !override ["${KEYCLOAK_BIND:-127.0.0.1}:8180:8180"]
-    command: ["start-dev", "--import-realm", "--http-port=8180", "--health-enabled=true"]
+    # IATS-231: production mode on its own Postgres database, not the dev-mode file store.
+    command: ["start", "--import-realm", "--http-port=8180", "--health-enabled=true"]
+    depends_on:
+      keycloak-db: { condition: service_completed_successfully }
     environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${POSTGRES_USER:-jobocate}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/test-env/.env}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in infra/test-env/.env}
       # Tokens name this URL as their issuer whichever address fetched them.

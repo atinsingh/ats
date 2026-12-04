@@ -72,4 +72,18 @@ def render_artifact(
             f"Recommend shortlisting {candidate_name} for {job_title}. "
             f"Skill overlap: {skills_text}. Suggested next step: phone screen."
         )
+    if kind == "CANDIDATE_UPDATE":
+        # IATS-238: never names the client or repeats the client's notes.
+        stage = str(inputs.get("stage", "with_client"))
+        news = {
+            "interviewing": "you are in the interview stage, and we are keeping in touch "
+            "with the hiring team about next steps",
+            "offer": "we are at the offer stage and working through the details",
+        }.get(stage, "your profile is with the hiring team and under review")
+        return (
+            f"Hi {candidate_name},\n\n"
+            f"A quick weekly update on {job_title}: {news}. "
+            "We will tell you as soon as we hear more. If anything has changed on your side, "
+            "such as other offers or your availability, just reply.\n\nThanks"
+        )
     return f"Auto-generated artifact for {kind}."

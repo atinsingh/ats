@@ -46,7 +46,7 @@ management:
 jobocate:
   security:
     jwt-secret: ${JOBOCATE_JWT_SECRET:jobocate-local-jwt-secret-change-me!!!}
-    allow-dev-tenant-header: ${JOBOCATE_ALLOW_HEADER_TENANT:true}
+    allow-dev-tenant-header: ${JOBOCATE_ALLOW_HEADER_TENANT:false}
     # Keycloak realm URL, e.g. http://localhost:8180/realms/insyght (IATS-219)
     oidc-issuer: ${JOBOCATE_OIDC_ISSUER:}
   internal-token: ${JOBOCATE_INTERNAL_TOKEN:}
@@ -60,6 +60,9 @@ jobocate:
     path-style: ${JOBOCATE_S3_PATH_STYLE:true}
     upload-ttl: ${JOBOCATE_S3_UPLOAD_TTL:PT15M}
     download-ttl: ${JOBOCATE_S3_DOWNLOAD_TTL:PT5M}
+  # IATS-232: access exports and the retention list ask application-service about the person.
+  application-service:
+    internal-url: ${APPLICATION_SERVICE_INTERNAL_URL:}
   kafka:
     resume-raw-topic: ${KAFKA_TOPIC_RESUME_RAW:jobocate.resume.raw}
     resume-parsed-topic: ${KAFKA_TOPIC_RESUME_PARSED:jobocate.resume.parsed}

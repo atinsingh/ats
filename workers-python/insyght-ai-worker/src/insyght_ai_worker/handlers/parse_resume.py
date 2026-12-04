@@ -33,7 +33,7 @@ from insyght_ai_worker.resume.storage import (
     StorageReadError,
     fetch_object_bytes,
 )
-from insyght_ai_worker.resume.trust import trust_signals
+from insyght_ai_worker.resume.trust import trust_signals, work_history
 from insyght_ai_worker.runtime import Handler, Outgoing
 
 PARSER_VERSION = "0.4.0"
@@ -93,6 +93,8 @@ def parse_resume_upload_event(
             pages=extraction.pages,
             # Evidence for a person to weigh, with line citations. Never a decision.
             trust_signals=trust_signals(raw_text, hidden_text=extraction.hidden_text),
+            # Dated jobs, so a person's resumes can be compared over time (IATS-230).
+            work_history=work_history(raw_text),
         )
 
     normalized = normalize_text(raw_text)

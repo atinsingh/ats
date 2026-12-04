@@ -51,3 +51,16 @@ def test_stub_gateway_returns_payload_with_versions():
     assert payload["prompt_version"] == provider.prompt_version
     assert payload["idempotencyKey"] == "evt-1"
     assert "Linus" in payload["outputText"]
+
+
+def test_candidate_update_never_names_the_client():
+    from insyght_ai_worker.stub_renderer import render_artifact
+
+    text = render_artifact(
+        "CANDIDATE_UPDATE",
+        {"stage": "interviewing", "client_note": "Client thinks salary too high", "company": "Acme"},
+        {},
+    )
+    assert "interview stage" in text
+    assert "Acme" not in text
+    assert "salary" not in text

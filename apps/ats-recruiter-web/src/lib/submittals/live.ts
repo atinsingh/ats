@@ -46,6 +46,9 @@ export function toSubmittalRows(
     channel: r.channel || 'Direct',
     status: STATUS[r.status] ?? 'awaiting-approval',
     billRate: r.billRate ?? undefined,
+    ...(r.belowMarginFloor && r.margin != null
+      ? { block: { kind: 'margin' as const, detail: `Margin ${Math.round(r.margin * 1000) / 10}% is under your floor` } }
+      : {}),
     submittedAt: r.submittedAt ?? undefined,
     lastClientActivityAt: r.lastClientActivityAt ?? undefined,
     latest: latestOf(r),

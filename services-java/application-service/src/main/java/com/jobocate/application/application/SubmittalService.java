@@ -9,7 +9,10 @@ import com.jobocate.application.infrastructure.persistence.SubmittalEntity.Submi
 import com.jobocate.application.infrastructure.persistence.SubmittalJpaRepository;
 import com.jobocate.platform.tenant.TenantContext;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
@@ -43,7 +46,35 @@ public class SubmittalService {
             UUID clientId,
             String channel,
             BigDecimal billRate,
-            UUID ownerUserId) {}
+            UUID ownerUserId,
+            boolean confirmResubmit,
+            BigDecimal payRate) {
+
+        public CreateCommand(
+                UUID applicationId, UUID clientId, String channel, BigDecimal billRate, UUID ownerUserId) {
+            this(applicationId, clientId, channel, billRate, ownerUserId, false, null);
+        }
+    }
+
+    /**
+     * IATS-237: the lowest gross margin (share of bill) a firm usually accepts. A representative
+     * setting until firm settings exist; below it the submittal is flagged for the approver, never
+     * blocked.
+     */
+    public static final BigDecimal MARGIN_FLOOR = new BigDecimal("0.18");
+
+    /** Gross margin as a share of bill, or null when either rate is missing or bill is zero. */
+    public static BigDecimal margin(BigDecimal bill, BigDecimal pay) {
+        if (bill == null || pay == null || bill.signum() == 0) return null;
+        return bill.subtract(pay).divide(bill, 4, java.math.RoundingMode.HALF_UP);
+    }
+
+    /**
+     * How long a submittal of a person to a client counts as the firm's claim on that person at
+     * that client. Clients and VMS programs usually reject a second submittal of the same person
+     * in this window, often from both firms, so a person must confirm before sending again.
+     */
+    static final Duration CLIENT_OWNERSHIP = Duration.ofDays(180);
 
     @Transactional
     public SubmittalEntity create(CreateCommand cmd, UUID actorUserId) {
@@ -51,6 +82,12 @@ public class SubmittalService {
         if (cmd.applicationId() == null) throw invalid("applicationId is required");
         if (cmd.billRate() != null && cmd.billRate().signum() < 0) {
             throw invalid("The bill rate cannot be negative");
+        }
+        if (cmd.payRate() != null && cmd.payRate().signum() < 0) {
+            throw invalid("The pay rate cannot be negative");
+        }
+        if (cmd.billRate() != null && cmd.payRate() != null && cmd.payRate().compareTo(cmd.billRate()) > 0) {
+            throw invalid("The pay rate is above the bill rate: this submittal would lose money");
         }
         String channel = blankToNull(cmd.channel());
         if (channel != null && channel.length() > MAX_CHANNEL) {
@@ -76,6 +113,23 @@ public class SubmittalService {
                     ApplicationErrorCodes.SUBMITTAL_DUPLICATE,
                     "This application already has an open submittal");
         }
+        if (cmd.clientId() != null && !cmd.confirmResubmit()) {
+            submittals
+                    .findFirstByTenantIdAndCandidateProfileIdAndClientIdAndCreatedAtAfterAndStatusNotOrderByCreatedAtDesc(
+                            tenant,
+                            app.getCandidateProfileId(),
+                            cmd.clientId(),
+                            Instant.now().minus(CLIENT_OWNERSHIP),
+                            SubmittalStatus.WITHDRAWN)
+                    .ifPresent(
+                            prior -> {
+                                throw conflict(
+                                        ApplicationErrorCodes.SUBMITTAL_ALREADY_WITH_CLIENT,
+                                        "This person was submitted to this client on "
+                                                + LocalDate.ofInstant(prior.getCreatedAt(), ZoneOffset.UTC)
+                                                + ". Confirm before submitting them to the same client again.");
+                            });
+        }
         SubmittalEntity s =
                 new SubmittalEntity(
                         UUID.randomUUID(),
@@ -86,6 +140,7 @@ public class SubmittalService {
         s.setClientId(cmd.clientId());
         if (channel != null) s.setChannel(channel);
         s.setBillRate(cmd.billRate());
+        s.setPayRate(cmd.payRate());
         s.setOwnerUserId(cmd.ownerUserId() != null ? cmd.ownerUserId() : actorUserId);
         s.setCreatedByUserId(actorUserId);
         s.setUpdatedByUserId(actorUserId);

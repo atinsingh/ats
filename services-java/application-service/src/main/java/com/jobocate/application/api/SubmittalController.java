@@ -27,9 +27,22 @@ public class SubmittalController {
     private static final String USER = "X-Jobocate-User-Id";
 
     private final SubmittalService service;
+    private final com.jobocate.application.application.CandidateUpdateService updates;
 
-    public SubmittalController(SubmittalService service) {
+    public SubmittalController(
+            SubmittalService service, com.jobocate.application.application.CandidateUpdateService updates) {
         this.service = service;
+        this.updates = updates;
+    }
+
+    /**
+     * IATS-238: draft this week's status updates for candidates whose submittal is with a client.
+     * Each draft waits in the Review queue; nothing reaches a candidate without a person's approval.
+     */
+    @PostMapping("/candidate-updates")
+    public com.jobocate.application.application.CandidateUpdateService.Result draftCandidateUpdates(
+            @RequestHeader(value = USER, required = false) UUID actor) {
+        return updates.draftThisWeek(actor);
     }
 
     @PostMapping
@@ -44,7 +57,9 @@ public class SubmittalController {
                                 body.clientId(),
                                 body.channel(),
                                 body.billRate(),
-                                body.ownerUserId()),
+                                body.ownerUserId(),
+                                Boolean.TRUE.equals(body.confirmResubmit()),
+                                body.payRate()),
                         actor));
     }
 
@@ -90,7 +105,9 @@ public class SubmittalController {
             UUID clientId,
             String channel,
             BigDecimal billRate,
-            UUID ownerUserId) {}
+            UUID ownerUserId,
+            Boolean confirmResubmit,
+            BigDecimal payRate) {}
 
     public record ClientUpdateRequest(SubmittalStatus status, String note) {}
 
@@ -105,6 +122,9 @@ public class SubmittalController {
             String channel,
             SubmittalStatus status,
             BigDecimal billRate,
+            BigDecimal payRate,
+            BigDecimal margin,
+            boolean belowMarginFloor,
             UUID ownerUserId,
             UUID approvedByUserId,
             Instant submittedAt,
@@ -112,6 +132,7 @@ public class SubmittalController {
             String latestNote,
             Instant createdAt) {
         static SubmittalResponse from(SubmittalEntity s) {
+            BigDecimal margin = SubmittalService.margin(s.getBillRate(), s.getPayRate());
             return new SubmittalResponse(
                     s.getId(),
                     s.getApplicationId(),
@@ -121,6 +142,9 @@ public class SubmittalController {
                     s.getChannel(),
                     s.getStatus(),
                     s.getBillRate(),
+                    s.getPayRate(),
+                    margin,
+                    margin != null && margin.compareTo(SubmittalService.MARGIN_FLOOR) < 0,
                     s.getOwnerUserId(),
                     s.getApprovedByUserId(),
                     s.getSubmittedAt(),

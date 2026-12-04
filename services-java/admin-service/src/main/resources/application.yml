@@ -32,7 +32,7 @@ management:
 jobocate:
   security:
     jwt-secret: ${JOBOCATE_JWT_SECRET:jobocate-local-jwt-secret-change-me!!!}
-    allow-dev-tenant-header: ${JOBOCATE_ALLOW_HEADER_TENANT:true}
+    allow-dev-tenant-header: ${JOBOCATE_ALLOW_HEADER_TENANT:false}
     # Keycloak realm URL, e.g. http://localhost:8180/realms/insyght (IATS-219)
     oidc-issuer: ${JOBOCATE_OIDC_ISSUER:}
   kafka:

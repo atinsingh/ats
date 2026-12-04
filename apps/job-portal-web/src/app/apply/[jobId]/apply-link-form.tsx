@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from 'react';
 import { validateApplication, type ApplyErrors } from '../../../lib/apply/apply';
+import { HONEYPOT_FIELD } from '../../../lib/apply/limit';
 
 type Status =
   | { kind: 'idle' }
@@ -20,6 +21,7 @@ export function ApplyLinkForm({ jobId, src }: { jobId: string; src: string }) {
   const [phone, setPhone] = useState('');
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [website, setWebsite] = useState('');
   const [errors, setErrors] = useState<ApplyErrors>({});
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
@@ -46,6 +48,7 @@ export function ApplyLinkForm({ jobId, src }: { jobId: string; src: string }) {
     body.set('src', src);
     body.set('idempotencyKey', idempotencyKey);
     body.set('resume', file, file.name);
+    body.set(HONEYPOT_FIELD, website);
     try {
       const res = await fetch(`/api/apply/${jobId}`, { method: 'POST', body });
       if (res.ok) {
@@ -74,6 +77,11 @@ export function ApplyLinkForm({ jobId, src }: { jobId: string; src: string }) {
 
   return (
     <form className="mt-8 space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6" onSubmit={onSubmit} noValidate>
+      {/* Hidden from people and screen readers; scripts that fill every box fill this too. */}
+      <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+        <label htmlFor={`${id}-website`}>Website</label>
+        <input id={`${id}-website`} tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+      </div>
       <Field id={`${id}-name`} label="Full name" error={errors.fullName}>
         <input id={`${id}-name`} className={input} value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" aria-invalid={!!errors.fullName} />
       </Field>

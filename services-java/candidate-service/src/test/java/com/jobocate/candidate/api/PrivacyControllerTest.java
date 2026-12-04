@@ -88,9 +88,26 @@ class PrivacyControllerTest extends IntegrationTestBase {
         assertThat(doc.get("resumes")).hasSize(1);
         assertThat(doc.at("/resumes/0/s3_key").isMissingNode()).isTrue(); // internal key not shown
         assertThat(doc.get("consentRecords")).hasSize(1);
+        // IATS-232: application-service's part is in the same answer.
+        assertThat(doc.at("/applicationData/applications").isArray()).isTrue();
 
         mvc.perform(as(get("/api/v1/privacy/requests/{id}", req), tenant, "RECRUITER"))
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
+    }
+
+    @Test
+    void anExportMissingApplicationDataLeavesTheRequestOpen() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID[] p = person(tenant);
+        com.jobocate.candidate.support.FakeApplicationData.UNREACHABLE.put(p[0], true);
+        UUID req = request(tenant, p[0], "ACCESS");
+
+        String export = mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", req), tenant, "RECRUITER"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(export).at("/applicationData/status").asText()).isEqualTo("NOT_COLLECTED");
+        mvc.perform(as(get("/api/v1/privacy/requests/{id}", req), tenant, "RECRUITER"))
+                .andExpect(jsonPath("$.status").value("OPEN"));
     }
 
     @Test

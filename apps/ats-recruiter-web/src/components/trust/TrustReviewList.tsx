@@ -3,28 +3,31 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from '@jobocate/ui';
-import { levelText, signalText, type TrustReviewItem } from '../../lib/trust/review';
+import { levelText, signalText, type ReviewOutcome, type TrustReviewItem } from '../../lib/trust/review';
 
 const TONE = { danger: 'bg-danger-soft text-danger', warning: 'bg-warning-soft text-warning' } as const;
 
 /**
- * People whose Trust needs a closer look, found when their resume was read. "Seen" only takes the
- * person off this list; it changes nothing about them, and new signals bring them back.
+ * People whose Trust needs a closer look, found when their resume was read. "Real concern" and
+ * "Looks fine" record what the recruiter concluded (IATS-236) and take the person off this list;
+ * neither changes anything about them, and new signals bring them back.
  */
 export function TrustReviewList({ baseUrl, initial }: { baseUrl: string; initial: TrustReviewItem[] }) {
   const [items, setItems] = useState(initial);
   const [problem, setProblem] = useState('');
 
-  async function seen(id: string) {
+  async function seen(id: string, outcome: ReviewOutcome) {
     setProblem('');
     try {
       const res = await fetch(`${baseUrl}/api/v1/candidates/${encodeURIComponent(id)}/trust-review/seen`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ outcome }),
       });
       if (!res.ok) throw new Error(String(res.status));
       setItems((xs) => xs.filter((x) => x.candidateProfileId !== id));
     } catch {
-      setProblem('Could not mark this person as seen. Try again.');
+      setProblem('Could not save what you concluded. Try again.');
     }
   }
 
@@ -63,9 +66,14 @@ export function TrustReviewList({ baseUrl, initial }: { baseUrl: string; initial
                   Checked {new Date(i.computedAt).toLocaleString('en-CA')}
                 </p>
               </div>
-              <Button variant="secondary" onClick={() => seen(i.candidateProfileId)}>
-                Mark seen
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => seen(i.candidateProfileId, 'CLEARED')}>
+                  Looks fine
+                </Button>
+                <Button variant="secondary" onClick={() => seen(i.candidateProfileId, 'CONCERN')}>
+                  Real concern
+                </Button>
+              </div>
             </li>
           );
         })}

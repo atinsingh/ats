@@ -1,7 +1,7 @@
 import { ErrorBanner, MissingConfig, RecruiterShell } from '../../../components/RecruiterShell';
 import { TrustReviewList } from '../../../components/trust/TrustReviewList';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
-import { reviewFailureMessage, type TrustReviewItem } from '../../../lib/trust/review';
+import { outcomesText, reviewFailureMessage, type TrustOutcomes, type TrustReviewItem } from '../../../lib/trust/review';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,9 +31,21 @@ export default async function TrustReviewPage() {
   } catch {
     problem = reviewFailureMessage(0);
   }
+  // IATS-236: the firm's own record of real concerns and false alarms. Optional: the list works without it.
+  let outcomes: string | null = null;
+  try {
+    const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/trust-review/outcomes`, {
+      headers: cfg.headers,
+      cache: 'no-store',
+    });
+    if (res.ok) outcomes = outcomesText((await res.json()) as TrustOutcomes);
+  } catch {
+    outcomes = null;
+  }
 
   return (
     <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      {outcomes ? <p className="mb-4 text-sm text-muted-foreground">{outcomes}</p> : null}
       {items ? <TrustReviewList baseUrl={cfg.browser.candidate} initial={items} /> : <ErrorBanner message={problem} />}
     </RecruiterShell>
   );

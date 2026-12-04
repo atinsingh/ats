@@ -5,6 +5,10 @@
 }
 
 {$PORTAL_HOST} {
+	# The public apply form: refuse bodies over 12 MB at the edge, before the app reads them.
+	request_body {
+		max_size 12MB
+	}
 	reverse_proxy 127.0.0.1:3000
 }
 
