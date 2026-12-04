@@ -113,7 +113,7 @@ def test_generate_artifact_posts_result_for_the_events_tenant(settings):
         (
             "/internal/v1/ai-artifacts/a1/result",
             TENANT,
-            {"model_version": "m1", "prompt_version": "p1", "outputText": "text", "idempotencyKey": "evt-1"},
+            {"modelVersion": "m1", "promptVersion": "p1", "outputText": "text", "idempotencyKey": "evt-1"},
         )
     ]
 
@@ -205,3 +205,52 @@ def test_empty_internal_token_is_not_replaced_by_the_dev_default():
 def test_each_handler_can_run_alone(name):
     handlers = build_handlers(Settings.from_env({"INSYGHT_AI_WORKER_HANDLERS": name}), StubGateway())
     assert [h.name for h in handlers] == [name]
+
+
+# Contract with application-service AiArtifactService.enqueueEvent: the keys below are the ones
+# Java writes on "ai.artifact.requested". The recruiter's call notes must reach the draft, and the
+# result must use the camelCase names InternalAiArtifactController.RecordResultBody reads.
+JAVA_REQUESTED_EVENT = {
+    "type": "ai.artifact.requested",
+    "schema_version": "v1",
+    "event_id": "evt-call-1",
+    "occurred_at": "2026-12-04T22:00:00Z",
+    "tenant_id": TENANT,
+    "artifact_id": "a-call",
+    "kind": "CALL_NOTE",
+    "status": "DRAFT",
+    "subject_entity_type": "CANDIDATE_PROFILE",
+    "subject_entity_id": "44444444-4444-4444-4444-444444444444",
+    "prompt_version": "v1",
+    "model_version": "pending",
+    "review_required": True,
+    "inputs": {"notes": "Available from 5 Jan. Wants 95/h. Prefers hybrid."},
+}
+
+
+def test_call_note_from_java_event_uses_the_recruiters_notes(settings):
+    posts = []
+    handler = generate_artifact.build(
+        settings, StubGateway(), post=lambda path, tenant, body: posts.append((path, tenant, body))
+    )
+    _run(handler, [FakeMessage(orjson.dumps(JAVA_REQUESTED_EVENT).decode(), offset=0)])
+
+    [(path, tenant, body)] = posts
+    assert path == "/internal/v1/ai-artifacts/a-call/result" and tenant == TENANT
+    assert "Available from 5 Jan." in body["outputText"]
+    assert "Wants 95/h." in body["outputText"]
+    assert "No call notes were given" not in body["outputText"]
+    assert body["modelVersion"] and body["promptVersion"]
+    assert "model_version" not in body
+
+
+def test_candidate_update_never_shows_placeholder_names(settings):
+    posts = []
+    handler = generate_artifact.build(settings, StubGateway(), post=lambda *a: posts.append(a))
+    evt = dict(JAVA_REQUESTED_EVENT, kind="CANDIDATE_UPDATE", artifact_id="a-upd",
+               inputs={"stage": "interviewing", "submittal_id": "s1"})
+    _run(handler, [FakeMessage(orjson.dumps(evt).decode(), offset=0)])
+
+    text = posts[0][2]["outputText"]
+    assert "interview stage" in text
+    assert "Hi Candidate" not in text and "on the role:" not in text
