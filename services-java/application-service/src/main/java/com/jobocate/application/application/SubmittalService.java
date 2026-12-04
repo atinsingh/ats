@@ -16,6 +16,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,10 +36,19 @@ public class SubmittalService {
     private final SubmittalJpaRepository submittals;
     private final ApplicationJpaRepository applications;
 
+    private final ApplicationEventPublisher events;
+
     public SubmittalService(
-            SubmittalJpaRepository submittals, ApplicationJpaRepository applications) {
+            SubmittalJpaRepository submittals,
+            ApplicationJpaRepository applications,
+            ApplicationEventPublisher events) {
         this.submittals = submittals;
         this.applications = applications;
+        this.events = events;
+    }
+
+    private void changed(SubmittalEntity s) {
+        events.publishEvent(new SubmittalChanged(s.getTenantId(), s.getId()));
     }
 
     public record CreateCommand(
@@ -176,6 +186,7 @@ public class SubmittalService {
         }
         s.approve(personUserId, Instant.now());
         s.setUpdatedByUserId(personUserId);
+        changed(s);
         return s;
     }
 
@@ -200,6 +211,7 @@ public class SubmittalService {
         }
         s.recordClientUpdate(next, text, Instant.now());
         s.setUpdatedByUserId(actorUserId);
+        changed(s);
         return s;
     }
 
@@ -217,6 +229,7 @@ public class SubmittalService {
         }
         s.withdraw(text);
         s.setUpdatedByUserId(actorUserId);
+        changed(s);
         return s;
     }
 

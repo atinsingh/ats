@@ -42,6 +42,22 @@ Server-only:
 - `SEARCH_GATEWAY_URL` — Go `search-gateway` base URL for `job-portal-web` `/api/search/jobs` proxy (e.g. `http://localhost:7070`).
 - `PORTAL_SEARCH_TENANT_ID` — Demo tenant UUID for local SERP; replace with session-derived tenant in production.
 
+## Bullhorn sync (application-service, IATS-244)
+
+Off unless `JOBOCATE_BULLHORN_ENABLED=true` and every value below is set. One firm per deployment
+for the pilot. Secrets come from the secret store.
+
+- `JOBOCATE_BULLHORN_TENANT_ID` — the pilot firm's Insyght tenant id. Only this firm syncs.
+- `JOBOCATE_BULLHORN_CLIENT_ID`, `JOBOCATE_BULLHORN_CLIENT_SECRET` — the OAuth client Bullhorn
+  Support issues for the firm (secret).
+- `JOBOCATE_BULLHORN_USERNAME`, `JOBOCATE_BULLHORN_PASSWORD` — the firm's dedicated Bullhorn API
+  user (secret).
+- `JOBOCATE_BULLHORN_LOGIN_INFO_URL` — defaults to Bullhorn's `loginInfo`; point at a stand-in in tests.
+- `JOBOCATE_BULLHORN_SUBSCRIPTION_ID` — event subscription name (default `insyght`).
+- `JOBOCATE_BULLHORN_POLL_DELAY_MS` — time between sync passes (default 60000).
+- `jobocate.bullhorn.status-map` — the firm's JobSubmission status words, e.g.
+  `Submitted=CLIENT_REVIEWING;Interview Scheduled=INTERVIEW;Offer Extended=OFFER;Client Rejected=CLIENT_PASSED`.
+
 ## Go services
 
 - Use `LOG_LEVEL` (`debug`, `info`, `warn`, `error`).

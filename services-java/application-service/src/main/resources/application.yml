@@ -54,6 +54,18 @@ jobocate:
       webhook-secret: ${JOBOCATE_CERTN_WEBHOOK_SECRET:}
       # Link to a case in Certn's portal, e.g. https://.../cases/{caseId}. Blank shows no link.
       case-url-template: ${JOBOCATE_CERTN_CASE_URL_TEMPLATE:}
+  bullhorn:
+    # IATS-244: two-way submittal sync with the pilot firm's Bullhorn. Off unless every value is set.
+    # Credentials come from the secret store, never Git.
+    enabled: ${JOBOCATE_BULLHORN_ENABLED:false}
+    tenant-id: ${JOBOCATE_BULLHORN_TENANT_ID:}
+    login-info-url: ${JOBOCATE_BULLHORN_LOGIN_INFO_URL:https://rest.bullhornstaffing.com/rest-services/loginInfo}
+    client-id: ${JOBOCATE_BULLHORN_CLIENT_ID:}
+    client-secret: ${JOBOCATE_BULLHORN_CLIENT_SECRET:}
+    username: ${JOBOCATE_BULLHORN_USERNAME:}
+    password: ${JOBOCATE_BULLHORN_PASSWORD:}
+    subscription-id: ${JOBOCATE_BULLHORN_SUBSCRIPTION_ID:insyght}
+    poll-delay-ms: ${JOBOCATE_BULLHORN_POLL_DELAY_MS:60000}
   outbox:
     poll-delay-ms: ${JOBOCATE_OUTBOX_POLL_DELAY_MS:1000}
     batch-size: ${JOBOCATE_OUTBOX_BATCH:50}

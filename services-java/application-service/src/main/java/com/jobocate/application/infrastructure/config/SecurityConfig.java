@@ -111,6 +111,9 @@ public class SecurityConfig {
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
+                                // IATS-244: Bullhorn sync settings and links are the firm's admins only.
+                                .requestMatchers("/api/v1/integrations/bullhorn", "/api/v1/integrations/bullhorn/**")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
                                 // Anything not listed above is closed until it is given its roles.
                                 .anyRequest()
                                 .denyAll());
