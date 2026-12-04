@@ -99,31 +99,9 @@ public class IntakeService {
             }
         }
 
-        UUID resumeId = UUID.randomUUID();
-        String key;
-        try {
-            key = storage.putObject(
-                    tenantId, profile.getId(), resumeId, mimeType, cmd.originalFilename(), cmd.bytes());
-        } catch (RuntimeException ex) {
-            throw new ResumeException(ResumeException.Kind.STORAGE_FAILURE, "resume could not be stored");
-        }
-
         Instant now = Instant.now();
-        ResumeEntity row = new ResumeEntity();
-        row.setId(resumeId);
-        row.setCandidateProfileId(profile.getId());
-        row.setTenantId(tenantId);
-        row.setOriginalFilename(cmd.originalFilename());
-        row.setMimeType(mimeType);
-        row.setSizeBytes(cmd.bytes().length);
-        row.setS3Key(key);
-        row.setSource(source);
-        row.setSourceDetail(trimTo(cmd.sourceDetail(), 128));
-        row.setJobId(cmd.jobId());
-        row.setReceivedAt(now);
-        row.setContentSha256(sha256);
-        row.markInProgress();
-        resumes.save(row);
+        ResumeEntity row = storeResume(tenantId, profile, cmd.originalFilename(), mimeType, cmd.bytes(),
+                sha256, source, cmd.sourceDetail(), cmd.jobId(), now);
 
         ConsentSource consentSource =
                 source == ResumeSource.IMPORT ? ConsentSource.IMPORT : ConsentSource.APPLY_FLOW;
@@ -133,7 +111,84 @@ public class IntakeService {
                 consentSource, cmd.userAgent(), now));
 
         events.publishResumeUploaded(row);
-        return new IntakeResult(profile.getId(), resumeId, existing.isEmpty(), false);
+        return new IntakeResult(profile.getId(), row.getId(), existing.isEmpty(), false);
+    }
+
+    /**
+     * Brings one row of the firm's archive into the vault: the person's profile, and their resume
+     * when the row has one. An existing profile (same email in this tenant) only gets empty fields
+     * filled, never overwritten. Imported people did not agree to anything through us, so no
+     * consent is recorded; the resume's IMPORT source drives the retention rules instead.
+     */
+    @Transactional
+    public ImportResult importRow(UUID tenantId, ImportCommand cmd) {
+        Objects.requireNonNull(tenantId, "tenantId");
+        String email = required(cmd.email(), "email").toLowerCase(Locale.ROOT);
+        if (!EMAIL.matcher(email).matches()) {
+            throw invalid("email is not valid");
+        }
+        String fullName = required(cmd.fullName(), "full name");
+        boolean hasFile = cmd.bytes() != null && cmd.bytes().length > 0;
+        String mimeType = hasFile ? checkFile(cmd.originalFilename(), cmd.mimeType(), cmd.bytes()) : null;
+
+        Optional<CandidateProfileEntity> existing = candidates.findByTenantAndEmail(tenantId, email);
+        CandidateProfileEntity profile =
+                existing.orElseGet(() -> newProfile(tenantId, email, fullName, cmd.phone()));
+        if (existing.isPresent() && blank(profile.getPhone())) profile.setPhone(trimTo(cmd.phone(), 64));
+        if (blank(profile.getHeadline())) profile.setHeadline(trimTo(cmd.headline(), 512));
+        if (blank(profile.getLocationCity())) profile.setLocationCity(trimTo(cmd.city(), 128));
+        if (blank(profile.getLocationRegion())) profile.setLocationRegion(trimTo(cmd.region(), 128));
+        if (blank(profile.getLocationCountry())) profile.setLocationCountry(trimTo(cmd.country(), 64));
+
+        if (!hasFile) {
+            return new ImportResult(profile.getId(), existing.isEmpty(), null, false);
+        }
+        String sha256 = sha256(cmd.bytes());
+        Optional<ResumeEntity> same =
+                resumes.findFirstByTenantIdAndCandidateProfileIdAndContentSha256(
+                        tenantId, profile.getId(), sha256);
+        if (same.isPresent()) {
+            return new ImportResult(profile.getId(), existing.isEmpty(), same.get().getId(), true);
+        }
+        ResumeEntity row = storeResume(tenantId, profile, cmd.originalFilename(), mimeType, cmd.bytes(),
+                sha256, ResumeSource.IMPORT, cmd.batchLabel(), null, Instant.now());
+        events.publishResumeUploaded(row);
+        return new ImportResult(profile.getId(), existing.isEmpty(), row.getId(), false);
+    }
+
+    private ResumeEntity storeResume(
+            UUID tenantId,
+            CandidateProfileEntity profile,
+            String filename,
+            String mimeType,
+            byte[] bytes,
+            String sha256,
+            ResumeSource source,
+            String sourceDetail,
+            UUID jobId,
+            Instant now) {
+        UUID resumeId = UUID.randomUUID();
+        String key;
+        try {
+            key = storage.putObject(tenantId, profile.getId(), resumeId, mimeType, filename, bytes);
+        } catch (RuntimeException ex) {
+            throw new ResumeException(ResumeException.Kind.STORAGE_FAILURE, "resume could not be stored");
+        }
+        ResumeEntity row = new ResumeEntity();
+        row.setId(resumeId);
+        row.setCandidateProfileId(profile.getId());
+        row.setTenantId(tenantId);
+        row.setOriginalFilename(filename);
+        row.setMimeType(mimeType);
+        row.setSizeBytes(bytes.length);
+        row.setS3Key(key);
+        row.setSource(source);
+        row.setSourceDetail(trimTo(sourceDetail, 128));
+        row.setJobId(jobId);
+        row.setReceivedAt(now);
+        row.setContentSha256(sha256);
+        row.markInProgress();
+        return resumes.save(row);
     }
 
     private CandidateProfileEntity newProfile(
@@ -249,4 +304,24 @@ public class IntakeService {
      */
     public record IntakeResult(
             UUID candidateProfileId, UUID resumeId, boolean profileCreated, boolean replayed) {}
+
+    public record ImportCommand(
+            String fullName,
+            String email,
+            String phone,
+            String headline,
+            String city,
+            String region,
+            String country,
+            String batchLabel,
+            String originalFilename,
+            String mimeType,
+            byte[] bytes) {}
+
+    /**
+     * @param resumeId the kept resume, or null when the row had none
+     * @param resumeAlreadyKept true when this exact file was already in the vault for this person
+     */
+    public record ImportResult(
+            UUID candidateProfileId, boolean profileCreated, UUID resumeId, boolean resumeAlreadyKept) {}
 }
