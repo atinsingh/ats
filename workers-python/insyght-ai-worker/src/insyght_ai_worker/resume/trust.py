@@ -66,6 +66,10 @@ _STOP = frozenset(
 )
 REPEAT_ON_LINE_MIN = 4
 LIST_ITEMS_MIN = 40
+# A skills list that names three or more of its items twice ("Java, Kafka, AWS, Java, Kafka, AWS").
+DUPLICATE_ITEMS_MIN = 3
+# The same word three times in a row ("expert expert expert").
+_RUN = re.compile(r"\b([A-Za-z][A-Za-z+#]{2,})(?:[\s,]+\1\b){2,}", re.IGNORECASE)
 _EMAIL = re.compile(r"[a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})")
 DISPOSABLE_DOMAINS = frozenset({
     "mailinator.com", "guerrillamail.com", "10minutemail.com", "temp-mail.org", "yopmail.com",
@@ -264,7 +268,24 @@ def _stuffing(lines: list[str]) -> list[Signal]:
             out.append(Signal(
                 "KEYWORD_STUFFING", "low", "One line lists 40 or more terms, which often means copied keywords.",
                 [no], _excerpt(line)))
+        elif (dupes := _duplicate_items(line)) >= DUPLICATE_ITEMS_MIN:
+            out.append(Signal(
+                "KEYWORD_STUFFING", "low", f"{dupes} terms are listed more than once on one line.",
+                [no], _excerpt(line)))
+        elif m := _RUN.search(line):
+            out.append(Signal(
+                "KEYWORD_STUFFING", "low", f'"{m.group(1).lower()}" is repeated three or more times in a row.',
+                [no], _excerpt(line)))
     return out
+
+
+def _duplicate_items(line: str) -> int:
+    """How many distinct items of a comma (or similar) list appear more than once."""
+    items = [i.strip().lower().rstrip(".") for i in re.split(r"[,|;•]", line)]
+    items = [i.split(":")[-1].strip() for i in items if i.strip()]
+    if len(items) < 2 * DUPLICATE_ITEMS_MIN:
+        return 0
+    return sum(1 for n in Counter(i for i in items if i).values() if n > 1)
 
 
 def _contacts(lines: list[str]) -> list[Signal]:
