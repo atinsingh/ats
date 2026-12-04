@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SubmittalService {
 
     static final int MAX_LIMIT = 500;
-    static final int MAX_NOTE = 280;
+    public static final int MAX_NOTE = 280;
     static final int MAX_CHANNEL = 64;
 
     private final SubmittalJpaRepository submittals;

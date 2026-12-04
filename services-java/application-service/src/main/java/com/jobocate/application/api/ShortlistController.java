@@ -1,0 +1,51 @@
+package com.jobocate.application.api;
+
+import com.jobocate.application.application.ShortlistService;
+import com.jobocate.application.application.ShortlistService.CreateCommand;
+import com.jobocate.application.application.ShortlistService.Created;
+import com.jobocate.application.application.ShortlistService.LinkSummary;
+import com.jobocate.platform.security.UserContext;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * IATS-239: recruiter side of client shortlist links. Under /api/v1/submittals so it takes the
+ * submittal roles in SecurityConfig. The token is returned once, at creation.
+ */
+@RestController
+@RequestMapping("/api/v1/submittals/shortlists")
+public class ShortlistController {
+
+    private final ShortlistService service;
+
+    public ShortlistController(ShortlistService service) {
+        this.service = service;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public Created create(@RequestBody CreateCommand body) {
+        return service.create(body, UserContext.currentUserOrNull());
+    }
+
+    @GetMapping
+    public List<LinkSummary> list(@RequestParam(name = "jobId", required = false) UUID jobId) {
+        return service.list(jobId);
+    }
+
+    @PostMapping("/{id}/revoke")
+    public ResponseEntity<Void> revoke(@PathVariable("id") UUID id) {
+        service.revoke(id);
+        return ResponseEntity.noContent().build();
+    }
+}
