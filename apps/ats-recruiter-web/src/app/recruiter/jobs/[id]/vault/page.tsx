@@ -4,6 +4,12 @@ import { ErrorBanner, MissingConfig, RecruiterShell } from '../../../../../compo
 import { VaultRanker } from '../../../../../components/vault/VaultRanker';
 import { readRecruiterConfig } from '../../../../../lib/recruiter-config';
 import { initialSkills } from '../../../../../lib/vault/vault';
+import { assignmentNotes, type AssignmentNote } from '../../../../../lib/vault/assignment';
+import { localDay } from '../../../../../lib/interviews/interviews';
+import { recruiterClient } from '../../../../../lib/submittals/names';
+
+/** Representative firm setting until firm settings exist. */
+const FIRM_TIME_ZONE = 'America/Toronto';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +43,17 @@ export default async function JobVaultPage({ params }: { params: Promise<{ id: s
     );
   }
 
+  // IATS-235: who is out on assignment, so a contractor rolling off can be redeployed first.
+  let assignments: Record<string, AssignmentNote> = {};
+  if (cfg.applicationServiceUrl) {
+    try {
+      const rows = await recruiterClient(cfg, cfg.applicationServiceUrl).placements.list(500);
+      assignments = assignmentNotes(rows, localDay(new Date(), FIRM_TIME_ZONE));
+    } catch {
+      // Without placements the ranking still works; it just cannot say who is on assignment.
+    }
+  }
+
   return (
     <RecruiterShell
       hideNewJob
@@ -57,6 +74,7 @@ export default async function JobVaultPage({ params }: { params: Promise<{ id: s
         userId={cfg.recruiterUserId}
         initial={initialSkills(job.skills)}
         initialMinYears={job.experienceMinYears ?? null}
+        assignments={assignments}
       />
     </RecruiterShell>
   );
