@@ -1,0 +1,175 @@
+package com.jobocate.candidate.application;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Trust Score for one candidate (IATS-205): checks across the firm's own database plus the resume
+ * text signals from the parser (IATS-204). Every signal carries its reason and evidence. The level
+ * is advice for a person; nothing is rejected, hidden or ranked down on it.
+ */
+@Service
+public class TrustService {
+
+    public static final String DISCLAIMER =
+            "These are reasons to look closer, not a verdict. A person decides; nothing is rejected automatically.";
+    static final int BURST_JOBS = 10;
+
+    private static final Map<String, Integer> ORDER = Map.of("high", 0, "medium", 1, "low", 2, "info", 3);
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public TrustService(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public record Signal(
+            String code,
+            String severity,
+            String reason,
+            String source,
+            UUID resumeId,
+            List<Integer> lines,
+            String excerpt,
+            List<UUID> relatedCandidateIds) {}
+
+    public record TrustReport(UUID candidateProfileId, String level, List<Signal> signals, String note) {}
+
+    @Transactional(readOnly = true)
+    public TrustReport report(UUID tenantId, UUID candidateId) {
+        MapSqlParameterSource p = new MapSqlParameterSource("t", tenantId).addValue("c", candidateId);
+        Integer found = jdbc.queryForObject(
+                "SELECT count(*) FROM candidate_profiles WHERE id = :c AND tenant_id = :t AND deleted_at IS NULL", p, Integer.class);
+        if (found == null || found == 0) {
+            throw new PrivacyException(PrivacyException.Kind.CANDIDATE_NOT_FOUND, "candidate not found");
+        }
+        List<Signal> signals = new ArrayList<>();
+        signals.addAll(sharedFile(p));
+        signals.addAll(sharedPhone(p));
+        signals.addAll(resumeEmailOfSomeoneElse(p));
+        signals.addAll(burst(p));
+        signals.addAll(textSignals(p));
+        signals.sort(Comparator.comparingInt((Signal s) -> ORDER.getOrDefault(s.severity(), 9)));
+        return new TrustReport(candidateId, level(signals), signals, DISCLAIMER);
+    }
+
+    static String level(List<Signal> signals) {
+        long high = signals.stream().filter(s -> "high".equals(s.severity())).count();
+        long medium = signals.stream().filter(s -> "medium".equals(s.severity())).count();
+        long low = signals.stream().filter(s -> "low".equals(s.severity())).count();
+        if (high > 0) return "HIGH";
+        if (medium > 0 || low >= 3) return "MEDIUM";
+        if (low > 0) return "LOW";
+        return "NONE_FOUND";
+    }
+
+    private List<Signal> sharedFile(MapSqlParameterSource p) {
+        List<UUID> others = jdbc.queryForList(
+                """
+                SELECT DISTINCT o.candidate_profile_id FROM resumes mine
+                  JOIN resumes o ON o.tenant_id = mine.tenant_id AND o.content_sha256 = mine.content_sha256
+                                AND o.candidate_profile_id <> mine.candidate_profile_id
+                 WHERE mine.tenant_id = :t AND mine.candidate_profile_id = :c AND mine.content_sha256 IS NOT NULL
+                """,
+                p, UUID.class);
+        return others.isEmpty() ? List.of() : List.of(database(
+                "SHARED_RESUME_FILE", "high",
+                "The exact same resume file is also kept under " + people(others.size()) + " in your database.",
+                others));
+    }
+
+    private List<Signal> sharedPhone(MapSqlParameterSource p) {
+        List<UUID> others = jdbc.queryForList(
+                """
+                SELECT o.id FROM candidate_profiles me
+                  JOIN candidate_profiles o ON o.tenant_id = me.tenant_id AND o.id <> me.id AND o.deleted_at IS NULL
+                   AND right(regexp_replace(o.phone, '\\D', '', 'g'), 10) = right(regexp_replace(me.phone, '\\D', '', 'g'), 10)
+                   AND lower(o.full_name) <> lower(me.full_name)
+                 WHERE me.id = :c AND me.tenant_id = :t AND length(regexp_replace(coalesce(me.phone, ''), '\\D', '', 'g')) >= 7
+                """,
+                p, UUID.class);
+        return others.isEmpty() ? List.of() : List.of(database(
+                "SHARED_PHONE", "medium",
+                "The same phone number is used by " + people(others.size()) + " with a different name.",
+                others));
+    }
+
+    private List<Signal> resumeEmailOfSomeoneElse(MapSqlParameterSource p) {
+        List<UUID> others = jdbc.queryForList(
+                """
+                SELECT DISTINCT o.id FROM resumes r
+                  JOIN resume_parsed_fields f ON f.resume_id = r.id
+                  JOIN candidate_profiles o ON o.tenant_id = r.tenant_id AND o.id <> r.candidate_profile_id
+                   AND o.deleted_at IS NULL AND lower(o.email) = lower(f.email)
+                 WHERE r.tenant_id = :t AND r.candidate_profile_id = :c AND f.email IS NOT NULL
+                """,
+                p, UUID.class);
+        return others.isEmpty() ? List.of() : List.of(database(
+                "RESUME_EMAIL_BELONGS_TO_OTHER", "medium",
+                "The email written in the resume belongs to " + people(others.size()) + " in your database.",
+                others));
+    }
+
+    private List<Signal> burst(MapSqlParameterSource p) {
+        Integer jobs = jdbc.queryForObject(
+                """
+                SELECT coalesce(max(n), 0) FROM (
+                  SELECT count(DISTINCT b.job_id) AS n FROM resumes a
+                    JOIN resumes b ON b.tenant_id = a.tenant_id AND b.candidate_profile_id = a.candidate_profile_id
+                     AND b.job_id IS NOT NULL AND b.received_at BETWEEN a.received_at AND a.received_at + interval '24 hours'
+                   WHERE a.tenant_id = :t AND a.candidate_profile_id = :c
+                   GROUP BY a.id) w
+                """,
+                p, Integer.class);
+        return jobs != null && jobs >= BURST_JOBS ? List.of(database(
+                "APPLICATION_BURST", "low",
+                "Applied to " + jobs + " different jobs within 24 hours.", List.of())) : List.of();
+    }
+
+    private List<Signal> textSignals(MapSqlParameterSource p) {
+        return jdbc.query(
+                """
+                SELECT r.id AS resume_id, s->>'code' AS code, s->>'severity' AS severity, s->>'reason' AS reason,
+                       s->>'excerpt' AS excerpt, (s->'lines')::text AS lines
+                  FROM resumes r
+                  JOIN resume_parsed_fields f ON f.resume_id = r.id
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(f.structured->'trust_signals') = 'array'
+                            THEN f.structured->'trust_signals' ELSE '[]'::jsonb END) s
+                 WHERE r.tenant_id = :t AND r.candidate_profile_id = :c
+                """,
+                p,
+                (rs, i) -> new Signal(
+                        rs.getString("code"),
+                        ORDER.containsKey(rs.getString("severity")) ? rs.getString("severity") : "info",
+                        rs.getString("reason"),
+                        "RESUME_TEXT",
+                        rs.getObject("resume_id", UUID.class),
+                        lines(rs.getString("lines")),
+                        rs.getString("excerpt"),
+                        List.of()));
+    }
+
+    private static Signal database(String code, String severity, String reason, List<UUID> others) {
+        return new Signal(code, severity, reason, "DATABASE", null, List.of(), null, others);
+    }
+
+    private static String people(int n) {
+        return n == 1 ? "1 other person" : n + " other people";
+    }
+
+    static List<Integer> lines(String json) {
+        if (json == null) return List.of();
+        String inner = json.replaceAll("[\\[\\]\\s]", "");
+        if (inner.isEmpty()) return List.of();
+        return Arrays.stream(inner.split(",")).filter(x -> x.matches("\\d{1,6}")).map(Integer::valueOf).toList();
+    }
+}
