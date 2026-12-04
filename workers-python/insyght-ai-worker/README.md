@@ -9,6 +9,12 @@ The one Python worker (ADR-0001, IATS-151). It replaces `resume-parser-worker`, 
 | `embed` | `jobocate.embedding.request` (`jobocate-embedding-worker`) | `jobocate.embedding.ready` | `AiGateway.embed` |
 | `generate_artifact` | `jobocate.ai.artifact.events` (`jobocate-ai-artifact-worker`) | POST to application-service `/internal/v1/ai-artifacts/{id}/result` or `/failure` | `AiGateway.generate_artifact` |
 
+`parse_resume` reads PDF and .docx files (paragraphs, tables, headers and footers) with pypdf and python-docx,
+which are required dependencies. The format comes from the file's bytes. A file it can't read (scanned PDF with
+no text layer, old .doc, damaged file, storage error) is sent as a failed parse with a plain-English reason, so the
+resume shows as FAILED rather than as parsed with nothing in it. Event ids are stable per resume, parser version
+and outcome, so replays are dropped by candidate-service. OCR for scanned PDFs is not built yet.
+
 Handlers never call a model provider directly. They call `gateway.AiGateway`. Until the AI gateway (IATS-104) exists,
 the only implementation is `StubGateway`, which returns deterministic output and needs no keys or network.
 Generated artifacts are drafts for a recruiter to review; this worker never rejects, advances or contacts a candidate.

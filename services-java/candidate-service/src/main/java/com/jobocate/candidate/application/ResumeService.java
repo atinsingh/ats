@@ -143,10 +143,25 @@ public class ResumeService {
         return parsedFields.findByResumeId(resumeId);
     }
 
-    /** Called by Kafka listener / internal HTTP endpoint with parser output. */
+    /** Called by the internal HTTP endpoint with parser output (no tenant in the callback). */
     @Transactional
     public void recordParsedFields(
             UUID eventId, UUID resumeId, ResumeParsedFieldsEntity proposed, boolean failed, String error) {
+        recordParsedFields(eventId, null, resumeId, proposed, failed, error);
+    }
+
+    /**
+     * Called by the Kafka listener with parser output. When the event names a tenant, it must be the
+     * resume's tenant; otherwise the event is dropped so one tenant's parse can't land on another's resume.
+     */
+    @Transactional
+    public void recordParsedFields(
+            UUID eventId,
+            UUID eventTenantId,
+            UUID resumeId,
+            ResumeParsedFieldsEntity proposed,
+            boolean failed,
+            String error) {
         if (eventId != null && processedEvents.existsByEventId(eventId)) {
             log.debug("Resume parser event {} already applied; skipping", eventId);
             return;
@@ -154,6 +169,10 @@ public class ResumeService {
         ResumeEntity row = resumes.findById(resumeId).orElse(null);
         if (row == null) {
             log.warn("Parser callback for unknown resume {}", resumeId);
+            return;
+        }
+        if (eventTenantId != null && !eventTenantId.equals(row.getTenantId())) {
+            log.warn("Parser event {} tenant does not match resume {}; dropped", eventId, resumeId);
             return;
         }
         if (failed) {
