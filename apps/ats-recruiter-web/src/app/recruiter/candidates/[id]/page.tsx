@@ -14,10 +14,19 @@ import {
 } from '../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { callNoteViews, type CallNoteView } from '../../../../lib/calls/call-notes';
+import { canOfferIdentityCheck, identitySummary, type Check, type Tone } from '../../../../lib/checks/checks';
 import { CallNotes } from './call-notes';
 import { ApplicationStatusActions } from './status-actions';
 
 export const dynamic = 'force-dynamic';
+
+const IDENTITY_TONE: Record<Tone, string> = {
+  ok: 'bg-success-soft text-success',
+  warning: 'bg-warning-soft text-warning',
+  danger: 'bg-danger-soft text-danger',
+  info: 'bg-info-soft text-info',
+  muted: 'bg-muted text-muted-foreground',
+};
 
 export default async function CandidateDetailPage({
   params,
@@ -85,6 +94,20 @@ export default async function CandidateDetailPage({
     }
   }
 
+  // Identity check status for this application (IATS-248). Extra: the page shows without it.
+  let identity: { text: string; tone: Tone; active: boolean } | null = null;
+  if (application && cfg.applicationServiceUrl) {
+    try {
+      const res = await fetch(
+        `${cfg.applicationServiceUrl.replace(/\/$/, '')}/api/v1/background-checks?applicationId=${application.id}&limit=20`,
+        { headers: cfg.headers, cache: 'no-store' },
+      );
+      if (res.ok) identity = identitySummary((await res.json()) as Check[]);
+    } catch {
+      identity = null;
+    }
+  }
+
   if (!candidate) {
     return (
       <RecruiterShell title="Candidate not found">
@@ -108,6 +131,14 @@ export default async function CandidateDetailPage({
               className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
             >
               Background check
+            </Link>
+          ) : null}
+          {application && canOfferIdentityCheck(application.status) && !identity?.active ? (
+            <Link
+              href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}&identity=1`}
+              className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              Verify identity
             </Link>
           ) : null}
           {application ? (
@@ -150,6 +181,16 @@ export default async function CandidateDetailPage({
                   View pipeline →
                 </Link>
               </div>
+              {identity ? (
+                <p className={`mt-2 inline-block rounded-full px-2 py-0.5 text-caption ${IDENTITY_TONE[identity.tone]}`}>
+                  {identity.text}
+                </p>
+              ) : application && canOfferIdentityCheck(application.status) ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Identity not checked yet. Before the final interview you can ask Certn to confirm this is the
+                  person who applied.
+                </p>
+              ) : null}
               <p className="mt-1 text-sm text-muted-foreground">
                 Job:{' '}
                 <Link
