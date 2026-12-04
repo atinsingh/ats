@@ -50,7 +50,10 @@ function Section({
           Export CSV
         </Button>
       </div>
-      <div className="overflow-x-auto">{children}</div>
+      {/* Focusable so keyboard users can scroll a wide table (IATS-246). */}
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
+        {children}
+      </div>
     </section>
   );
 }

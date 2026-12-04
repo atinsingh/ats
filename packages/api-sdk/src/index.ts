@@ -7,6 +7,11 @@ export type JobocateClientOptions = {
   getCandidateId?: () => string | undefined | Promise<string | undefined>;
   /** When set, sends `X-Jobocate-User-Id` so the service records who acted (local dev shim). */
   getUserId?: () => string | undefined | Promise<string | undefined>;
+  /**
+   * Lets small requests finish after the page is left or closed (fetch `keepalive`). Use it only
+   * for clients that send small JSON bodies, such as Review queue decisions.
+   */
+  keepalive?: boolean;
 };
 
 export type SearchGatewayClientOptions = {
@@ -670,7 +675,11 @@ export function createJobocateClient(options: JobocateClientOptions) {
       headers.set('X-Jobocate-User-Id', userId);
     }
 
-    const res = await fetch(`${baseUrl}${path}`, { ...init, headers });
+    const res = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers,
+      ...(options.keepalive ? { keepalive: true } : {}),
+    });
     const text = await res.text();
     if (!res.ok) {
       throw new JobocateHttpError(`HTTP ${res.status}`, res.status, text);
