@@ -13,6 +13,7 @@ import {
   StatusPill,
 } from '../../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../../lib/recruiter-config';
+import { jobDate, sourceLabel } from '../../../../../lib/jobs/display';
 import {
   applicantsFitRequest,
   fitLine,
@@ -20,6 +21,9 @@ import {
   sortApplicants,
 } from '../../../../../lib/applicants/applicants';
 import { trustText, type FitResult } from '../../../../../lib/vault/vault';
+
+/** Representative firm setting until firm settings exist. */
+const FIRM_TIME_ZONE = 'America/Toronto';
 
 export const dynamic = 'force-dynamic';
 
@@ -201,7 +205,7 @@ function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<stri
                       {applicantName(a, fits.get(a.candidateProfileId))}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Applied {new Date(a.appliedAt).toLocaleDateString()}
+                      Applied {jobDate(a.appliedAt, FIRM_TIME_ZONE)}
                     </p>
                     {fitLine(fits.get(a.candidateProfileId)) ? (
                       <p className="mt-1 text-xs text-foreground">{fitLine(fits.get(a.candidateProfileId))}</p>
@@ -269,9 +273,9 @@ function ApplicantsTable({
               <td className="px-4 py-3">
                 <TrustChip f={fits.get(a.candidateProfileId)} />
               </td>
-              <td className="px-4 py-3 text-foreground">{a.source ?? '—'}</td>
+              <td className="px-4 py-3 text-foreground">{sourceLabel(a.source)}</td>
               <td className="px-4 py-3 text-foreground">
-                {new Date(a.appliedAt).toLocaleDateString()}
+                {jobDate(a.appliedAt, FIRM_TIME_ZONE)}
               </td>
               <td className="px-4 py-3">
                 <StatusPill status={a.status} />

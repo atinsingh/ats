@@ -85,11 +85,11 @@ public class SecurityConfig {
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
-                                // IATS-224: a candidate may submit their own application; reading the
-                                // firm's applications and changing their stage is recruiter work only.
+                                // IATS-224/246: candidates apply through the apply link (intake),
+                                // where the server works out who they are. This route takes the
+                                // profile from the body, so it is recruiter work only.
                                 .requestMatchers(HttpMethod.POST, "/api/v1/applications")
                                 .hasAnyRole(
-                                        Role.CANDIDATE.name(),
                                         Role.RECRUITER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())

@@ -8,6 +8,7 @@ import {
   StatusPill,
 } from '../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
+import { employmentLabel } from '../../../lib/jobs/display';
 
 type SP = { status?: string };
 
@@ -109,7 +110,7 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
                   <td className="px-4 py-3 text-foreground">
                     {j.location ?? composeLocation(j) ?? '—'}
                   </td>
-                  <td className="px-4 py-3 text-foreground">{j.employmentType ?? '—'}</td>
+                  <td className="px-4 py-3 text-foreground">{employmentLabel(j.employmentType)}</td>
                   <td className="px-4 py-3">
                     <StatusPill status={j.status} />
                   </td>

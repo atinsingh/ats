@@ -175,7 +175,7 @@ export function AgentsBoard({
             </p>
           </div>
           {own.length ? (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Recent runs of the ${agent.name}`}>
               <table className="w-full min-w-[620px] text-sm">
                 <caption className="sr-only">Recent runs of the {agent.name}.</caption>
                 <thead>

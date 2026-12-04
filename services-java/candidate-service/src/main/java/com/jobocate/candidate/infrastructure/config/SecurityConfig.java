@@ -36,11 +36,21 @@ public class SecurityConfig {
                                 .hasRole(Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/me/**", "/api/v1/candidates/me/**")
                                 .hasRole(Role.CANDIDATE.name())
-                                .requestMatchers(HttpMethod.POST, "/api/v1/privacy/requests/*/erase", "/api/v1/privacy/retention/purge")
-                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
+                                // IATS-246: erasing, exporting a full dossier and declining a
+                                // request are for the firm's admins; recruiters log and track them.
+                                .requestMatchers(HttpMethod.POST, "/api/v1/privacy/requests/*/erase", "/api/v1/privacy/requests/*/decline", "/api/v1/privacy/retention/purge")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.COMPLIANCE_ADMIN.name(), Role.SUPER_ADMIN.name())
+                                .requestMatchers(HttpMethod.GET, "/api/v1/privacy/requests/*/export")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.COMPLIANCE_ADMIN.name(), Role.SUPER_ADMIN.name())
                                 .requestMatchers(HttpMethod.PUT, "/api/v1/privacy/retention")
-                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
-                                .requestMatchers("/api/v1/candidates/**", "/api/v1/imports/**", "/api/v1/privacy/**", "/api/v1/fit/**", "/api/v1/reports/**")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.COMPLIANCE_ADMIN.name(), Role.SUPER_ADMIN.name())
+                                .requestMatchers("/api/v1/privacy/**")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.COMPLIANCE_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
+                                .requestMatchers("/api/v1/candidates/**", "/api/v1/imports/**", "/api/v1/fit/**", "/api/v1/reports/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),
                                         Role.HIRING_MANAGER.name(),

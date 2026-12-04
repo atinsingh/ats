@@ -7,7 +7,11 @@ import {
   StatusPill,
 } from '../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
+import { applyLink, employmentLabel, jobDate, remoteLabel } from '../../../../lib/jobs/display';
+import { ApplyLinkPanel } from './apply-link';
 import { JobActions } from './job-actions';
+
+const FIRM_TIME_ZONE = 'America/Toronto';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +64,8 @@ export default async function JobDetailPage({
       </RecruiterShell>
     );
   }
+
+  const link = applyLink(cfg.jobPortalUrl, job.id, job.status);
 
   return (
     <RecruiterShell
@@ -123,8 +129,8 @@ export default async function JobDetailPage({
             <h2 className="text-base font-semibold">Details</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <Row label="Status" value={<StatusPill status={job.status} />} />
-              <Row label="Employment" value={job.employmentType ?? '—'} />
-              <Row label="Remote" value={job.remotePolicy ?? '—'} />
+              <Row label="Employment" value={employmentLabel(job.employmentType)} />
+              <Row label="Remote" value={remoteLabel(job.remotePolicy)} />
               <Row
                 label="Salary"
                 value={
@@ -144,10 +150,11 @@ export default async function JobDetailPage({
               <Row label="Slug" value={job.slug ?? '—'} />
               <Row
                 label="Published"
-                value={job.publishedAt ? new Date(job.publishedAt).toLocaleDateString() : '—'}
+                value={jobDate(job.publishedAt, FIRM_TIME_ZONE)}
               />
             </dl>
           </div>
+          {link ? <ApplyLinkPanel url={link} /> : null}
           <JobActions
             apiBase={cfg.browser.job}
             tenantId={cfg.tenantId}

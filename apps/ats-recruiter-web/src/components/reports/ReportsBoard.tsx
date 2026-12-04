@@ -50,7 +50,10 @@ function Section({
           Export CSV
         </Button>
       </div>
-      <div className="overflow-x-auto">{children}</div>
+      {/* Focusable so keyboard users can scroll a wide table (IATS-246). */}
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -103,7 +106,8 @@ export function ReportsBoard({
       >
         <table className="w-full min-w-[480px] text-sm">
           <caption className="sr-only">
-            Candidates at each stage, with the share kept from the stage before.
+            Candidates at each stage, with the share kept from the stage before. A dash means the
+            stage has more people than the one before it, because some skip a step.
           </caption>
           <thead>
             <tr className="border-b border-border text-left text-caption text-muted-foreground">

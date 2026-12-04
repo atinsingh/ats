@@ -177,6 +177,8 @@ services:
       RECRUITER_OIDC_ISSUER: ${PUBLIC_KEYCLOAK_URL:-http://localhost:8180}/realms/insyght
       RECRUITER_OIDC_BACKCHANNEL_ISSUER: http://keycloak:8180/realms/insyght
       RECRUITER_APP_URL: ${PUBLIC_RECRUITER_URL:-http://localhost:3001}
+      # Apply links, interview booking and scorecard links point at the public portal (IATS-246).
+      NEXT_PUBLIC_JOB_PORTAL_URL: ${PUBLIC_PORTAL_URL:-http://localhost:3000}
       RECRUITER_SESSION_SECRET: ${RECRUITER_SESSION_SECRET:?set RECRUITER_SESSION_SECRET in infra/test-env/.env}
     ports: ["${RECRUITER_BIND:-127.0.0.1}:3001:3001"]
 

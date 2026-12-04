@@ -5,9 +5,9 @@ import './globals.css';
 const sans = Inter({ subsets: ['latin'], display: 'swap' });
 
 export const metadata: Metadata = {
-  title: 'Jobocate — AI job search',
-  description:
-    'Find matching jobs, tailor applications with human review, and land interviews faster.',
+  // IATS-246: the public portal carries the Insyght name; pages set their own titles.
+  title: 'Insyght',
+  description: 'Apply for jobs with staffing firms that use Insyght.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

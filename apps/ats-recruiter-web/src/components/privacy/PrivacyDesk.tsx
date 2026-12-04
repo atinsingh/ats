@@ -42,13 +42,18 @@ type Props = {
   initialRule: RetentionRule | null;
   initialDue: DueCandidate[];
   prefill: { id: string; name: string } | null;
+  /**
+   * Firm admins export, erase and decline (IATS-246). Others log and track requests, so the
+   * buttons they cannot use are not shown.
+   */
+  canDecide?: boolean;
 };
 
 /**
  * Access and deletion requests, plus the firm's retention rule. Every step here is taken by a
  * person; erasing and purging need a typed confirmation because they cannot be undone.
  */
-export function PrivacyDesk({ baseUrl, tenantId, userId, initialRequests, initialRule, initialDue, prefill }: Props) {
+export function PrivacyDesk({ baseUrl, tenantId, userId, initialRequests, initialRule, initialDue, prefill, canDecide = true }: Props) {
   const base = baseUrl.replace(/\/$/, '');
   const headers = { 'X-Jobocate-Tenant-Id': tenantId, 'X-Jobocate-User-Id': userId };
   const [requests, setRequests] = useState(initialRequests);
@@ -98,7 +103,7 @@ export function PrivacyDesk({ baseUrl, tenantId, userId, initialRequests, initia
   }
 
   async function exportData(r: PrivacyRequest) {
-    const res = await call(r.id, `/api/v1/privacy/requests/${r.id}/export`, { method: 'GET' });
+    const res = await call(r.id, `/api/v1/privacy/requests/${r.id}/export`, { method: 'GET' }, true);
     if (!res) return;
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement('a');
@@ -118,10 +123,12 @@ export function PrivacyDesk({ baseUrl, tenantId, userId, initialRequests, initia
   }
 
   async function decline(r: PrivacyRequest, reason: string) {
-    const res = await call(r.id, `/api/v1/privacy/requests/${r.id}/decline`, {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
-    });
+    const res = await call(
+      r.id,
+      `/api/v1/privacy/requests/${r.id}/decline`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+      true,
+    );
     if (!res) return;
     setNotice('The request is declined and your reason is recorded.');
     await reload();
@@ -212,6 +219,7 @@ export function PrivacyDesk({ baseUrl, tenantId, userId, initialRequests, initia
                 key={r.id}
                 r={r}
                 busy={busy === r.id}
+                canDecide={canDecide}
                 onExport={() => exportData(r)}
                 onErase={() => erase(r)}
                 onDecline={(reason) => decline(r, reason)}
@@ -287,12 +295,14 @@ export function PrivacyDesk({ baseUrl, tenantId, userId, initialRequests, initia
 function RequestRow({
   r,
   busy,
+  canDecide,
   onExport,
   onErase,
   onDecline,
 }: {
   r: PrivacyRequest;
   busy: boolean;
+  canDecide: boolean;
   onExport: () => void;
   onErase: () => void;
   onDecline: (reason: string) => void;
@@ -318,7 +328,10 @@ function RequestRow({
         {r.requesterContact ? <> · <span className="break-all">{r.requesterContact}</span></> : null}
       </p>
       {r.note ? <p className="break-words text-sm">{r.note}</p> : null}
-      {actions.length > 0 && mode === '' ? (
+      {!canDecide && actions.length > 0 ? (
+        <p className="text-sm text-muted-foreground">A firm administrator answers this request.</p>
+      ) : null}
+      {canDecide && actions.length > 0 && mode === '' ? (
         <div className="flex flex-wrap gap-2">
           {actions.includes('export') ? <Button disabled={busy} onClick={onExport}>Download their data</Button> : null}
           {actions.includes('erase') ? (

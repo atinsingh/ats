@@ -99,3 +99,12 @@ export function dateText(iso: string | null): string {
     ? ''
     : d.toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'America/Toronto' });
 }
+
+/**
+ * Whether this person may export, erase or decline (IATS-246). Local demo mode has no session, so
+ * no roles: the buttons stay and the service decides.
+ */
+export function canDecidePrivacy(roles: readonly string[] | null | undefined): boolean {
+  if (!roles) return true;
+  return roles.some((r) => r === 'TENANT_ADMIN' || r === 'COMPLIANCE_ADMIN' || r === 'SUPER_ADMIN');
+}

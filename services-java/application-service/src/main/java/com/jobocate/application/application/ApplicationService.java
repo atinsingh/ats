@@ -69,7 +69,17 @@ public class ApplicationService {
                     applications.findByTenantIdAndSubmittedViaIdempotencyKey(
                             tenant, cmd.idempotencyKey());
             if (prior.isPresent()) {
-                return prior.get();
+                ApplicationEntity original = prior.get();
+                // IATS-246: a replay only returns the application it made. The same key with
+                // another job or person is a client bug or a probe, never someone else's record.
+                if (!original.getJobId().equals(cmd.jobId())
+                        || !original.getCandidateProfileId().equals(cmd.candidateProfileId())) {
+                    throw new ApplicationException(
+                            ApplicationErrorCodes.IDEMPOTENCY_KEY_REUSED,
+                            HttpStatus.CONFLICT,
+                            "This idempotency key was already used for a different application");
+                }
+                return original;
             }
         }
 

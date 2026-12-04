@@ -5,6 +5,7 @@ import {
   canOrder,
   checksFailureMessage,
   noteProblem,
+  openCheckFor,
   resultText,
   stepsFor,
   waitText,
@@ -101,4 +102,15 @@ test('failure messages', () => {
   assert.equal(checksFailureMessage(409, 'Make an offer before ordering a background check'), 'Make an offer before ordering a background check');
   assert.equal(checksFailureMessage(409), 'That step is not allowed right now. Refresh the page.');
   assert.equal(checksFailureMessage(0), 'The application service could not be reached. Try again in a minute.');
+});
+
+test('an open check for the application replaces the order form; finished ones do not', () => {
+  const checks = [
+    { applicationId: 'a1', status: 'CANCELLED' as const },
+    { applicationId: 'a1', status: 'INVITED' as const },
+    { applicationId: 'a2', status: 'COMPLETE' as const },
+  ];
+  assert.equal(openCheckFor(checks, 'a1')?.status, 'INVITED');
+  assert.equal(openCheckFor(checks, 'a2'), null);
+  assert.equal(openCheckFor(checks, 'a3'), null);
 });

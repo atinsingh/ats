@@ -83,9 +83,9 @@ class AuditRecordingTest extends IntegrationTestBase {
         UUID t = UUID.randomUUID();
         UUID c = person(t);
         UUID access = request(t, c, "ACCESS");
-        mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", access), t, "RECRUITER")).andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/privacy/requests/{id}/export", access), t, "COMPLIANCE_ADMIN")).andExpect(status().isOk());
         UUID declined = request(t, c, "DELETION");
-        mvc.perform(as(post("/api/v1/privacy/requests/{id}/decline", declined), t, "RECRUITER")
+        mvc.perform(as(post("/api/v1/privacy/requests/{id}/decline", declined), t, "TENANT_ADMIN")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Sam Lee could not be verified\"}"))
                 .andExpect(status().isOk());
         UUID deletion = request(t, c, "DELETION");
