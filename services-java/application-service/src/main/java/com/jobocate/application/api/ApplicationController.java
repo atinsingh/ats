@@ -116,6 +116,7 @@ public class ApplicationController {
             String candidateProfileId,
             String status,
             String source,
+            String sourceDetail,
             String resumeIdUsed,
             Instant appliedAt) {
         static ApplicationResponse from(ApplicationEntity a) {
@@ -126,6 +127,7 @@ public class ApplicationController {
                     a.getCandidateProfileId().toString(),
                     a.getStatus().name(),
                     a.getSource().name(),
+                    a.getSourceDetail(),
                     a.getResumeIdUsed() == null ? null : a.getResumeIdUsed().toString(),
                     a.getAppliedAt());
         }
