@@ -106,7 +106,8 @@ export function ReportsBoard({
       >
         <table className="w-full min-w-[480px] text-sm">
           <caption className="sr-only">
-            Candidates at each stage, with the share kept from the stage before.
+            Candidates at each stage, with the share kept from the stage before. A dash means the
+            stage has more people than the one before it, because some skip a step.
           </caption>
           <thead>
             <tr className="border-b border-border text-left text-caption text-muted-foreground">

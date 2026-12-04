@@ -35,6 +35,17 @@ test('funnelSteps: share of previous and of top', () => {
   assert.equal(funnelSteps([{ stage: 'A', count: 0 }])[0]!.ofTop, 0);
 });
 
+test('funnelSteps never shows more than 100% of the previous step', () => {
+  // Seen in a demo: 8 interviewed after 1 submitted read "800%". Interviews can skip a submittal.
+  const steps = funnelSteps([
+    { stage: 'Submitted', count: 1 },
+    { stage: 'Interviewed', count: 8 },
+    { stage: 'Offer', count: 2 },
+  ]);
+  assert.deepEqual(steps.map((s) => s.ofPrevious), [null, null, 0.25]);
+  assert.equal(formatShare(steps[1]!.ofPrevious), '–');
+});
+
 test('sourceRows: cost per start, start rate, most starts first then cheapest', () => {
   const rows = sourceRows([
     { source: 'Paid', submitted: 10, started: 2, spend: 1000 },
