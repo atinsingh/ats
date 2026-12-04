@@ -10,6 +10,8 @@ export type RecruiterConfig = {
   /** tenant-auth-service, for colleague names. */
   authServiceUrl: string | null;
   searchGatewayUrl: string | null;
+  /** The public job portal, for candidate booking and client scorecard links. */
+  jobPortalUrl: string | null;
   tenantId: string;
   recruiterUserId: string;
 };
@@ -32,6 +34,7 @@ export function readRecruiterConfig(): RecruiterConfig {
       process.env.NEXT_PUBLIC_AUTH_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
     ),
     searchGatewayUrl: nullIfEmpty(process.env.SEARCH_GATEWAY_URL),
+    jobPortalUrl: nullIfEmpty(process.env.NEXT_PUBLIC_JOB_PORTAL_URL),
     tenantId: process.env.RECRUITER_TENANT_ID ?? DEMO_TENANT,
     recruiterUserId: process.env.RECRUITER_DEMO_USER_ID ?? DEMO_RECRUITER,
   };

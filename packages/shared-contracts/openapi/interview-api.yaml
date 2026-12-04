@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Insyght Interview API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Interviews, interview kits and scorecards. Owned by `application-service`.
     An interview kit is one interview round: focus areas, the questions to ask and a 1 to 4
@@ -153,6 +153,20 @@ paths:
         '400': { description: 'VALIDATION_FAILED (bad times, or a kit from another job)' }
         '404': { description: 'APPLICATION_NOT_FOUND or INTERVIEW_KIT_NOT_FOUND' }
         '409': { description: 'INTERVIEW_INVALID_STATE (closed application)' }
+
+  /api/v1/interviews/{id}:
+    get:
+      summary: One interview, for its detail page
+      operationId: getInterview
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The interview.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interview' }
+        '404': { description: INTERVIEW_NOT_FOUND }
 
   /api/v1/interviews/{id}/cancel:
     post:

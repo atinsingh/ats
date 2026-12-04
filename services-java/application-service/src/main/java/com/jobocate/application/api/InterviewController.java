@@ -73,6 +73,12 @@ public class InterviewController {
         return rows.stream().map(InterviewResponse::from).toList();
     }
 
+    /** One interview, for its detail page. */
+    @GetMapping("/{id}")
+    public InterviewResponse get(@PathVariable("id") UUID id) {
+        return InterviewResponse.from(service.get(id));
+    }
+
     @PostMapping("/{id}/cancel")
     public InterviewResponse cancel(
             @PathVariable("id") UUID id,
