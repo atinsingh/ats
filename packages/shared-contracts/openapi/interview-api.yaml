@@ -1,13 +1,15 @@
 openapi: 3.1.0
 info:
   title: Insyght Interview API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Interviews, interview kits and scorecards. Owned by `application-service`.
     An interview kit is one interview round: focus areas, the questions to ask and a 1 to 4
     rubric with written anchors. Kits with a `jobId` form that job's interview loop, in
     `position` order; kits without one are the firm's library and are copied into a job.
     Kits and interviews never move an application; a person does that.
+    Scorecards are always the signed-in user's. A panel member sees colleagues' scorecards for
+    an interview only after submitting their own (IATS-241).
     Field names are camelCase, as the service returns them.
 
 servers:
@@ -182,7 +184,11 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/InterviewFeedback' } }
     post:
-      summary: Submit a scorecard (needs X-Jobocate-User-Id)
+      summary: Submit the signed-in interviewer's scorecard, once per interview
+      description: |
+        With a kit, `scores[].area` is a focus area key, `score` is 1 to 4 or null (not assessed),
+        and a score needs an evidence `note`. Without a kit, scores are 1 to 5 by free-text area.
+        When the interview has a panel, only its members may submit.
       operationId: submitInterviewFeedback
       requestBody:
         required: true
@@ -195,6 +201,69 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/InterviewFeedback' }
+        '400': { description: 'VALIDATION_FAILED (no signed-in user, unknown area, score out of range, score without evidence)' }
+        '403': { description: INTERVIEW_NOT_ON_PANEL }
+        '409': { description: 'SCORECARD_DUPLICATE, or INTERVIEW_INVALID_STATE (cancelled)' }
+
+  /api/v1/interviews/{id}/panel:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Who is on the panel, who has submitted, and whether colleagues' scorecards are hidden from the caller
+      operationId: getInterviewPanel
+      responses:
+        '200':
+          description: Panel status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PanelStatus' }
+        '404': { description: INTERVIEW_NOT_FOUND }
+    put:
+      summary: Replace the panel (at most 10 people; an empty list removes it)
+      operationId: setInterviewPanel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userIds]
+              properties:
+                userIds: { type: array, maxItems: 10, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The new panel.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PanelStatus' }
+        '400': { description: VALIDATION_FAILED }
+        '404': { description: INTERVIEW_NOT_FOUND }
+
+  /api/v1/interviews/scorecards-due:
+    get:
+      summary: Ended interviews where the signed-in user is on the panel and has not submitted, oldest first
+      operationId: listScorecardsDue
+      responses:
+        '200':
+          description: Interviews.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Interview' } }
+        '403': { description: Not a recruiter role }
+
+  /api/v1/interviews/debrief:
+    get:
+      summary: Every round of one application side by side, per focus area. No totals or ranking.
+      operationId: getInterviewDebrief
+      parameters:
+        - { name: applicationId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Rounds, soonest first. A round the caller still owes a scorecard for is hidden.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/DebriefRound' } }
+        '403': { description: Not a recruiter role }
 
 components:
   securitySchemes:
@@ -286,11 +355,55 @@ components:
 
     AreaScore:
       type: object
-      required: [area, score]
+      required: [area]
       properties:
-        area: { type: string }
-        score: { type: integer, minimum: 1, maximum: 5 }
-        note: { type: [string, 'null'] }
+        area: { type: string, description: Focus area key with a kit; free text without. }
+        score: { type: [integer, 'null'], minimum: 1, maximum: 5, description: 1 to 4 with a kit (null = not assessed); 1 to 5 without. }
+        note: { type: [string, 'null'], maxLength: 2000, description: Evidence. Required with a kit score. }
+
+    PanelMember:
+      type: object
+      required: [userId, submitted]
+      properties:
+        userId: { type: string, format: uuid }
+        submitted: { type: boolean }
+
+    PanelStatus:
+      type: object
+      required: [interviewId, interviewers, hiddenUntilYouSubmit]
+      properties:
+        interviewId: { type: string, format: uuid }
+        interviewers: { type: array, items: { $ref: '#/components/schemas/PanelMember' } }
+        hiddenUntilYouSubmit: { type: boolean }
+
+    DebriefRound:
+      type: object
+      required: [interviewId, status, interviewers, hiddenUntilYouSubmit, areas, scorecards]
+      properties:
+        interviewId: { type: string, format: uuid }
+        kitId: { type: [string, 'null'], format: uuid }
+        kitName: { type: [string, 'null'] }
+        scheduledStart: { type: string, format: date-time }
+        status: { type: string }
+        interviewers: { type: array, items: { $ref: '#/components/schemas/PanelMember' } }
+        hiddenUntilYouSubmit: { type: boolean }
+        areas:
+          type: array
+          items:
+            type: object
+            required: [key, name, scores]
+            properties:
+              key: { type: string }
+              name: { type: string }
+              scores:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    interviewerUserId: { type: string, format: uuid }
+                    score: { type: [integer, 'null'] }
+                    note: { type: [string, 'null'] }
+        scorecards: { type: array, items: { $ref: '#/components/schemas/InterviewFeedback' } }
 
     InterviewFeedbackRequest:
       type: object
@@ -308,6 +421,7 @@ components:
         interviewId: { type: string, format: uuid }
         applicationId: { type: string, format: uuid }
         interviewerUserId: { type: string, format: uuid }
+        kitId: { type: [string, 'null'], format: uuid }
         overallScore: { type: [integer, 'null'] }
         recommendation: { type: [string, 'null'] }
         scores: { type: array, items: { $ref: '#/components/schemas/AreaScore' } }

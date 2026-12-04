@@ -55,6 +55,9 @@ public class InterviewFeedbackEntity {
 
     @Column private String summary;
 
+    @Column(name = "kit_id")
+    private UUID kitId;
+
     @NotNull
     @Column(name = "submitted_at", nullable = false)
     private Instant submittedAt = Instant.now();
@@ -123,6 +126,14 @@ public class InterviewFeedbackEntity {
 
     public String getSummary() {
         return summary;
+    }
+
+    public UUID getKitId() {
+        return kitId;
+    }
+
+    public void setKitId(UUID kitId) {
+        this.kitId = kitId;
     }
 
     public Instant getSubmittedAt() {

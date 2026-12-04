@@ -1,11 +1,11 @@
 package com.jobocate.application.api;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobocate.application.application.InterviewService;
-import com.jobocate.application.application.InterviewService.AreaScore;
-import com.jobocate.application.application.InterviewService.FeedbackCommand;
 import com.jobocate.application.application.InterviewService.ScheduleCommand;
+import com.jobocate.application.application.ScorecardService;
+import com.jobocate.application.application.ScorecardService.AreaScore;
+import com.jobocate.application.application.ScorecardService.FeedbackCommand;
+import com.jobocate.application.application.ScorecardService.PanelStatus;
 import com.jobocate.application.infrastructure.persistence.InterviewEntity;
 import com.jobocate.application.infrastructure.persistence.InterviewEntity.InterviewStatus;
 import com.jobocate.application.infrastructure.persistence.InterviewEntity.InterviewType;
@@ -15,12 +15,12 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,11 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class InterviewController {
 
     private final InterviewService service;
-    private final ObjectMapper json;
+    private final ScorecardService scorecards;
 
-    public InterviewController(InterviewService service, ObjectMapper json) {
+    public InterviewController(InterviewService service, ScorecardService scorecards) {
         this.service = service;
-        this.json = json;
+        this.scorecards = scorecards;
     }
 
     @PostMapping
@@ -81,45 +81,72 @@ public class InterviewController {
         return InterviewResponse.from(service.cancel(id, body.reason(), actorUserId));
     }
 
+    /** Submit the signed-in interviewer's scorecard. One per interviewer per interview. */
     @PostMapping("/{id}/feedback")
     @ResponseStatus(HttpStatus.CREATED)
     public FeedbackResponse submitFeedback(
-            @PathVariable("id") UUID id,
-            @RequestBody FeedbackRequest body,
-            @RequestHeader(value = "X-Jobocate-User-Id", required = false) UUID interviewerId) {
+            @PathVariable("id") UUID id, @RequestBody FeedbackRequest body) {
         return toResponse(
-                service.submitFeedback(
+                scorecards.submit(
                         id,
                         new FeedbackCommand(
                                 body.overallScore(),
                                 body.recommendation(),
                                 body.scores(),
-                                body.summary()),
-                        interviewerId));
+                                body.summary())));
     }
 
+    /** Scorecards; empty for a panel member who has not submitted their own yet. */
     @GetMapping("/{id}/feedback")
     public List<FeedbackResponse> listFeedback(@PathVariable("id") UUID id) {
-        return service.listFeedback(id).stream().map(this::toResponse).toList();
+        return scorecards.list(id).stream().map(this::toResponse).toList();
+    }
+
+    @GetMapping("/{id}/panel")
+    public PanelStatus panel(@PathVariable("id") UUID id) {
+        return scorecards.panelStatus(id);
+    }
+
+    @PutMapping("/{id}/panel")
+    public PanelStatus setPanel(@PathVariable("id") UUID id, @RequestBody PanelRequest body) {
+        return scorecards.setPanel(id, body.userIds());
+    }
+
+    /** Ended interviews where the signed-in user still owes a scorecard, oldest first. */
+    @GetMapping("/scorecards-due")
+    public List<InterviewResponse> due() {
+        return scorecards.due().stream().map(InterviewResponse::from).toList();
+    }
+
+    /** Every round of one application side by side, per focus area. No totals or ranking. */
+    @GetMapping("/debrief")
+    public List<DebriefResponse> debrief(@RequestParam("applicationId") UUID applicationId) {
+        return scorecards.debrief(applicationId).stream()
+                .map(
+                        r ->
+                                new DebriefResponse(
+                                        r.interviewId(),
+                                        r.kitId(),
+                                        r.kitName(),
+                                        r.scheduledStart(),
+                                        r.status(),
+                                        r.interviewers(),
+                                        r.hiddenUntilYouSubmit(),
+                                        r.areas(),
+                                        r.scorecards().stream().map(this::toResponse).toList()))
+                .toList();
     }
 
     private FeedbackResponse toResponse(InterviewFeedbackEntity f) {
-        List<AreaScore> scores;
-        try {
-            Map<String, List<AreaScore>> parsed =
-                    json.readValue(f.getStructured(), new TypeReference<>() {});
-            scores = parsed.getOrDefault("scores", List.of());
-        } catch (Exception e) {
-            scores = List.of();
-        }
         return new FeedbackResponse(
                 f.getId(),
                 f.getInterviewId(),
                 f.getApplicationId(),
                 f.getInterviewerUserId(),
+                f.getKitId(),
                 f.getOverallScore() == null ? null : f.getOverallScore().intValue(),
                 f.getRecommendation(),
-                scores,
+                scorecards.scores(f),
                 f.getSummary(),
                 f.getSubmittedAt());
     }
@@ -134,6 +161,19 @@ public class InterviewController {
             UUID kitId) {}
 
     public record CancelRequest(String reason) {}
+
+    public record PanelRequest(List<UUID> userIds) {}
+
+    public record DebriefResponse(
+            UUID interviewId,
+            UUID kitId,
+            String kitName,
+            Instant scheduledStart,
+            InterviewStatus status,
+            List<ScorecardService.PanelMember> interviewers,
+            boolean hiddenUntilYouSubmit,
+            List<ScorecardService.DebriefArea> areas,
+            List<FeedbackResponse> scorecards) {}
 
     public record FeedbackRequest(
             Integer overallScore,
@@ -176,6 +216,7 @@ public class InterviewController {
             UUID interviewId,
             UUID applicationId,
             UUID interviewerUserId,
+            UUID kitId,
             Integer overallScore,
             Recommendation recommendation,
             List<AreaScore> scores,
