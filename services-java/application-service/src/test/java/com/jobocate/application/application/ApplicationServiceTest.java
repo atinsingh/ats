@@ -9,6 +9,7 @@ import com.jobocate.application.domain.ApplicationErrorCodes;
 import com.jobocate.application.domain.ApplicationException;
 import com.jobocate.application.infrastructure.persistence.ApplicationEntity;
 import com.jobocate.application.infrastructure.persistence.ApplicationJpaRepository;
+import com.jobocate.application.infrastructure.persistence.BackgroundCheckOrderJpaRepository;
 import com.jobocate.application.infrastructure.persistence.ApplicationStatus;
 import com.jobocate.application.infrastructure.persistence.ApplicationTimelineEntryEntity.TimelineEntryType;
 import com.jobocate.application.infrastructure.persistence.ApplicationTimelineJpaRepository;
@@ -36,6 +37,8 @@ class ApplicationServiceTest extends IntegrationTestBase {
     private static final UUID TENANT_A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
     private static final UUID TENANT_B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
 
+    @Autowired BackgroundCheckOrderJpaRepository backgroundCheckRepo;
+
     @BeforeEach
     void setTenant() {
         TenantContext.setCurrentTenant(TENANT_A);
@@ -48,8 +51,9 @@ class ApplicationServiceTest extends IntegrationTestBase {
         TenantContext.clear();
         outboxRepo.deleteAll();
         timelineRepo.deleteAll();
-        // Submittals reference applications, so they go first.
+        // Submittals and background checks reference applications, so they go first.
         submittalRepo.deleteAll();
+        backgroundCheckRepo.deleteAll();
         placementRepo.deleteAll();
         applications.deleteAll();
     }

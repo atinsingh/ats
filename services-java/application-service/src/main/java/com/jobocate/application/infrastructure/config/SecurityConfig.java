@@ -6,6 +6,7 @@ import com.jobocate.platform.security.Role;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -44,6 +45,18 @@ public class SecurityConfig {
                                         Role.RECRUITER.name(),
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
+                                // IATS-230: background checks. Settings are the firm's admins only.
+                                .requestMatchers(HttpMethod.PUT, "/api/v1/background-checks/settings")
+                                .hasAnyRole(
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.COMPLIANCE_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
+                                .requestMatchers("/api/v1/background-checks", "/api/v1/background-checks/**")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.COMPLIANCE_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/placements", "/api/v1/placements/**")
                                 .hasAnyRole(
