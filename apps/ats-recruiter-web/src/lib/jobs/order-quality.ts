@@ -36,7 +36,7 @@ type JobFields = Pick<
   | 'locationRegion'
   | 'locationCountry'
   | 'skills'
->;
+> & { title?: string | null };
 
 const blank = (s: string | null | undefined) => !s || !s.trim();
 
@@ -112,6 +112,17 @@ export function checkJobOrder(job: JobFields): OrderCheck {
       : null,
   );
 
+  const flagged = exclusionaryWording([job.title, job.description, job.qualifications].filter(Boolean).join('\n'));
+  checks.push(
+    flagged.length
+      ? {
+          tone: 'fix',
+          label: 'Wording that could exclude people',
+          ask: `Reword before posting: ${flagged.map((f) => `"${f.found}" (${f.instead})`).join('; ')}.`,
+        }
+      : null,
+  );
+
   const gaps = checks.filter((c): c is OrderGap => c !== null);
   gaps.sort((a, b) => Number(a.tone === 'ask') - Number(b.tone === 'ask'));
   return { gaps, met: checks.length - gaps.length, total: checks.length };
@@ -120,4 +131,38 @@ export function checkJobOrder(job: JobFields): OrderCheck {
 export function orderCheckSummary(c: OrderCheck): string {
   if (c.gaps.length === 0) return `All ${c.total} checks met. This order has what recruiters and the ranking need.`;
   return `${c.met} of ${c.total} checks met. Take these questions back to the client.`;
+}
+
+/**
+ * Phrases in a job order that screen people out on grounds unrelated to the work: age, sex,
+ * national origin or accent. Plain rules, not AI, and only a prompt: the recruiter rewords.
+ * Ontario has barred "Canadian experience" requirements in publicly posted jobs since
+ * 1 January 2026 (Employment Standards Act, Working for Workers Act); human rights codes in
+ * Canada and the US treat the others as possible discrimination.
+ */
+const EXCLUSIONARY: { re: RegExp; instead: string }[] = [
+  { re: /\bcanadian (work )?experience\b/i, instead: 'drop it; ask for the skills instead' },
+  { re: /\bnative (english|french) speakers?\b/i, instead: 'say "fluent in" the language' },
+  { re: /\bno accents?\b/i, instead: 'say "clear spoken communication" if it matters' },
+  { re: /\bdigital natives?\b/i, instead: 'name the tools the person will use' },
+  {
+    re: /\b(young|youthful)(,? (and )?energetic| (team|people|person|candidates?|professionals?|blood))\b/i,
+    instead: 'describe the work, not the person',
+  },
+  { re: /\brecent grad(uate)?s? only\b/i, instead: 'state the years of experience needed' },
+  { re: /\b(under|below|over) the age of \d{2}\b|\b(under|over) \d{2} years (old|of age)\b/i, instead: 'remove any age limit' },
+  { re: /\bsales(man|men)\b/i, instead: 'say "salesperson" or "sales representative"' },
+  { re: /\b(he|she) will\b/i, instead: 'say "you will" or "the person will"' },
+  { re: /\bgirl friday\b/i, instead: 'say "office assistant"' },
+];
+
+export type WordingFlag = { found: string; instead: string };
+
+export function exclusionaryWording(text: string): WordingFlag[] {
+  const out: WordingFlag[] = [];
+  for (const { re, instead } of EXCLUSIONARY) {
+    const m = re.exec(text);
+    if (m) out.push({ found: m[0], instead });
+  }
+  return out;
 }

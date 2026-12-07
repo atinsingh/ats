@@ -47,8 +47,8 @@ def test_stub_gateway_returns_payload_with_versions():
         context={},
     )
     payload = artifact.to_payload(idempotency_key="evt-1")
-    assert payload["model_version"] == provider.model_id
-    assert payload["prompt_version"] == provider.prompt_version
+    assert payload["modelVersion"] == provider.model_id
+    assert payload["promptVersion"] == provider.prompt_version
     assert payload["idempotencyKey"] == "evt-1"
     assert "Linus" in payload["outputText"]
 

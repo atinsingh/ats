@@ -80,9 +80,17 @@ def render_artifact(
             "with the hiring team about next steps",
             "offer": "we are at the offer stage and working through the details",
         }.get(stage, "your profile is with the hiring team and under review")
+        # Never greet a real person with a placeholder: fall back to neutral wording when the
+        # request carried no name or title.
+        greeting = f"Hi {inputs['candidate_name']}," if inputs.get("candidate_name") else "Hi,"
+        role = (
+            f"your application for {inputs['job_title']}"
+            if inputs.get("job_title")
+            else "your application"
+        )
         return (
-            f"Hi {candidate_name},\n\n"
-            f"A quick weekly update on {job_title}: {news}. "
+            f"{greeting}\n\n"
+            f"A quick weekly update on {role}: {news}. "
             "We will tell you as soon as we hear more. If anything has changed on your side, "
             "such as other offers or your availability, just reply.\n\nThanks"
         )
