@@ -84,6 +84,9 @@ class InternalTokenFilterTest {
         assertThat(status(f, "POST", "/internal/v1/intake/resumes", "portal-token")).isEqualTo(200);
         assertThat(status(f, "GET", "/internal/v1/jobs/abc/apply-target", "portal-token")).isEqualTo(200);
         assertThat(status(f, "POST", "/internal/v1/interview-guests/submit", "portal-token")).isEqualTo(200);
+        assertThat(status(f, "POST", "/internal/v1/shortlists/lookup", "portal-token")).isEqualTo(200);
+        assertThat(status(f, "POST", "/internal/v1/shortlists/respond", "portal-token")).isEqualTo(200);
+        assertThat(status(f, "GET", "/internal/v1/shortlists", "portal-token")).isEqualTo(401);
         assertThat(status(f, "POST", "/internal/v1/resumes/abc/parsed", "portal-token")).isEqualTo(401);
         assertThat(status(f, "POST", "/internal/v1/ai-artifacts/abc/result", "portal-token")).isEqualTo(401);
         assertThat(status(f, "POST", "/internal/v1/notifications", "portal-token")).isEqualTo(401);

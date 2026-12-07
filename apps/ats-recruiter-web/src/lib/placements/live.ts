@@ -27,5 +27,7 @@ export function toPlacementRows(
     bill: Number(r.billRate),
     pay: Number(r.payRate),
     extension: EXTENSION[r.extension] ?? 'none',
+    candidateProfileId: r.candidateProfileId,
+    jobId: r.jobId,
   }));
 }

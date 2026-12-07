@@ -13,9 +13,27 @@ import {
   StatusPill,
 } from '../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
+import { callNoteViews, type CallNoteView } from '../../../../lib/calls/call-notes';
+import {
+  canOfferIdentityCheck,
+  identitySummary,
+  type Check,
+  type Tone,
+} from '../../../../lib/checks/checks';
+import { approvedEmails, type ApprovedEmail } from '../../../../lib/m365/m365';
+import { CallNotes } from './call-notes';
+import { ApprovedEmails } from './send-email';
 import { ApplicationStatusActions } from './status-actions';
 
 export const dynamic = 'force-dynamic';
+
+const IDENTITY_TONE: Record<Tone, string> = {
+  ok: 'bg-success-soft text-success',
+  warning: 'bg-warning-soft text-warning',
+  danger: 'bg-danger-soft text-danger',
+  info: 'bg-info-soft text-info',
+  muted: 'bg-muted text-muted-foreground',
+};
 
 export default async function CandidateDetailPage({
   params,
@@ -48,7 +66,7 @@ export default async function CandidateDetailPage({
     ? createJobocateClient({
         baseUrl: cfg.applicationServiceUrl,
         getTenantId: () => cfg.tenantId,
-    getAccessToken: () => cfg.accessToken,
+        getAccessToken: () => cfg.accessToken,
       })
     : null;
 
@@ -71,6 +89,51 @@ export default async function CandidateDetailPage({
       timeline = await appClient.recruiterApplications.timeline(sp.app);
     } catch {
       // Tolerate missing application — recruiter can still view profile.
+    }
+  }
+
+  let callNotes: CallNoteView[] = [];
+  if (candidate && appClient) {
+    try {
+      callNotes = callNoteViews(
+        await appClient.aiArtifacts.listForSubject('CANDIDATE_PROFILE', id, 100),
+      );
+    } catch {
+      // Notes are extra: the profile still shows without them.
+    }
+  }
+
+  // Approved candidate emails for this application, sendable from the recruiter's Outlook (IATS-249).
+  let emails: ApprovedEmail[] = [];
+  let mailboxConnected = false;
+  if (application && appClient) {
+    try {
+      const drafts = await appClient.aiArtifacts.listForSubject('APPLICATION', application.id, 50);
+      const ids = drafts.filter((d) => d.status === 'APPROVED').map((d) => d.id);
+      const [sentIds, m365] = await Promise.all([
+        ids.length
+          ? appClient.m365.sent(ids).catch(() => [] as string[])
+          : Promise.resolve([] as string[]),
+        appClient.m365.status().catch(() => null),
+      ]);
+      emails = approvedEmails(drafts, sentIds ?? []);
+      mailboxConnected = m365?.connected === true;
+    } catch {
+      emails = [];
+    }
+  }
+
+  // Identity check status for this application (IATS-248). Extra: the page shows without it.
+  let identity: { text: string; tone: Tone; active: boolean } | null = null;
+  if (application && cfg.applicationServiceUrl) {
+    try {
+      const res = await fetch(
+        `${cfg.applicationServiceUrl.replace(/\/$/, '')}/api/v1/background-checks?applicationId=${application.id}&limit=20`,
+        { headers: cfg.headers, cache: 'no-store' },
+      );
+      if (res.ok) identity = identitySummary((await res.json()) as Check[]);
+    } catch {
+      identity = null;
     }
   }
 
@@ -97,6 +160,14 @@ export default async function CandidateDetailPage({
               className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
             >
               Background check
+            </Link>
+          ) : null}
+          {application && canOfferIdentityCheck(application.status) && !identity?.active ? (
+            <Link
+              href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}&identity=1`}
+              className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              Verify identity
             </Link>
           ) : null}
           {application ? (
@@ -139,6 +210,18 @@ export default async function CandidateDetailPage({
                   View pipeline →
                 </Link>
               </div>
+              {identity ? (
+                <p
+                  className={`mt-2 inline-block rounded-full px-2 py-0.5 text-caption ${IDENTITY_TONE[identity.tone]}`}
+                >
+                  {identity.text}
+                </p>
+              ) : application && canOfferIdentityCheck(application.status) ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Identity not checked yet. Before the final interview you can ask Certn to confirm
+                  this is the person who applied.
+                </p>
+              ) : null}
               <p className="mt-1 text-sm text-muted-foreground">
                 Job:{' '}
                 <Link
@@ -165,6 +248,27 @@ export default async function CandidateDetailPage({
                 />
               </div>
             </div>
+          ) : null}
+
+          {cfg.applicationServiceUrl ? (
+            <>
+              <ApprovedEmails
+                apiBase={cfg.browser.application}
+                tenantId={cfg.tenantId}
+                emails={emails}
+                candidateEmail={candidate.email ?? null}
+                jobTitle={application?.jobTitle ?? null}
+                connected={mailboxConnected}
+              />
+              <CallNotes
+                apiBase={cfg.browser.application}
+                tenantId={cfg.tenantId}
+                candidateId={candidate.id}
+                applicationId={application?.id ?? null}
+                jobId={application?.jobId ?? null}
+                notes={callNotes}
+              />
+            </>
           ) : null}
 
           {candidate.summary ? (

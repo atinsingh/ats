@@ -327,6 +327,44 @@ export type DeskRoles = {
   desks: { userId: string; roles: number; newClients: number }[];
 };
 
+/** IATS-247: a VMS requisition the firm supplies. */
+export type VmsSystem = 'BEELINE' | 'FIELDGLASS' | 'VECTORVMS';
+
+export type VmsOrder = {
+  id: string;
+  vms: VmsSystem;
+  program: string;
+  externalId: string;
+  jobId?: string | null;
+  title: string;
+  billRateMax?: number | null;
+  positions?: number | null;
+  submittalLimit?: number | null;
+  dueAt?: string | null;
+  status: 'OPEN' | 'CLOSED';
+  submitted: number;
+  slotsLeft?: number | null;
+  dueSoon: boolean;
+  pastDue: boolean;
+  updatedAt: string;
+};
+
+/** The signed-in recruiter's Microsoft 365 connection (IATS-249). */
+export type M365Status = { available: boolean; connected: boolean; mailbox?: string | null; connectedAt?: string | null };
+export type M365Busy = { email: string; start: string; end: string; status: string };
+
+export type UpsertVmsOrderInput = {
+  vms: VmsSystem;
+  program: string;
+  externalId: string;
+  jobId?: string;
+  title: string;
+  billRateMax?: number;
+  positions?: number;
+  submittalLimit?: number;
+  dueAt?: string;
+};
+
 export type PlacementRecord = {
   id: string;
   applicationId: string;
@@ -565,7 +603,8 @@ export type AiArtifactKind =
   | 'REJECTION_EMAIL'
   | 'SCREENING_QUESTIONS'
   | 'SHORTLIST_RECOMMENDATION'
-  | 'CANDIDATE_UPDATE';
+  | 'CANDIDATE_UPDATE'
+  | 'CALL_NOTE';
 
 export type AiArtifactStatus =
   | 'DRAFT'
@@ -907,6 +946,31 @@ export function createJobocateClient(options: JobocateClientOptions) {
         request<DeskRoles>(
           `/api/v1/reports/desk-roles${days != null ? `?days=${encodeURIComponent(String(days))}` : ''}`,
         ),
+    },
+    m365: {
+      status: () => request<M365Status>(`/api/v1/m365`),
+      /** Microsoft's sign-in address for this recruiter. */
+      connect: () => request<{ url: string }>(`/api/v1/m365/connect`, { method: 'POST' }),
+      complete: (code: string, state: string) =>
+        request<M365Status>(`/api/v1/m365/connect/complete`, { method: 'POST', body: JSON.stringify({ code, state }) }),
+      disconnect: () => request<void>(`/api/v1/m365/connection`, { method: 'DELETE' }),
+      /** Sends an approved candidate email from the recruiter's own mailbox, once. */
+      send: (artifactId: string, to: string, subject: string) =>
+        request<void>(`/api/v1/m365/send`, { method: 'POST', body: JSON.stringify({ artifactId, to, subject }) }),
+      sent: (artifactIds: string[]) =>
+        request<string[]>(`/api/v1/m365/sent?${artifactIds.map((id) => `artifactId=${encodeURIComponent(id)}`).join('&')}`),
+      freeBusy: (emails: string[], start: string, end: string) =>
+        request<M365Busy[]>(`/api/v1/m365/free-busy`, { method: 'POST', body: JSON.stringify({ emails, start, end }) }),
+    },
+    vmsOrders: {
+      /** Open requisitions, due soonest first. */
+      list: (includeClosed = false) =>
+        request<VmsOrder[]>(`/api/v1/vms-orders${includeClosed ? '?includeClosed=true' : ''}`),
+      /** Adds a requisition, or updates the one with the same VMS, program and id. */
+      upsert: (input: UpsertVmsOrderInput) =>
+        request<VmsOrder>(`/api/v1/vms-orders`, { method: 'POST', body: JSON.stringify(input) }),
+      close: (id: string) =>
+        request<VmsOrder>(`/api/v1/vms-orders/${encodeURIComponent(id)}/close`, { method: 'POST' }),
     },
     placements: {
       /** Newest start first. Recruiter roles only. */

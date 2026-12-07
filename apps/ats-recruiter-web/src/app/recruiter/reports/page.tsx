@@ -9,6 +9,15 @@ import {
   representativeFunnel,
   representativeSources,
 } from '../../../lib/reports/representative';
+import { loadColleagueNames } from '../../../lib/colleagues/names';
+import { localDay } from '../../../lib/interviews/interviews';
+import {
+  HOURS_PER_WEEK,
+  WINDOW_DAYS,
+  formatMoney,
+  recruiterGp,
+  type RecruiterGp,
+} from '../../../lib/reports/desk-gp';
 import { recruiterClient } from '../../../lib/submittals/names';
 
 export const dynamic = 'force-dynamic';
@@ -25,9 +34,29 @@ async function loadReport(cfg: RecruiterConfig): Promise<LiveReport | null> {
   }
 }
 
+/** Representative firm setting until firm settings exist (same as Placements). */
+const FIRM_TIME_ZONE = 'America/Toronto';
+
+/** Gross profit per recruiter from real placements and submittals; null when unreachable. */
+async function loadGp(cfg: RecruiterConfig): Promise<RecruiterGp[] | null> {
+  if (!cfg.applicationServiceUrl) return null;
+  const api = recruiterClient(cfg, cfg.applicationServiceUrl);
+  try {
+    const [placements, submittals, names] = await Promise.all([
+      api.placements.list(500),
+      api.submittals.list({ limit: 500 }),
+      loadColleagueNames(cfg),
+    ]);
+    return recruiterGp(placements, submittals, names, localDay(new Date(), FIRM_TIME_ZONE));
+  } catch {
+    return null;
+  }
+}
+
 export default async function ReportsPage() {
   // Real counts whenever application-service answers; otherwise labelled representative data.
-  const live = await loadReport(await readRecruiterConfig());
+  const cfg = await readRecruiterConfig();
+  const [live, gp] = await Promise.all([loadReport(cfg), loadGp(cfg)]);
   const data = live ?? {
     funnel: representativeFunnel(),
     sources: representativeSources(),
@@ -45,6 +74,14 @@ export default async function ReportsPage() {
           >
             Ranking proof
           </Link>
+          <a
+            href="/recruiter/reports/selection-export"
+            download
+            className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
+            title="One row per application: the Fit score, how far the person got and the outcome a person decided. No names. For a bias audit."
+          >
+            Bias-audit export
+          </a>
           <Link
             href="/recruiter/reports/database-health"
             className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
@@ -61,6 +98,40 @@ export default async function ReportsPage() {
         agents={agentRows(data.agents)}
         representative={live === null}
       />
+      {gp && gp.length ? (
+        <section aria-labelledby="gp-heading" className="mt-6 overflow-x-auto rounded-xl bg-card p-4 shadow-card">
+          <h2 id="gp-heading" className="text-base font-semibold">
+            Gross profit per recruiter
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Weekly gross profit of the people each recruiter has on assignment today, at{' '}
+            {HOURS_PER_WEEK} hours a week before burden, with their starts and submittals over the
+            last {WINDOW_DAYS} days.
+          </p>
+          <table className="mt-3 w-full min-w-[560px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-caption text-muted-foreground">
+                <th scope="col" className="py-2 pr-3 font-semibold">Recruiter</th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold">On assignment</th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold">Weekly gross profit</th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold">Starts</th>
+                <th scope="col" className="py-2 pl-3 text-right font-semibold">Submittals</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border tabular-nums">
+              {gp.map((r) => (
+                <tr key={r.userId ?? 'none'}>
+                  <th scope="row" className="py-2 pr-3 text-left font-medium">{r.name}</th>
+                  <td className="px-3 py-2 text-right">{r.onAssignment}</td>
+                  <td className="px-3 py-2 text-right">{formatMoney(r.weeklyGp)}</td>
+                  <td className="px-3 py-2 text-right">{r.starts}</td>
+                  <td className="py-2 pl-3 text-right">{r.submittals}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
     </RecruiterShell>
   );
 }

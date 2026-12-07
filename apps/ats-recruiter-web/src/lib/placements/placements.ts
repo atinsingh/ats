@@ -17,6 +17,9 @@ export interface Placement {
   bill: number;
   pay: number;
   extension: Extension;
+  /** Live rows only: who is placed and on which job, so they can be matched to open orders. */
+  candidateProfileId?: string;
+  jobId?: string;
 }
 
 export type PlacementStatus = 'starting' | 'active' | 'ending' | 'ended';

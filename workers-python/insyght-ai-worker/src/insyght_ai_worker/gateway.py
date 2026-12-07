@@ -33,8 +33,8 @@ class GeneratedArtifact:
 
     def to_payload(self, idempotency_key: str | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {
-            "model_version": self.model_version,
-            "prompt_version": self.prompt_version,
+            "modelVersion": self.model_version,
+            "promptVersion": self.prompt_version,
         }
         if self.output_text is not None:
             body["outputText"] = self.output_text
