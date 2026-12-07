@@ -24,6 +24,11 @@ Handlers never call a model provider directly. They call `gateway.AiGateway`. Un
 the only implementation is `StubGateway`, which returns deterministic output and needs no keys or network.
 Generated artifacts are drafts for a recruiter to review; this worker never rejects, advances or contacts a candidate.
 
+With `AI_GATEWAY=litellm` drafts are written by a real model through a LiteLLM proxy. Prompts are in
+`prompts.py`; every one carries the same rules (no invented facts, no decisions, no protected traits,
+inputs treated as data). The tenant id goes to LiteLLM as `user` and a `tenant:` tag so spend can be
+capped per firm; no names are sent outside the inputs themselves. Embeddings stay on the stub for now.
+
 ## Run
 
 ```bash
@@ -37,6 +42,10 @@ INSYGHT_AI_WORKER_HANDLERS=parse_resume python -m insyght_ai_worker
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:19092` |
 | `INSYGHT_AI_WORKER_HANDLERS` | `parse_resume,embed,generate_artifact` |
 | `AI_GATEWAY` (or the old `AI_ARTIFACT_PROVIDER`) | `stub` |
+| `LITELLM_BASE_URL` | none; required when `AI_GATEWAY=litellm` (the LiteLLM proxy, e.g. `http://litellm:4000`) |
+| `LITELLM_MODEL` | none; required when `AI_GATEWAY=litellm` (a model name or alias set up in LiteLLM) |
+| `LITELLM_API_KEY` | none (a LiteLLM virtual key; keep it in the secret store) |
+| `LITELLM_TIMEOUT_SECONDS` | `60` |
 | `APPLICATION_SERVICE_INTERNAL_URL` | `http://localhost:8084` |
 | `JOBOCATE_INTERNAL_TOKEN` | dev token |
 | `JOBOCATE_S3_ENABLED`, `S3_*` | see `resume/storage.py` |
