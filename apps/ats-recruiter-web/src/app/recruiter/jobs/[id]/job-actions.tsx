@@ -3,6 +3,20 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { JobocateHttpError, createJobocateClient } from '@jobocate/api-sdk';
+import {
+  Alert,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+  Button,
+  Card,
+} from '@jobocate/ui';
 
 type Status =
   | { kind: 'idle' }
@@ -41,55 +55,54 @@ export function JobActions({
     }
   }
 
+  const busy = s.kind === 'busy';
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-5 shadow-sm">
+    <Card className="space-y-3 p-5">
       <h2 className="text-base font-semibold">Actions</h2>
-      {s.kind === 'error' ? (
-        <p
-          className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger"
-          role="alert"
-        >
-          {s.message}
-        </p>
-      ) : null}
+      {s.kind === 'error' ? <Alert variant="destructive">{s.message}</Alert> : null}
       <div className="flex flex-col gap-2">
         {status === 'DRAFT' ? (
-          <button
-            type="button"
-            disabled={s.kind === 'busy'}
-            onClick={() => run('publish', () => client.jobs.publish(jobId))}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
-          >
+          <Button disabled={busy} onClick={() => run('publish', () => client.jobs.publish(jobId))}>
             {s.kind === 'busy' && s.verb === 'publish' ? 'Publishing…' : 'Publish'}
-          </button>
+          </Button>
         ) : null}
         {status === 'PUBLISHED' ? (
-          <button
-            type="button"
-            disabled={s.kind === 'busy'}
+          <Button
+            variant="outline"
+            disabled={busy}
             onClick={() => run('unpublish', () => client.jobs.unpublish(jobId))}
-            className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-60"
           >
             {s.kind === 'busy' && s.verb === 'unpublish' ? 'Working…' : 'Unpublish'}
-          </button>
+          </Button>
         ) : null}
         {status !== 'CLOSED' && status !== 'ARCHIVED' ? (
-          <button
-            type="button"
-            disabled={s.kind === 'busy'}
-            onClick={() => {
-              if (window.confirm('Close this job? Public search will no longer surface it.')) {
-                void run('close', () => client.jobs.close(jobId));
-              }
-            }}
-            className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-60"
-          >
-            {s.kind === 'busy' && s.verb === 'close' ? 'Closing…' : 'Close'}
-          </button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" disabled={busy}>
+                {s.kind === 'busy' && s.verb === 'close' ? 'Closing…' : 'Close'}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Close this job?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Public search will no longer surface it.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep it open</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => void run('close', () => client.jobs.close(jobId))}
+                >
+                  Close job
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         ) : null}
-        <button
-          type="button"
-          disabled={s.kind === 'busy'}
+        <Button
+          variant="outline"
+          disabled={busy}
           onClick={async () => {
             setS({ kind: 'busy', verb: 'clone' });
             try {
@@ -103,11 +116,10 @@ export function JobActions({
               });
             }
           }}
-          className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-60"
         >
           {s.kind === 'busy' && s.verb === 'clone' ? 'Cloning…' : 'Clone'}
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   );
 }

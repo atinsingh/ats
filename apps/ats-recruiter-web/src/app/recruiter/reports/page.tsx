@@ -10,6 +10,7 @@ import {
   representativeSources,
 } from '../../../lib/reports/representative';
 import { recruiterClient } from '../../../lib/submittals/names';
+import { Button } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,18 +40,12 @@ export default async function ReportsPage() {
       title="Reports"
       actions={
         <div className="flex flex-wrap gap-2">
-          <Link
-            href="/recruiter/reports/ranking-proof"
-            className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
-          >
-            Ranking proof
-          </Link>
-          <Link
-            href="/recruiter/reports/database-health"
-            className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
-          >
-            Database health
-          </Link>
+          <Button asChild variant="outline">
+            <Link href="/recruiter/reports/ranking-proof">Ranking proof</Link>
+          </Button>
+          <Button asChild>
+            <Link href="/recruiter/reports/database-health">Database health</Link>
+          </Button>
         </div>
       }
       subtitle="Your desk over the last 90 days: the funnel, where starts came from, and how often you overrule the agents."

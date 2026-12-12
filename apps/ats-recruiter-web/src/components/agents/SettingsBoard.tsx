@@ -1,7 +1,22 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { Button, cn } from '@jobocate/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Card,
+  Checkbox,
+  cn,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@jobocate/ui';
 
 import {
   CAPABILITY_LABEL,
@@ -36,8 +51,8 @@ const PERMISSIONS: { cap: Capability; hint: string }[] = [
   { cap: 'advance-candidates', hint: '' },
 ];
 
-const control =
-  'h-control w-full rounded-lg bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
+/** Radix Select items cannot hold '', so clearing the cover has its own value. */
+const NO_COVER = 'none';
 
 function Panel({
   id,
@@ -51,18 +66,17 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <section
-      aria-labelledby={id}
-      className="flex min-w-0 flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6"
-    >
-      <div>
-        <h2 id={id} className="font-display text-[22px] leading-7">
-          {title}
-        </h2>
-        {hint ? <p className="text-caption text-muted-foreground">{hint}</p> : null}
-      </div>
-      {children}
-    </section>
+    <Card asChild>
+      <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4 p-5 sm:p-6">
+        <div>
+          <h2 id={id} className="font-display text-[22px] leading-7">
+            {title}
+          </h2>
+          {hint ? <p className="text-caption text-muted-foreground">{hint}</p> : null}
+        </div>
+        {children}
+      </section>
+    </Card>
   );
 }
 
@@ -123,16 +137,12 @@ export function SettingsBoard({
       ) : null}
 
       {down.map((c) => (
-        <div
-          key={c.id}
-          role="alert"
-          className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger"
-        >
-          <p className="font-semibold">
+        <Alert key={c.id} variant="destructive">
+          <AlertTitle>
             {c.name} disconnected · {formatSync(c.since, at, timeZone)}
-          </p>
-          {c.held ? <p>{c.held}</p> : null}
-        </div>
+          </AlertTitle>
+          {c.held ? <AlertDescription>{c.held}</AlertDescription> : null}
+        </Alert>
       ))}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -184,16 +194,15 @@ export function SettingsBoard({
                       !open && 'text-muted-foreground',
                     )}
                   >
-                    <input
+                    <Checkbox
                       id={id}
-                      type="checkbox"
-                      className="mt-1 size-4"
+                      className="mt-0.5"
                       checked={open && enabled.includes(c)}
                       disabled={!open}
                       aria-describedby={`${id}-hint`}
-                      onChange={(e) =>
+                      onCheckedChange={(checked) =>
                         setEnabled((prev) =>
-                          e.target.checked
+                          checked === true
                             ? [...new Set([...prev, c])]
                             : prev.filter((x) => x !== c),
                         )
@@ -214,36 +223,46 @@ export function SettingsBoard({
 
         <div className="flex min-w-0 flex-col gap-5">
           <Panel id="sending-title" title="Sending">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">Send messages from</span>
-              <select
-                value={mailbox}
-                onChange={(e) => setMailbox(e.target.value)}
-                className={control}
-              >
-                {mailboxes.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-col gap-1 text-sm">
+              <Label htmlFor="settingsboard-send-messages-fr" className="font-semibold">
+                Send messages from
+              </Label>
+              <Select value={mailbox} onValueChange={(v) => setMailbox(v)}>
+                <SelectTrigger id="settingsboard-send-messages-fr">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {mailboxes.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <span className="text-caption text-muted-foreground">
                 Candidates reply to this address.
               </span>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">Daily sending cap</span>
-              <select value={cap} onChange={(e) => setCap(e.target.value)} className={control}>
-                {caps.map((n) => (
-                  <option key={n} value={n}>
-                    {n} a day
-                  </option>
-                ))}
-              </select>
+            </div>
+            <div className="flex flex-col gap-1 text-sm">
+              <Label htmlFor="settingsboard-daily-sending-ca" className="font-semibold">
+                Daily sending cap
+              </Label>
+              <Select value={cap} onValueChange={(v) => setCap(v)}>
+                <SelectTrigger id="settingsboard-daily-sending-ca">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {caps.map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {n} a day
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <span className="text-caption text-muted-foreground">
                 Your firm allows up to {firmSendingMax}. Keeps your mailbox in good standing.
               </span>
-            </label>
+            </div>
             <div className="flex flex-col gap-1 text-sm">
               <span className="font-semibold">Margin floor</span>
               <p className="tabular-nums">{Math.round(marginFloor * 100)}%</p>
@@ -261,40 +280,44 @@ export function SettingsBoard({
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-sm">
                 <span className="font-semibold">First day away</span>
-                <input
+                <Input
                   type="date"
                   min={today}
                   value={ooo.from}
                   onChange={(e) => setOoo((o) => ({ ...o, from: e.target.value }))}
-                  className={control}
                 />
               </label>
               <label className="flex flex-col gap-1 text-sm">
                 <span className="font-semibold">Last day away</span>
-                <input
+                <Input
                   type="date"
                   min={ooo.from || today}
                   value={ooo.until}
                   onChange={(e) => setOoo((o) => ({ ...o, until: e.target.value }))}
-                  className={control}
                 />
               </label>
             </div>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">Covering recruiter</span>
-              <select
+            <div className="flex flex-col gap-1 text-sm">
+              <Label htmlFor="settingsboard-covering-recruit" className="font-semibold">
+                Covering recruiter
+              </Label>
+              <Select
                 value={ooo.coverId}
-                onChange={(e) => setOoo((o) => ({ ...o, coverId: e.target.value }))}
-                className={control}
+                onValueChange={(v) => setOoo((o) => ({ ...o, coverId: v === NO_COVER ? '' : v }))}
               >
-                <option value="">Choose a colleague</option>
-                {colleagues.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger id="settingsboard-covering-recruit">
+                  <SelectValue placeholder="Choose a colleague" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ooo.coverId ? <SelectItem value={NO_COVER}>No one</SelectItem> : null}
+                  {colleagues.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             {oooError && (ooo.from || ooo.until) ? (
               <p className="text-caption text-danger">{oooError}</p>
             ) : null}

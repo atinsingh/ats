@@ -9,6 +9,18 @@ import {
 } from '../../../components/RecruiterShell';
 import { STAGES, STAGE_LABEL, STALL_DAYS, summarizePipeline } from '../../../lib/pipeline/summary';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
+import {
+  Badge,
+  Card,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -88,84 +100,85 @@ export default async function PipelinePage() {
           message={`${failed} of ${rows.length} jobs could not load their applications. Their rows show why.`}
         />
       ) : null}
-      <section
-        aria-label="Pipeline by job"
-        className="mt-4 overflow-x-auto rounded-xl bg-card shadow-card"
-      >
-        <table className="w-full min-w-[760px] text-sm">
-          <caption className="sr-only">
-            Applications per stage for each open job. Stalled means no update for {STALL_DAYS} or
-            more days.
-          </caption>
-          <thead>
-            <tr className="border-b border-border text-left text-caption text-muted-foreground">
-              <th scope="col" className="px-4 py-3 font-semibold">
-                Job
-              </th>
-              {STAGES.map((s) => (
-                <th key={s} scope="col" className="px-3 py-3 text-right font-semibold">
-                  {STAGE_LABEL[s]}
-                </th>
+      <Card asChild>
+        <section aria-label="Pipeline by job" className="mt-4 overflow-x-auto">
+          <Table className="min-w-[760px]">
+            <TableCaption className="sr-only">
+              Applications per stage for each open job. Stalled means no update for {STALL_DAYS} or
+              more days.
+            </TableCaption>
+            <TableHeader>
+              <TableRow className="border-b border-border text-left text-caption text-muted-foreground">
+                <TableHead scope="col" className="px-4 py-3 font-semibold">
+                  Job
+                </TableHead>
+                {STAGES.map((s) => (
+                  <TableHead key={s} scope="col" className="px-3 py-3 text-right font-semibold">
+                    {STAGE_LABEL[s]}
+                  </TableHead>
+                ))}
+                <TableHead scope="col" className="px-4 py-3 text-right font-semibold">
+                  Stalled
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.jobId}>
+                  <th scope="row" className="px-4 py-3 text-left font-medium">
+                    <Link
+                      href={`/recruiter/jobs/${encodeURIComponent(r.jobId)}/applications`}
+                      className="inline-flex min-h-target items-center hover:underline"
+                    >
+                      {r.title}
+                    </Link>
+                  </th>
+                  {r.error ? (
+                    <TableCell colSpan={STAGES.length + 1} className="px-4 py-3 text-danger">
+                      Could not load: {r.error}
+                    </TableCell>
+                  ) : (
+                    <>
+                      {STAGES.map((s) => (
+                        <TableCell
+                          key={s}
+                          className={`px-3 py-3 text-right tabular-nums ${r.counts[s] ? '' : 'text-muted-foreground'}`}
+                        >
+                          {r.counts[s] || '·'}
+                        </TableCell>
+                      ))}
+                      <TableCell className="px-4 py-3 text-right tabular-nums">
+                        {r.stalled ? (
+                          <Badge variant="warning" className="rounded-sm font-semibold">
+                            {r.stalled}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">·</span>
+                        )}
+                      </TableCell>
+                    </>
+                  )}
+                </TableRow>
               ))}
-              <th scope="col" className="px-4 py-3 text-right font-semibold">
-                Stalled
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {rows.map((r) => (
-              <tr key={r.jobId}>
-                <th scope="row" className="px-4 py-3 text-left font-medium">
-                  <Link
-                    href={`/recruiter/jobs/${encodeURIComponent(r.jobId)}/applications`}
-                    className="inline-flex min-h-target items-center hover:underline"
-                  >
-                    {r.title}
-                  </Link>
+            </TableBody>
+            <TableFooter>
+              <TableRow className="border-t border-border font-semibold">
+                <th scope="row" className="px-4 py-3 text-left">
+                  All open jobs
                 </th>
-                {r.error ? (
-                  <td colSpan={STAGES.length + 1} className="px-4 py-3 text-danger">
-                    Could not load: {r.error}
-                  </td>
-                ) : (
-                  <>
-                    {STAGES.map((s) => (
-                      <td
-                        key={s}
-                        className={`px-3 py-3 text-right tabular-nums ${r.counts[s] ? '' : 'text-muted-foreground'}`}
-                      >
-                        {r.counts[s] || '·'}
-                      </td>
-                    ))}
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {r.stalled ? (
-                        <span className="rounded-sm bg-warning-soft px-2 py-0.5 font-semibold text-warning">
-                          {r.stalled}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">·</span>
-                      )}
-                    </td>
-                  </>
-                )}
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="border-t border-border font-semibold">
-              <th scope="row" className="px-4 py-3 text-left">
-                All open jobs
-              </th>
-              {STAGES.map((s) => (
-                <td key={s} className="px-3 py-3 text-right tabular-nums">
-                  {totals.counts[s]}
-                </td>
-              ))}
-              <td className="px-4 py-3 text-right tabular-nums">{totals.stalled}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </section>
+                {STAGES.map((s) => (
+                  <TableCell key={s} className="px-3 py-3 text-right tabular-nums">
+                    {totals.counts[s]}
+                  </TableCell>
+                ))}
+                <TableCell className="px-4 py-3 text-right tabular-nums">
+                  {totals.stalled}
+                </TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
+        </section>
+      </Card>
       <p className="mt-3 text-caption text-muted-foreground">
         Stalled: still in play with no update for {STALL_DAYS} or more days. Rejected, withdrawn and
         expired applications are left out. Showing up to {MAX_JOBS} open jobs.
