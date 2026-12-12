@@ -51,6 +51,9 @@ const PERMISSIONS: { cap: Capability; hint: string }[] = [
   { cap: 'advance-candidates', hint: '' },
 ];
 
+/** Radix Select items cannot hold '', so clearing the cover has its own value. */
+const NO_COVER = 'none';
+
 function Panel({
   id,
   title,
@@ -300,12 +303,13 @@ export function SettingsBoard({
               </Label>
               <Select
                 value={ooo.coverId}
-                onValueChange={(v) => setOoo((o) => ({ ...o, coverId: v }))}
+                onValueChange={(v) => setOoo((o) => ({ ...o, coverId: v === NO_COVER ? '' : v }))}
               >
                 <SelectTrigger id="settingsboard-covering-recruit">
                   <SelectValue placeholder="Choose a colleague" />
                 </SelectTrigger>
                 <SelectContent>
+                  {ooo.coverId ? <SelectItem value={NO_COVER}>No one</SelectItem> : null}
                   {colleagues.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
                       {c.label}

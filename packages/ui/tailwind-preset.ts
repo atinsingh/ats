@@ -40,7 +40,11 @@ const preset = {
         'control-lg': `${control.lg}px`,
       },
       width: { control: `${control.md}px`, 'control-sm': `${control.sm}px` },
-      minHeight: { target: `${control.target}px`, 'control-sm': `${control.sm}px` },
+      minHeight: {
+        target: `${control.target}px`,
+        control: `${control.md}px`,
+        'control-sm': `${control.sm}px`,
+      },
       minWidth: { target: `${control.target}px` },
       boxShadow: { card: 'var(--shadow-card)', raised: 'var(--shadow-raised)' },
       transitionDuration: {

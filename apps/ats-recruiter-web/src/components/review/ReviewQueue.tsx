@@ -135,7 +135,13 @@ export function ReviewQueue({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        document.querySelector('[role="dialog"], [role="alertdialog"]')
+      )
+        return;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const { apply: act, undoLast: back, selected: sel, decision: dec } = actionsRef.current;
       const key = e.key.toLowerCase();

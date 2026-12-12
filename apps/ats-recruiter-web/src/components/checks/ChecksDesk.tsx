@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   Alert,
   Badge,
@@ -382,6 +382,7 @@ function CheckRow({
   onResolve: () => void;
   onFinal: (channel: NoticeChannel) => void;
 }) {
+  const sentById = useId();
   const [adverseOpen, setAdverseOpen] = useState(false);
   const [channel, setChannel] = useState<NoticeChannel>('EMAIL');
   const [note, setNote] = useState('');
@@ -516,11 +517,11 @@ function CheckRow({
           </label>
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 text-sm">
-              <Label htmlFor="checksdesk-sent-by" className="font-semibold">
+              <Label htmlFor={sentById} className="font-semibold">
                 Sent by
               </Label>
               <Select value={channel} onValueChange={(v) => setChannel(v as NoticeChannel)}>
-                <SelectTrigger id="checksdesk-sent-by" className="w-auto min-w-[9rem]">
+                <SelectTrigger id={sentById} className="w-auto min-w-[9rem]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

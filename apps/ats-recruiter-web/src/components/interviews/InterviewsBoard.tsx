@@ -122,7 +122,7 @@ export function InterviewsBoard({
                     Times everyone can make are buttons; other cells name who is busy.
                   </TableCaption>
                   <TableHeader>
-                    <TableRow className="text-caption text-muted-foreground">
+                    <TableRow className="border-0 text-caption text-muted-foreground hover:bg-transparent">
                       <TableCell />
                       {days.map((d) => (
                         <TableHead
@@ -137,7 +137,7 @@ export function InterviewsBoard({
                   </TableHeader>
                   <TableBody>
                     {grid.map((row) => (
-                      <TableRow key={row[0]!.time}>
+                      <TableRow key={row[0]!.time} className="border-0 hover:bg-transparent">
                         <th
                           scope="row"
                           className="whitespace-nowrap pr-2 text-left text-caption font-semibold text-muted-foreground"

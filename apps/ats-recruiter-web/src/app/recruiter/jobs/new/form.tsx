@@ -17,6 +17,8 @@ import {
   Textarea,
 } from '@jobocate/ui';
 
+const NONE = 'none';
+
 type Status = { kind: 'idle' } | { kind: 'saving' } | { kind: 'error'; message: string };
 
 export function NewJobForm({ apiBase, tenantId }: { apiBase: string; tenantId: string }) {
@@ -248,14 +250,18 @@ function SelectField({
   options: [string, string][];
 }) {
   const id = useId();
+  const [value, setValue] = useState('');
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Select name={name}>
+      {/* Radix Select items cannot hold '', so "not chosen" is a sentinel; the form posts ''. */}
+      <input type="hidden" name={name} value={value} />
+      <Select value={value} onValueChange={(v) => setValue(v === NONE ? '' : v)}>
         <SelectTrigger id={id}>
           <SelectValue placeholder="Select…" />
         </SelectTrigger>
         <SelectContent>
+          {value ? <SelectItem value={NONE}>Not set</SelectItem> : null}
           {options.map(([v, l]) => (
             <SelectItem key={`${name}-${v}`} value={v}>
               {l}

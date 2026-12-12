@@ -281,7 +281,7 @@ export function AgentsBoard({
                       disabled={capState?.kind !== 'open'}
                       aria-describedby="autonomy-hint"
                     />
-                    <Label htmlFor="autonomy-auto" className="font-normal text-inherit">
+                    <Label htmlFor="autonomy-auto" className="font-normal text-current">
                       {CAPABILITY_LABEL[agent.capability]}
                       <span id="autonomy-hint" className="block text-caption text-muted-foreground">
                         {capState?.kind === 'open'

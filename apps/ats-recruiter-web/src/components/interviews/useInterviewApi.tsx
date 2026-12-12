@@ -57,7 +57,3 @@ export function Messages({ problem, notice }: { problem: string; notice: string 
     </div>
   );
 }
-
-export const area =
-  'min-h-[72px] w-full rounded-lg bg-card px-3 py-2 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
-export const card = 'flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6';
