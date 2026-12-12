@@ -1,3 +1,4 @@
+export { BrandSymbol, type BrandSymbolProps, type BrandSymbolTone } from './components/ui/brand-symbol';
 export { Button, type ButtonProps } from './components/ui/button';
 export {
   AppShell,

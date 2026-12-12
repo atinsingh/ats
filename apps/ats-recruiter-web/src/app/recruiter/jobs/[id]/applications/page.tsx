@@ -234,7 +234,7 @@ function ApplicantsTable({
 }) {
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-      <table className="min-w-full divide-y divide-slate-200 text-sm">
+      <table className="min-w-full divide-y divide-border text-sm">
         <thead className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
           <tr>
             <th className="px-4 py-3">Candidate</th>
@@ -254,7 +254,7 @@ function ApplicantsTable({
             <th className="px-4 py-3" />
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-border">
           {apps.map((a) => (
             <tr key={a.id} className="hover:bg-muted">
               <td className="px-4 py-3">

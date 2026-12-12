@@ -3,28 +3,42 @@
  * and elevation. `scripts/build-tokens.ts` renders them to `src/styles/tokens.css`, and
  * `tailwind-preset.ts` maps the semantic names onto those CSS variables.
  *
+ * Palette: the Insyght brand kit (2026-12): Aubergine #2B1B2E, Coral #E5553B,
+ * Apricot #F6A77B, Cream #FBF3E9, Stone #6B5E66. Neutrals are a warm stone scale tinted
+ * towards aubergine. Type is DM Sans throughout.
+ *
  * Rules (enforced by test/tokens.test.ts):
- * - Ink (`primary`) is the human decision. Indigo (`agent-*`) marks agent work only.
+ * - Aubergine ink (`primary`) is the human decision. Indigo (`agent-*`) marks agent work
+ *   only; it stays a cool hue so it never reads as brand coral or danger red.
+ * - Coral is the brand accent (focus ring, logo dot). Coral #E5553B is under 4.5:1 on light
+ *   surfaces, so text and rings use the deeper coral shade.
  * - Every text/surface pair meets WCAG 2.2 AA in light and dark.
  * - Spacing is a 4pt grid. Radii are 8, 10, 12 and 16 only (plus full).
  * - Motion lasts 200 to 300ms.
  */
 
 export const primitives = {
-  'zinc-0': '#fdfdfd',
-  'zinc-50': '#f7f7f8',
-  'zinc-100': '#f0f0f2',
-  'zinc-200': '#e4e4e7',
-  'zinc-300': '#d4d4d8',
-  'zinc-400': '#a1a1aa',
-  'zinc-500': '#71717a',
-  'zinc-600': '#52525b',
-  'zinc-700': '#3f3f46',
-  'zinc-800': '#27272a',
-  'zinc-900': '#18181b',
-  'zinc-950': '#09090b',
-  /** Insyght navy, from insyght.ai (theme-color). Placeholder until the official palette lands. */
-  'navy-950': '#070b1e',
+  'stone-0': '#fefcfa',
+  'stone-50': '#faf6f2',
+  'stone-100': '#f4eee8',
+  'stone-200': '#e7dfd8',
+  'stone-300': '#d3c8c2',
+  'stone-400': '#ab9da4',
+  'stone-500': '#7a6c74',
+  'stone-600': '#5e5158',
+  'stone-700': '#4a3a4c',
+  'stone-800': '#3a2a3d',
+  /** Brand kit Aubergine. */
+  'aubergine-900': '#2b1b2e',
+  'aubergine-950': '#1b111e',
+  /** Brand kit Cream. */
+  'cream-50': '#fbf3e9',
+  /** Brand kit Coral, for marks and large shapes only (3.7:1 on white). */
+  'coral-500': '#e5553b',
+  'coral-300': '#f58a6c',
+  'coral-700': '#b93a24',
+  /** Brand kit Apricot. */
+  'apricot-300': '#f6a77b',
   'indigo-50': '#eef2ff',
   'indigo-200': '#c7d2fe',
   'indigo-300': '#a5b4fc',
@@ -93,27 +107,27 @@ export type SemanticName = (typeof semanticNames)[number];
 export type Theme = Record<SemanticName, Primitive>;
 
 export const light: Theme = {
-  background: 'zinc-100',
-  foreground: 'zinc-900',
-  card: 'zinc-0',
-  'card-foreground': 'zinc-900',
-  popover: 'zinc-0',
-  'popover-foreground': 'zinc-900',
-  muted: 'zinc-50',
-  'muted-foreground': 'zinc-600',
-  border: 'zinc-200',
-  input: 'zinc-500',
-  ring: 'indigo-600',
-  primary: 'zinc-900',
-  'primary-foreground': 'zinc-50',
-  'primary-hover': 'zinc-700',
-  secondary: 'zinc-100',
-  'secondary-foreground': 'zinc-900',
-  'secondary-hover': 'zinc-200',
-  accent: 'zinc-100',
-  'accent-foreground': 'zinc-900',
+  background: 'stone-100',
+  foreground: 'aubergine-900',
+  card: 'stone-0',
+  'card-foreground': 'aubergine-900',
+  popover: 'stone-0',
+  'popover-foreground': 'aubergine-900',
+  muted: 'stone-50',
+  'muted-foreground': 'stone-600',
+  border: 'stone-200',
+  input: 'stone-500',
+  ring: 'coral-700',
+  primary: 'aubergine-900',
+  'primary-foreground': 'cream-50',
+  'primary-hover': 'stone-700',
+  secondary: 'stone-100',
+  'secondary-foreground': 'aubergine-900',
+  'secondary-hover': 'stone-200',
+  accent: 'stone-100',
+  'accent-foreground': 'aubergine-900',
   destructive: 'red-700',
-  'destructive-foreground': 'zinc-0',
+  'destructive-foreground': 'stone-0',
   agent: 'indigo-600',
   'agent-soft': 'indigo-50',
   'agent-foreground': 'indigo-800',
@@ -126,32 +140,32 @@ export const light: Theme = {
   'danger-soft': 'red-50',
   info: 'sky-700',
   'info-soft': 'sky-50',
-  brand: 'navy-950',
-  'brand-foreground': 'zinc-50',
+  brand: 'aubergine-900',
+  'brand-foreground': 'cream-50',
 };
 
 export const dark: Theme = {
-  background: 'zinc-950',
-  foreground: 'zinc-50',
-  card: 'zinc-900',
-  'card-foreground': 'zinc-50',
-  popover: 'zinc-900',
-  'popover-foreground': 'zinc-50',
-  muted: 'zinc-800',
-  'muted-foreground': 'zinc-400',
-  border: 'zinc-800',
-  input: 'zinc-500',
-  ring: 'indigo-300',
-  primary: 'zinc-50',
-  'primary-foreground': 'zinc-900',
-  'primary-hover': 'zinc-300',
-  secondary: 'zinc-800',
-  'secondary-foreground': 'zinc-50',
-  'secondary-hover': 'zinc-700',
-  accent: 'zinc-800',
-  'accent-foreground': 'zinc-50',
+  background: 'aubergine-950',
+  foreground: 'cream-50',
+  card: 'aubergine-900',
+  'card-foreground': 'cream-50',
+  popover: 'aubergine-900',
+  'popover-foreground': 'cream-50',
+  muted: 'stone-800',
+  'muted-foreground': 'stone-400',
+  border: 'stone-800',
+  input: 'stone-500',
+  ring: 'coral-300',
+  primary: 'cream-50',
+  'primary-foreground': 'aubergine-900',
+  'primary-hover': 'stone-300',
+  secondary: 'stone-800',
+  'secondary-foreground': 'cream-50',
+  'secondary-hover': 'stone-700',
+  accent: 'stone-800',
+  'accent-foreground': 'cream-50',
   destructive: 'red-400',
-  'destructive-foreground': 'zinc-950',
+  'destructive-foreground': 'aubergine-950',
   agent: 'indigo-300',
   'agent-soft': 'indigo-950',
   'agent-foreground': 'indigo-200',
@@ -164,8 +178,8 @@ export const dark: Theme = {
   'danger-soft': 'red-925',
   info: 'sky-400',
   'info-soft': 'sky-925',
-  brand: 'zinc-50',
-  'brand-foreground': 'navy-950',
+  brand: 'cream-50',
+  'brand-foreground': 'aubergine-900',
 };
 
 /** Text pairs that must reach 4.5:1: [text, surface]. */
@@ -234,16 +248,17 @@ export const easing = {
 } as const;
 
 export const fonts = {
-  sans: 'var(--font-inter), Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-  display: 'var(--font-newsreader), Newsreader, "Iowan Old Style", Georgia, serif',
+  sans: 'var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  /** Brand kit: DM Sans Bold for headings. Same family as body, heavier weight. */
+  display: 'var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   mono: 'var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
 } as const;
 
 /** Type scale: [size px, line-height px, weight, letter-spacing em, family]. */
 export const typeScale = {
-  display: [40, 44, 400, -0.02, 'display'],
-  metric: [40, 44, 400, -0.02, 'display'],
-  'section-title': [22, 28, 500, -0.01, 'display'],
+  display: [40, 44, 700, -0.03, 'display'],
+  metric: [40, 44, 600, -0.02, 'display'],
+  'section-title': [22, 28, 700, -0.015, 'display'],
   title: [20, 28, 600, -0.012, 'sans'],
   heading: [16, 24, 600, -0.006, 'sans'],
   subheading: [14, 20, 600, 0, 'sans'],
@@ -253,18 +268,18 @@ export const typeScale = {
   label: [12, 16, 600, 0.02, 'sans'],
 } as const satisfies Record<
   string,
-  readonly [number, number, 400 | 500 | 600, number, keyof typeof fonts]
+  readonly [number, number, 400 | 500 | 600 | 700, number, keyof typeof fonts]
 >;
 
 export const shadows = {
   light: {
-    card: '0 1px 2px rgba(24, 24, 27, 0.05), 0 0 0 1px rgba(24, 24, 27, 0.05)',
+    card: '0 1px 2px rgba(43, 27, 46, 0.05), 0 0 0 1px rgba(43, 27, 46, 0.06)',
     raised:
-      '0 1px 2px rgba(24, 24, 27, 0.04), 0 8px 24px -8px rgba(24, 24, 27, 0.14), 0 0 0 1px rgba(24, 24, 27, 0.05)',
+      '0 1px 2px rgba(43, 27, 46, 0.04), 0 8px 24px -8px rgba(43, 27, 46, 0.16), 0 0 0 1px rgba(43, 27, 46, 0.06)',
   },
   dark: {
-    card: '0 0 0 1px #27272a',
-    raised: '0 0 0 1px #27272a, 0 16px 40px -16px rgba(0, 0, 0, 0.56)',
+    card: '0 0 0 1px #3a2a3d',
+    raised: '0 0 0 1px #3a2a3d, 0 16px 40px -16px rgba(0, 0, 0, 0.56)',
   },
 } as const;
 
@@ -321,6 +336,9 @@ export function renderCss(): string {
         `.text-${name} { font-family: var(--font-family-${family}); font-size: ${size}px; line-height: ${lh}px; font-weight: ${weight}; letter-spacing: ${tracking}em; }`,
     ),
     '.text-metric { font-variant-numeric: lining-nums tabular-nums; }',
+    '/* Brand kit: headings in DM Sans Bold. Figures set in the display face stay semibold. */',
+    '.font-display { font-weight: 700; letter-spacing: -0.015em; }',
+    '.font-display.tabular-nums { font-weight: 600; }',
     '@media (prefers-reduced-motion: reduce) {',
     '  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }',
     '}',

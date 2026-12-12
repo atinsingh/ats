@@ -69,7 +69,7 @@ export default async function DashboardPage() {
               }
             />
           ) : (
-            <ul className="divide-y divide-slate-100" role="list">
+            <ul className="divide-y divide-border" role="list">
               {recent.map((j) => (
                 <li key={j.id} className="flex items-center justify-between py-3">
                   <div>

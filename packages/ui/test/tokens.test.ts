@@ -55,9 +55,9 @@ for (const [name, theme] of Object.entries(themes)) {
   });
 }
 
-test('ink is the human decision and indigo is the agent', () => {
+test('brand ink is the human decision and indigo is the agent', () => {
   for (const theme of [light, dark]) {
-    assert.match(theme.primary, /^zinc-/);
+    assert.match(theme.primary, /^(aubergine|cream)-/);
     assert.match(theme.agent, /^indigo-/);
     assert.doesNotMatch(theme['primary-foreground'], /^indigo-/);
   }
@@ -82,9 +82,10 @@ test('motion lasts 200 to 300ms', () => {
   for (const v of Object.values(duration)) assert.ok(v >= 200 && v <= 300, `${v}ms`);
 });
 
-test('type uses weights 400, 500 and 600 and nothing under 12px', () => {
-  for (const [name, [size, , weight]] of Object.entries(typeScale)) {
-    assert.ok([400, 500, 600].includes(weight), `${name} weight ${weight}`);
+test('type uses weights 400 to 600, 700 only for display headings, nothing under 12px', () => {
+  for (const [name, [size, , weight, , family]] of Object.entries(typeScale)) {
+    const allowed = family === 'display' ? [400, 500, 600, 700] : [400, 500, 600];
+    assert.ok(allowed.includes(weight), `${name} weight ${weight}`);
     assert.ok(size >= 12, `${name} size ${size}`);
   }
 });
