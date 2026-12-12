@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { cn } from '../../lib/utils';
 import { activeHref, isCommandShortcut } from '../../nav';
+import { BrandSymbol } from './brand-symbol';
 import { CommandMenu, type CommandItem } from './command-menu';
 import { Icon, type IconName } from './icon';
 
@@ -72,13 +73,9 @@ export function AppShell({
     className: 'flex min-h-target items-center gap-2.5 rounded-lg px-2',
     children: (
       <>
-        {/* Placeholder mark until the official Insyght logo is supplied. */}
-        <span
-          aria-hidden="true"
-          className="flex h-7 w-7 items-center justify-center rounded-sm bg-brand font-display text-[17px] leading-none text-brand-foreground"
-        >
-          i
-        </span>
+        {/* Brand kit symbol; the dark colourway shows on the aubergine dark theme. */}
+        <BrandSymbol className="h-7 w-7 shrink-0 dark:hidden" />
+        <BrandSymbol tone="dark" className="hidden h-7 w-7 shrink-0 dark:block" />
         <span className="text-heading">
           Insyght <span className="font-normal text-muted-foreground">{product}</span>
         </span>
