@@ -2,7 +2,12 @@
 
 import { useState } from 'react';
 import { Button } from '@jobocate/ui';
-import type { InterviewFocusArea, InterviewKit, InterviewKitInput, InterviewType } from '@jobocate/api-sdk';
+import type {
+  InterviewFocusArea,
+  InterviewKit,
+  InterviewKitInput,
+  InterviewType,
+} from '@jobocate/api-sdk';
 import {
   MAX_AREAS,
   RUBRIC_LEVELS,
@@ -26,7 +31,14 @@ type Props = {
 const TYPES = Object.keys(TYPE_TEXT) as InterviewType[];
 
 function blankKit(jobId: string, position: number): InterviewKitInput {
-  return { jobId, name: '', position, interviewType: 'VIDEO', durationMinutes: 45, focusAreas: [emptyArea()] };
+  return {
+    jobId,
+    name: '',
+    position,
+    interviewType: 'VIDEO',
+    durationMinutes: 45,
+    focusAreas: [emptyArea()],
+  };
 }
 
 /**
@@ -36,7 +48,9 @@ function blankKit(jobId: string, position: number): InterviewKitInput {
 export function KitEditor({ baseUrl, tenantId, userId, jobId, initialLoop, library }: Props) {
   const api = useInterviewApi(baseUrl, tenantId, userId);
   const [loop, setLoop] = useState(initialLoop);
-  const [editing, setEditing] = useState<{ id: string | null; kit: InterviewKitInput } | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null; kit: InterviewKitInput } | null>(
+    null,
+  );
   const [copyFrom, setCopyFrom] = useState(library[0]?.id ?? '');
 
   async function save() {
@@ -48,27 +62,40 @@ export function KitEditor({ baseUrl, tenantId, userId, jobId, initialLoop, libra
     }
     const body = JSON.stringify(cleanKit(editing.kit));
     const saved = editing.id
-      ? await api.call<InterviewKit>('save', `/api/v1/interview-kits/${editing.id}`, { method: 'PUT', body })
+      ? await api.call<InterviewKit>('save', `/api/v1/interview-kits/${editing.id}`, {
+          method: 'PUT',
+          body,
+        })
       : await api.call<InterviewKit>('save', `/api/v1/interview-kits`, { method: 'POST', body });
     if (!saved) return;
-    setLoop((l) => [...l.filter((k) => k.id !== saved.id), saved].sort((a, b) => a.position - b.position));
+    setLoop((l) =>
+      [...l.filter((k) => k.id !== saved.id), saved].sort((a, b) => a.position - b.position),
+    );
     setEditing(null);
     api.setNotice(`Saved ${saved.name}.`);
   }
 
   async function copy() {
     if (!copyFrom) return;
-    const created = await api.call<InterviewKit>('copy', `/api/v1/interview-kits/${copyFrom}/copy`, {
-      method: 'POST',
-      body: JSON.stringify({ jobId }),
-    });
+    const created = await api.call<InterviewKit>(
+      'copy',
+      `/api/v1/interview-kits/${copyFrom}/copy`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ jobId }),
+      },
+    );
     if (!created) return;
     setLoop((l) => [...l, created]);
-    api.setNotice(`Added ${created.name} as round ${loop.length + 1}. Edit it for this job; the library copy stays as it was.`);
+    api.setNotice(
+      `Added ${created.name} as round ${loop.length + 1}. Edit it for this job; the library copy stays as it was.`,
+    );
   }
 
   async function remove(k: InterviewKit) {
-    const ok = await api.call<unknown>(k.id, `/api/v1/interview-kits/${k.id}`, { method: 'DELETE' });
+    const ok = await api.call<unknown>(k.id, `/api/v1/interview-kits/${k.id}`, {
+      method: 'DELETE',
+    });
     if (ok === null) return;
     setLoop((l) => l.filter((x) => x.id !== k.id));
     api.setNotice(`Removed ${k.name}. Interviews already booked with it keep it.`);
@@ -80,39 +107,68 @@ export function KitEditor({ baseUrl, tenantId, userId, jobId, initialLoop, libra
 
       <section className={card} aria-labelledby="loop-title">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="loop-title" className="font-display text-[22px] leading-7">Interview loop</h2>
+          <h2 id="loop-title" className="font-display text-[22px] leading-7">
+            Interview loop
+          </h2>
           <div className="flex flex-wrap items-center gap-2">
             {library.length ? (
               <>
-                <label className="sr-only" htmlFor="copy-from">Copy a kit from the library</label>
-                <select id="copy-from" className={`${field} w-auto`} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+                <label className="sr-only" htmlFor="copy-from">
+                  Copy a kit from the library
+                </label>
+                <select
+                  id="copy-from"
+                  className={`${field} w-auto`}
+                  value={copyFrom}
+                  onChange={(e) => setCopyFrom(e.target.value)}
+                >
                   {library.map((k) => (
-                    <option key={k.id} value={k.id}>{k.name}</option>
+                    <option key={k.id} value={k.id}>
+                      {k.name}
+                    </option>
                   ))}
                 </select>
-                <Button variant="outline" disabled={api.busy === 'copy'} onClick={copy}>Add from library</Button>
+                <Button variant="outline" disabled={api.busy === 'copy'} onClick={copy}>
+                  Add from library
+                </Button>
               </>
             ) : null}
-            <Button onClick={() => setEditing({ id: null, kit: blankKit(jobId, loop.length) })}>New round</Button>
+            <Button onClick={() => setEditing({ id: null, kit: blankKit(jobId, loop.length) })}>
+              New round
+            </Button>
           </div>
         </div>
         {loop.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No rounds yet. Each round gets focus areas and a rubric, so every interviewer scores the same things the same way.
+            No rounds yet. Each round gets focus areas and a rubric, so every interviewer scores the
+            same things the same way.
           </p>
         ) : (
           <ol className="divide-y divide-border">
             {loop.map((k, i) => (
-              <li key={k.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <li
+                key={k.id}
+                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium">Round {i + 1}: {k.name}</span>
+                  <span className="text-sm font-medium">
+                    Round {i + 1}: {k.name}
+                  </span>
                   <span className="text-caption text-muted-foreground">
-                    {TYPE_TEXT[k.interviewType]}, {k.durationMinutes} minutes. {k.focusAreas.map((a) => a.name).join(', ')}.
+                    {TYPE_TEXT[k.interviewType]}, {k.durationMinutes} minutes.{' '}
+                    {k.focusAreas.map((a) => a.name).join(', ')}.
                   </span>
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => setEditing({ id: k.id, kit: { ...k, jobId } })}>Edit</Button>
-                  <Button variant="ghost" disabled={api.busy === k.id} onClick={() => remove(k)}>Remove</Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setEditing({ id: k.id, kit: { ...k, jobId } })}
+                  >
+                    Edit
+                  </Button>
+                  <Button variant="ghost" disabled={api.busy === k.id} onClick={() => remove(k)}>
+                    Remove
+                  </Button>
                 </div>
               </li>
             ))}
@@ -150,17 +206,30 @@ function KitForm({
     onChange({ ...value, focusAreas: value.focusAreas.map((x, j) => (j === i ? a : x)) });
   return (
     <section className={card} aria-labelledby="kit-form-title">
-      <h2 id="kit-form-title" className="font-display text-[22px] leading-7">{value.name.trim() || 'New round'}</h2>
+      <h2 id="kit-form-title" className="font-display text-[22px] leading-7">
+        {value.name.trim() || 'New round'}
+      </h2>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="flex flex-col gap-1 text-sm sm:col-span-1">
           Name
-          <input className={field} value={value.name} maxLength={120} onChange={(e) => onChange({ ...value, name: e.target.value })} />
+          <input
+            className={field}
+            value={value.name}
+            maxLength={120}
+            onChange={(e) => onChange({ ...value, name: e.target.value })}
+          />
         </label>
         <label className="flex flex-col gap-1 text-sm">
           Type
-          <select className={field} value={value.interviewType} onChange={(e) => onChange({ ...value, interviewType: e.target.value as InterviewType })}>
+          <select
+            className={field}
+            value={value.interviewType}
+            onChange={(e) => onChange({ ...value, interviewType: e.target.value as InterviewType })}
+          >
             {TYPES.map((t) => (
-              <option key={t} value={t}>{TYPE_TEXT[t]}</option>
+              <option key={t} value={t}>
+                {TYPE_TEXT[t]}
+              </option>
             ))}
           </select>
         </label>
@@ -191,12 +260,21 @@ function KitForm({
                 placeholder="For example: System design"
                 onChange={(e) => {
                   const others = value.focusAreas.filter((_, j) => j !== i).map((x) => x.key);
-                  setArea(i, { ...a, name: e.target.value, key: keyFromName(e.target.value, others) });
+                  setArea(i, {
+                    ...a,
+                    name: e.target.value,
+                    key: keyFromName(e.target.value, others),
+                  });
                 }}
               />
             </label>
             {value.focusAreas.length > 1 ? (
-              <Button variant="ghost" onClick={() => onChange({ ...value, focusAreas: value.focusAreas.filter((_, j) => j !== i) })}>
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  onChange({ ...value, focusAreas: value.focusAreas.filter((_, j) => j !== i) })
+                }
+              >
                 Remove
               </Button>
             ) : null}
@@ -217,7 +295,9 @@ function KitForm({
                   className={field}
                   value={a.rubric[level]}
                   maxLength={500}
-                  onChange={(e) => setArea(i, { ...a, rubric: { ...a.rubric, [level]: e.target.value } })}
+                  onChange={(e) =>
+                    setArea(i, { ...a, rubric: { ...a.rubric, [level]: e.target.value } })
+                  }
                 />
               </label>
             ))}
@@ -229,13 +309,22 @@ function KitForm({
         <Button
           variant="outline"
           disabled={value.focusAreas.length >= MAX_AREAS}
-          onClick={() => onChange({ ...value, focusAreas: [...value.focusAreas, emptyArea(value.focusAreas.map((x) => x.key))] })}
+          onClick={() =>
+            onChange({
+              ...value,
+              focusAreas: [...value.focusAreas, emptyArea(value.focusAreas.map((x) => x.key))],
+            })
+          }
         >
           Add focus area
         </Button>
         <div className="flex gap-2">
-          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-          <Button disabled={saving} onClick={onSave}>Save round</Button>
+          <Button variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button disabled={saving} onClick={onSave}>
+            Save round
+          </Button>
         </div>
       </div>
     </section>

@@ -259,7 +259,10 @@ export function InterviewsBoard({
                 <li key={i.id} className="flex flex-col gap-1 py-3 first:pt-0">
                   <div className="flex items-start justify-between gap-2">
                     {liveAgenda ? (
-                      <Link href={`/recruiter/interviews/${i.id}`} className="text-sm font-medium hover:underline">
+                      <Link
+                        href={`/recruiter/interviews/${i.id}`}
+                        className="text-sm font-medium hover:underline"
+                      >
                         {i.title}
                       </Link>
                     ) : (

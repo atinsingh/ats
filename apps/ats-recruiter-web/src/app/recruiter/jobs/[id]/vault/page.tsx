@@ -1,6 +1,10 @@
 import Link from 'next/link';
 import { JobocateHttpError, createJobocateClient, type Job } from '@jobocate/api-sdk';
-import { ErrorBanner, MissingConfig, RecruiterShell } from '../../../../../components/RecruiterShell';
+import {
+  ErrorBanner,
+  MissingConfig,
+  RecruiterShell,
+} from '../../../../../components/RecruiterShell';
 import { VaultRanker } from '../../../../../components/vault/VaultRanker';
 import { readRecruiterConfig } from '../../../../../lib/recruiter-config';
 import { initialSkills } from '../../../../../lib/vault/vault';
@@ -26,13 +30,20 @@ export default async function JobVaultPage({ params }: { params: Promise<{ id: s
     );
   }
 
-  const client = createJobocateClient({ baseUrl: cfg.jobServiceUrl, getTenantId: () => cfg.tenantId, getAccessToken: () => cfg.accessToken });
+  const client = createJobocateClient({
+    baseUrl: cfg.jobServiceUrl,
+    getTenantId: () => cfg.tenantId,
+    getAccessToken: () => cfg.accessToken,
+  });
   let job: Job | null = null;
   let error: string | null = null;
   try {
     job = await client.jobs.get(id);
   } catch (e) {
-    error = e instanceof JobocateHttpError && e.status === 404 ? 'This job was not found.' : 'The job could not be loaded.';
+    error =
+      e instanceof JobocateHttpError && e.status === 404
+        ? 'This job was not found.'
+        : 'The job could not be loaded.';
   }
 
   if (!job) {

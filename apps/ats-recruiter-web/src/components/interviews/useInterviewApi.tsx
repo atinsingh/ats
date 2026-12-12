@@ -51,8 +51,14 @@ export function useInterviewApi(baseUrl: string, tenantId: string, userId: strin
 export function Messages({ problem, notice }: { problem: string; notice: string }) {
   return (
     <div aria-live="polite" className="flex flex-col gap-2">
-      {problem ? <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">{problem}</p> : null}
-      {notice ? <p className="rounded-lg bg-success-soft px-4 py-3 text-sm text-success">{notice}</p> : null}
+      {problem ? (
+        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">
+          {problem}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="rounded-lg bg-success-soft px-4 py-3 text-sm text-success">{notice}</p>
+      ) : null}
     </div>
   );
 }

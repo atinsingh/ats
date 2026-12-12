@@ -94,18 +94,28 @@ export function VaultRanker({
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6" aria-labelledby="vault-order">
-        <h2 id="vault-order" className="font-display text-[22px] leading-7">What this order needs</h2>
+      <section
+        className="flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6"
+        aria-labelledby="vault-order"
+      >
+        <h2 id="vault-order" className="font-display text-[22px] leading-7">
+          What this order needs
+        </h2>
         <p className="text-sm text-muted-foreground">
-          We start from the job&apos;s skills. Mark each as a must-have or nice-to-have, or turn it off.
+          We start from the job&apos;s skills. Mark each as a must-have or nice-to-have, or turn it
+          off.
         </p>
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">This job has no skills yet. Add the ones that matter below.</p>
+          <p className="text-sm text-muted-foreground">
+            This job has no skills yet. Add the ones that matter below.
+          </p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {rows.map((r, i) => (
               <li key={r.skill} className="flex min-w-0 items-center gap-3">
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={r.skill}>{r.skill}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={r.skill}>
+                  {r.skill}
+                </span>
                 <select
                   aria-label={`${r.skill} requirement`}
                   className={`${control} max-w-[10rem]`}
@@ -117,7 +127,9 @@ export function VaultRanker({
                   }}
                 >
                   {CHOICES.map((c) => (
-                    <option key={c.value} value={c.value}>{c.label}</option>
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
                   ))}
                 </select>
               </li>
@@ -168,11 +180,17 @@ export function VaultRanker({
           <Button onClick={run} disabled={!canRank(req) || running}>
             {running ? 'Ranking…' : 'Rank my database'}
           </Button>
-          {problem ? <p role="alert" className="text-sm text-danger">{problem}</p> : null}
+          {problem ? (
+            <p role="alert" className="text-sm text-danger">
+              {problem}
+            </p>
+          ) : null}
         </div>
       </section>
 
-      {ranking ? <Results ranking={ranking} minYears={req.minYears} assignments={assignments} /> : null}
+      {ranking ? (
+        <Results ranking={ranking} minYears={req.minYears} assignments={assignments} />
+      ) : null}
     </div>
   );
 }
@@ -190,19 +208,28 @@ function Results({
     <section className="flex flex-col gap-4" aria-labelledby="vault-results">
       <div className="flex flex-col gap-1">
         <h2 id="vault-results" className="font-display text-[22px] leading-7">
-          {ranking.results.length === 0 ? 'Nobody in your database matches yet' : `Best matches in your database`}
+          {ranking.results.length === 0
+            ? 'Nobody in your database matches yet'
+            : `Best matches in your database`}
         </h2>
         <p className="text-sm text-muted-foreground">{ranking.note}</p>
         {ranking.notScoredUnreadable > 0 ? (
           <p className="text-sm text-warning">
-            {ranking.notScoredUnreadable} {ranking.notScoredUnreadable === 1 ? 'person has' : 'people have'} no
-            readable resume, so they could not be scored.
+            {ranking.notScoredUnreadable}{' '}
+            {ranking.notScoredUnreadable === 1 ? 'person has' : 'people have'} no readable resume,
+            so they could not be scored.
           </p>
         ) : null}
       </div>
       <ol className="flex flex-col gap-3">
         {ranking.results.map((r, i) => (
-          <ResultCard key={r.candidateProfileId} rank={i + 1} r={r} minYears={minYears} assignment={assignments[r.candidateProfileId]} />
+          <ResultCard
+            key={r.candidateProfileId}
+            rank={i + 1}
+            r={r}
+            minYears={minYears}
+            assignment={assignments[r.candidateProfileId]}
+          />
         ))}
       </ol>
     </section>
@@ -232,16 +259,29 @@ function ResultCard({
         >
           {r.fullName}
         </Link>
-        <span className="text-lg font-semibold tabular-nums" aria-label={`Fit score ${r.score} of 100`}>{r.score}</span>
+        <span
+          className="text-lg font-semibold tabular-nums"
+          aria-label={`Fit score ${r.score} of 100`}
+        >
+          {r.score}
+        </span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
         <div className="h-full rounded-full bg-primary" style={{ width: `${r.score}%` }} />
       </div>
       <div className="flex flex-wrap gap-2 text-xs font-medium">
-        <span className="rounded-full bg-muted px-2.5 py-1 text-foreground">{confidenceText(r.confidence)}</span>
+        <span className="rounded-full bg-muted px-2.5 py-1 text-foreground">
+          {confidenceText(r.confidence)}
+        </span>
         <span className={`rounded-full px-2.5 py-1 ${TONE[trust.tone]}`}>{trust.label}</span>
-        {years ? <span className="rounded-full bg-muted px-2.5 py-1 text-foreground">{years}</span> : null}
-        {assignment ? <span className={`rounded-full px-2.5 py-1 ${TONE[assignment.tone]}`}>{assignment.label}</span> : null}
+        {years ? (
+          <span className="rounded-full bg-muted px-2.5 py-1 text-foreground">{years}</span>
+        ) : null}
+        {assignment ? (
+          <span className={`rounded-full px-2.5 py-1 ${TONE[assignment.tone]}`}>
+            {assignment.label}
+          </span>
+        ) : null}
       </div>
       {r.matched.length > 0 ? (
         <details className="text-sm">
@@ -252,7 +292,9 @@ function ResultCard({
             {r.matched.map((m) => (
               <li key={m.skill} className="min-w-0">
                 <span className="font-semibold">{m.skill}</span>
-                {m.evidence ? <span className="block break-words text-muted-foreground">“{m.evidence}”</span> : null}
+                {m.evidence ? (
+                  <span className="block break-words text-muted-foreground">“{m.evidence}”</span>
+                ) : null}
               </li>
             ))}
           </ul>

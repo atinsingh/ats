@@ -48,7 +48,7 @@ export default async function CandidateDetailPage({
     ? createJobocateClient({
         baseUrl: cfg.applicationServiceUrl,
         getTenantId: () => cfg.tenantId,
-    getAccessToken: () => cfg.accessToken,
+        getAccessToken: () => cfg.accessToken,
       })
     : null;
 

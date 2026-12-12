@@ -87,15 +87,20 @@ export default async function JobApplicationsPage({
   // Names, Fit and Trust for every applicant in one call (IATS-221). Advice only: a failure leaves
   // the board as it was, and nobody is hidden or moved out of their stage.
   let fits = new Map<string, FitResult>();
-  const fitReq = job ? applicantsFitRequest(job.skills, job.experienceMinYears ?? null, apps) : null;
+  const fitReq = job
+    ? applicantsFitRequest(job.skills, job.experienceMinYears ?? null, apps)
+    : null;
   if (fitReq && cfg.candidateServiceUrl) {
     try {
-      const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/fit/candidates`, {
-        method: 'POST',
-        headers: { ...cfg.headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify(fitReq),
-        cache: 'no-store',
-      });
+      const res = await fetch(
+        `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/fit/candidates`,
+        {
+          method: 'POST',
+          headers: { ...cfg.headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(fitReq),
+          cache: 'no-store',
+        },
+      );
       if (res.ok) fits = fitsById((await res.json()) as FitResult[]);
     } catch {
       // Candidate service unreachable: show the board without names, Fit or Trust.
@@ -146,7 +151,8 @@ export default async function JobApplicationsPage({
       )}
       {fits.size > 0 ? (
         <p className="mt-3 text-xs text-muted-foreground">
-          Fit and Trust are suggestions from the resume text, not decisions. A person decides who moves forward.
+          Fit and Trust are suggestions from the resume text, not decisions. A person decides who
+          moves forward.
         </p>
       ) : null}
     </RecruiterShell>
@@ -167,7 +173,11 @@ function applicantName(a: ApplicationDetail, f: FitResult | undefined): string {
 function TrustChip({ f }: { f: FitResult | undefined }) {
   if (!f) return null;
   const t = trustText(f.trustLevel);
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[t.tone]}`}>{t.label}</span>;
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[t.tone]}`}>
+      {t.label}
+    </span>
+  );
 }
 
 function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<string, FitResult> }) {
@@ -204,7 +214,9 @@ function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<stri
                       Applied {new Date(a.appliedAt).toLocaleDateString()}
                     </p>
                     {fitLine(fits.get(a.candidateProfileId)) ? (
-                      <p className="mt-1 text-xs text-foreground">{fitLine(fits.get(a.candidateProfileId))}</p>
+                      <p className="mt-1 text-xs text-foreground">
+                        {fitLine(fits.get(a.candidateProfileId))}
+                      </p>
                     ) : null}
                     <div className="mt-2 flex flex-wrap gap-1">
                       <StatusPill status={a.status} />
@@ -265,7 +277,9 @@ function ApplicantsTable({
                   {applicantName(a, fits.get(a.candidateProfileId))}
                 </Link>
               </td>
-              <td className="px-4 py-3 text-foreground">{fitLine(fits.get(a.candidateProfileId)) ?? '—'}</td>
+              <td className="px-4 py-3 text-foreground">
+                {fitLine(fits.get(a.candidateProfileId)) ?? '—'}
+              </td>
               <td className="px-4 py-3">
                 <TrustChip f={fits.get(a.candidateProfileId)} />
               </td>

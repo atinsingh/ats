@@ -301,7 +301,11 @@ export function TalentSearchBoard({
                       {m.availableLabel ?? (m.available ? formatDay(m.available) : 'Now')}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">
-                      {m.lastContact === null ? '–' : m.lastContact ? formatDay(m.lastContact) : 'Never'}
+                      {m.lastContact === null
+                        ? '–'
+                        : m.lastContact
+                          ? formatDay(m.lastContact)
+                          : 'Never'}
                     </td>
                     <td className={cn('px-3 py-2', !m.consent.length && 'text-muted-foreground')}>
                       {m.consent.length

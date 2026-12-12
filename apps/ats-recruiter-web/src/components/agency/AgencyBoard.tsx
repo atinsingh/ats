@@ -223,7 +223,10 @@ export function AgencyBoard({
               Applies to every desk. Recruiters choose inside these limits on their Agents page.
             </p>
             {policyNote ? (
-              <p role="note" className="mt-2 rounded-lg bg-info-soft px-3 py-2 text-caption text-info">
+              <p
+                role="note"
+                className="mt-2 rounded-lg bg-info-soft px-3 py-2 text-caption text-info"
+              >
                 {policyNote}
               </p>
             ) : null}

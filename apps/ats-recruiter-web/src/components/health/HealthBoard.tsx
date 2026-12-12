@@ -23,7 +23,13 @@ const TONE_LABEL: Record<Tone, string> = {
 };
 
 /** The Database Health Report: one card per section, headline number first, then the facts behind it. */
-export function HealthBoard({ sections, generatedAt }: { sections: Section[]; generatedAt: string }) {
+export function HealthBoard({
+  sections,
+  generatedAt,
+}: {
+  sections: Section[];
+  generatedAt: string;
+}) {
   const when = new Date(generatedAt);
   return (
     <div className="flex flex-col gap-4">
@@ -35,14 +41,18 @@ export function HealthBoard({ sections, generatedAt }: { sections: Section[]; ge
             className="flex min-w-0 flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
           >
             <div className="flex items-center justify-between gap-3">
-              <h2 id={`health-${s.id}`} className="font-display text-[20px] leading-7">{s.title}</h2>
+              <h2 id={`health-${s.id}`} className="font-display text-[20px] leading-7">
+                {s.title}
+              </h2>
               <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <span className={`h-2 w-2 rounded-full ${DOT[s.tone]}`} aria-hidden />
                 {TONE_LABEL[s.tone]}
               </span>
             </div>
             <p className="flex flex-wrap items-baseline gap-x-2">
-              <span className={`text-3xl font-semibold tabular-nums ${FIGURE[s.tone]}`}>{s.figure}</span>
+              <span className={`text-3xl font-semibold tabular-nums ${FIGURE[s.tone]}`}>
+                {s.figure}
+              </span>
               <span className="text-sm text-muted-foreground">{s.figureLabel}</span>
             </p>
             <p className="text-sm">{s.summary}</p>
@@ -57,7 +67,12 @@ export function HealthBoard({ sections, generatedAt }: { sections: Section[]; ge
               </dl>
             ) : null}
             {s.href ? (
-              <Link href={s.href.url} className="text-sm font-semibold text-primary hover:underline">{s.href.label}</Link>
+              <Link
+                href={s.href.url}
+                className="text-sm font-semibold text-primary hover:underline"
+              >
+                {s.href.label}
+              </Link>
             ) : null}
           </section>
         ))}
@@ -66,7 +81,11 @@ export function HealthBoard({ sections, generatedAt }: { sections: Section[]; ge
         Flags are reasons to look closer, not a verdict about anyone. Counted{' '}
         {Number.isNaN(when.getTime())
           ? 'just now'
-          : when.toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Toronto' })}
+          : when.toLocaleString('en-CA', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+              timeZone: 'America/Toronto',
+            })}
       </p>
     </div>
   );

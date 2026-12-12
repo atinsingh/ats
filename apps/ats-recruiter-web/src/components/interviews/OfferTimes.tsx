@@ -4,7 +4,13 @@ import { useState } from 'react';
 import { Button } from '@jobocate/ui';
 import type { InterviewBookingLink, InterviewKit, InterviewType } from '@jobocate/api-sdk';
 import { zonedToIso } from '../../lib/interviews/interviews';
-import { MAX_SLOTS, TYPE_TEXT, bookingUrl, slotInstants, slotsProblem } from '../../lib/interviews/platform';
+import {
+  MAX_SLOTS,
+  TYPE_TEXT,
+  bookingUrl,
+  slotInstants,
+  slotsProblem,
+} from '../../lib/interviews/platform';
 import { Messages, card, field, useInterviewApi } from './useInterviewApi';
 
 type Props = {
@@ -33,7 +39,17 @@ const STATUS_TEXT: Record<InterviewBookingLink['status'], string> = {
  * on the job portal; the interview is then scheduled with the chosen round and panel.
  */
 export function OfferTimes(props: Props) {
-  const { baseUrl, tenantId, userId, applicationId, candidateName, kits, colleagues, portalUrl, timeZone } = props;
+  const {
+    baseUrl,
+    tenantId,
+    userId,
+    applicationId,
+    candidateName,
+    kits,
+    colleagues,
+    portalUrl,
+    timeZone,
+  } = props;
   const api = useInterviewApi(baseUrl, tenantId, userId);
   const [links, setLinks] = useState(props.initialLinks);
   const [kitId, setKitId] = useState(kits[0]?.id ?? '');
@@ -62,19 +78,23 @@ export function OfferTimes(props: Props) {
     const problem = slotsProblem(slots, new Date());
     if (problem) return api.setProblem(problem);
     if (panel.length > 10) return api.setProblem('A panel has at most 10 people.');
-    const r = await api.call<{ link: InterviewBookingLink; token: string }>('offer', '/api/v1/interview-bookings', {
-      method: 'POST',
-      body: JSON.stringify({
-        applicationId,
-        type,
-        durationMinutes: minutes,
-        kitId: kitId || undefined,
-        location: location.trim() || undefined,
-        panelUserIds: panel,
-        slots,
-        expiresInDays: days,
-      }),
-    });
+    const r = await api.call<{ link: InterviewBookingLink; token: string }>(
+      'offer',
+      '/api/v1/interview-bookings',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          applicationId,
+          type,
+          durationMinutes: minutes,
+          kitId: kitId || undefined,
+          location: location.trim() || undefined,
+          panelUserIds: panel,
+          slots,
+          expiresInDays: days,
+        }),
+      },
+    );
     if (!r) return;
     setLinks((l) => [r.link, ...l]);
     setMade(bookingUrl(portalUrl ?? '', r.token));
@@ -83,9 +103,13 @@ export function OfferTimes(props: Props) {
   }
 
   async function withdraw(id: string) {
-    const l = await api.call<InterviewBookingLink>('withdraw', `/api/v1/interview-bookings/${id}/withdraw`, {
-      method: 'POST',
-    });
+    const l = await api.call<InterviewBookingLink>(
+      'withdraw',
+      `/api/v1/interview-bookings/${id}/withdraw`,
+      {
+        method: 'POST',
+      },
+    );
     if (l) {
       setLinks((all) => all.map((x) => (x.id === l.id ? l : x)));
       api.setNotice('Link withdrawn. The candidate can no longer book from it.');
@@ -107,7 +131,9 @@ export function OfferTimes(props: Props) {
         <Messages problem={api.problem} notice={api.notice} />
         {made ? (
           <section className={card} aria-labelledby="link-title">
-            <h2 id="link-title" className="font-display text-lg">Send this link to {candidateName}</h2>
+            <h2 id="link-title" className="font-display text-lg">
+              Send this link to {candidateName}
+            </h2>
             <p className="text-sm text-muted-foreground">
               It is shown once. Anyone with it can book, so send it only to the candidate.
               {!portalUrl ? ' Set NEXT_PUBLIC_JOB_PORTAL_URL to show the full address.' : ''}
@@ -132,7 +158,9 @@ export function OfferTimes(props: Props) {
         ) : null}
 
         <form className={card} onSubmit={offer} aria-labelledby="offer-title">
-          <h2 id="offer-title" className="font-display text-lg">Offer times</h2>
+          <h2 id="offer-title" className="font-display text-lg">
+            Offer times
+          </h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-sm">
               <span>Round</span>
@@ -147,7 +175,11 @@ export function OfferTimes(props: Props) {
             </label>
             <label className="flex flex-col gap-1 text-sm">
               <span>Type</span>
-              <select className={field} value={type} onChange={(e) => setType(e.target.value as InterviewType)}>
+              <select
+                className={field}
+                value={type}
+                onChange={(e) => setType(e.target.value as InterviewType)}
+              >
                 {TYPES.map((t) => (
                   <option key={t} value={t}>
                     {TYPE_TEXT[t]}
@@ -180,7 +212,12 @@ export function OfferTimes(props: Props) {
           </div>
           <label className="flex flex-col gap-1 text-sm">
             <span>Where (optional): an address or a meeting link</span>
-            <input className={field} value={location} maxLength={500} onChange={(e) => setLocation(e.target.value)} />
+            <input
+              className={field}
+              value={location}
+              maxLength={500}
+              onChange={(e) => setLocation(e.target.value)}
+            />
           </label>
 
           <fieldset className="flex flex-col gap-2">
@@ -192,7 +229,9 @@ export function OfferTimes(props: Props) {
                   className={`${field} sm:w-44`}
                   type="date"
                   value={r.date}
-                  onChange={(e) => setRows((x) => x.map((y, n) => (n === i ? { ...y, date: e.target.value } : y)))}
+                  onChange={(e) =>
+                    setRows((x) => x.map((y, n) => (n === i ? { ...y, date: e.target.value } : y)))
+                  }
                 />
                 <input
                   aria-label={`Time ${i + 1}`}
@@ -200,10 +239,16 @@ export function OfferTimes(props: Props) {
                   type="time"
                   step={900}
                   value={r.time}
-                  onChange={(e) => setRows((x) => x.map((y, n) => (n === i ? { ...y, time: e.target.value } : y)))}
+                  onChange={(e) =>
+                    setRows((x) => x.map((y, n) => (n === i ? { ...y, time: e.target.value } : y)))
+                  }
                 />
                 {rows.length > 1 ? (
-                  <Button type="button" variant="ghost" onClick={() => setRows((x) => x.filter((_, n) => n !== i))}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setRows((x) => x.filter((_, n) => n !== i))}
+                  >
                     Remove
                   </Button>
                 ) : null}
@@ -214,7 +259,9 @@ export function OfferTimes(props: Props) {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setRows((x) => [...x, { date: x[x.length - 1]?.date ?? '', time: '' }])}
+                  onClick={() =>
+                    setRows((x) => [...x, { date: x[x.length - 1]?.date ?? '', time: '' }])
+                  }
                 >
                   Add a time
                 </Button>
@@ -225,7 +272,9 @@ export function OfferTimes(props: Props) {
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium">Panel</legend>
             {colleagues.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Colleague names are not available; you are on the panel.</p>
+              <p className="text-sm text-muted-foreground">
+                Colleague names are not available; you are on the panel.
+              </p>
             ) : (
               <ul className="grid gap-2 sm:grid-cols-2">
                 {colleagues.map((c) => (
@@ -235,7 +284,9 @@ export function OfferTimes(props: Props) {
                         type="checkbox"
                         checked={panel.includes(c.id)}
                         onChange={(e) =>
-                          setPanel((p) => (e.target.checked ? [...p, c.id] : p.filter((x) => x !== c.id)))
+                          setPanel((p) =>
+                            e.target.checked ? [...p, c.id] : p.filter((x) => x !== c.id),
+                          )
                         }
                       />
                       {c.id === userId ? `${c.name} (you)` : c.name}
@@ -254,7 +305,9 @@ export function OfferTimes(props: Props) {
       </div>
 
       <section className={card} aria-labelledby="links-title">
-        <h2 id="links-title" className="font-display text-lg">Links sent</h2>
+        <h2 id="links-title" className="font-display text-lg">
+          Links sent
+        </h2>
         {links.length === 0 ? (
           <p className="text-sm text-muted-foreground">None yet.</p>
         ) : (
@@ -262,7 +315,8 @@ export function OfferTimes(props: Props) {
             {links.map((l) => (
               <li key={l.id} className="flex flex-col gap-1">
                 <span className="font-medium">
-                  {kits.find((k) => k.id === l.kitId)?.name ?? TYPE_TEXT[l.type]} · {STATUS_TEXT[l.status]}
+                  {kits.find((k) => k.id === l.kitId)?.name ?? TYPE_TEXT[l.type]} ·{' '}
+                  {STATUS_TEXT[l.status]}
                 </span>
                 {l.status === 'BOOKED' && l.bookedStart ? (
                   <span className="text-muted-foreground">
@@ -270,7 +324,10 @@ export function OfferTimes(props: Props) {
                     {l.interviewId ? (
                       <>
                         {' · '}
-                        <a className="hover:underline" href={`/recruiter/interviews/${l.interviewId}`}>
+                        <a
+                          className="hover:underline"
+                          href={`/recruiter/interviews/${l.interviewId}`}
+                        >
                           Open interview
                         </a>
                       </>
@@ -280,11 +337,15 @@ export function OfferTimes(props: Props) {
                 {l.status === 'OPEN' ? (
                   <>
                     <span className="text-muted-foreground">
-                      {l.openSlots.length} {l.openSlots.length === 1 ? 'time' : 'times'} open, expires{' '}
-                      {when.format(new Date(l.expiresAt))}
+                      {l.openSlots.length} {l.openSlots.length === 1 ? 'time' : 'times'} open,
+                      expires {when.format(new Date(l.expiresAt))}
                     </span>
                     <div>
-                      <Button variant="ghost" disabled={api.busy === 'withdraw'} onClick={() => withdraw(l.id)}>
+                      <Button
+                        variant="ghost"
+                        disabled={api.busy === 'withdraw'}
+                        onClick={() => withdraw(l.id)}
+                      >
                         Withdraw
                       </Button>
                     </div>

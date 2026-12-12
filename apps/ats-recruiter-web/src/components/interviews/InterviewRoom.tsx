@@ -46,7 +46,8 @@ const RECOMMENDATIONS: { value: InterviewRecommendation; label: string }[] = [
  * scorecards only after submitting their own, so nobody anchors on someone else's view.
  */
 export function InterviewRoom(props: Props) {
-  const { baseUrl, tenantId, userId, interviewId, started, cancelled, kit, colleagues, portalUrl } = props;
+  const { baseUrl, tenantId, userId, interviewId, started, cancelled, kit, colleagues, portalUrl } =
+    props;
   const api = useInterviewApi(baseUrl, tenantId, userId);
   const [panel, setPanel] = useState(props.initialPanel);
   const [feedback, setFeedback] = useState(props.initialFeedback);
@@ -77,10 +78,14 @@ export function InterviewRoom(props: Props) {
             started={started}
             busy={api.busy === 'submit'}
             onSubmit={async (body) => {
-              const saved = await api.call<InterviewFeedback>('submit', `/api/v1/interviews/${interviewId}/feedback`, {
-                method: 'POST',
-                body: JSON.stringify(body),
-              });
+              const saved = await api.call<InterviewFeedback>(
+                'submit',
+                `/api/v1/interviews/${interviewId}/feedback`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify(body),
+                },
+              );
               if (!saved) return;
               await reloadAfterSubmit();
               api.setNotice('Scorecard submitted. You can now see your colleagues’ scorecards.');
@@ -89,7 +94,9 @@ export function InterviewRoom(props: Props) {
         ) : null}
 
         <section className={card} aria-labelledby="scorecards-title">
-          <h2 id="scorecards-title" className="font-display text-lg">Scorecards</h2>
+          <h2 id="scorecards-title" className="font-display text-lg">
+            Scorecards
+          </h2>
           {panel.hiddenUntilYouSubmit ? (
             <p className="text-sm text-muted-foreground">
               Colleagues’ scorecards stay hidden until you submit yours, so your view is your own.
@@ -99,10 +106,13 @@ export function InterviewRoom(props: Props) {
           ) : (
             <ul className="flex flex-col gap-4">
               {feedback.map((f) => (
-                <li key={f.id} className="flex flex-col gap-2 border-t border-border pt-4 first:border-0 first:pt-0">
+                <li
+                  key={f.id}
+                  className="flex flex-col gap-2 border-t border-border pt-4 first:border-0 first:pt-0"
+                >
                   <p className="text-sm font-medium">
                     {f.guestLinkId
-                      ? guests.find((g) => g.id === f.guestLinkId)?.name ?? 'Client interviewer'
+                      ? (guests.find((g) => g.id === f.guestLinkId)?.name ?? 'Client interviewer')
                       : f.interviewerUserId === userId
                         ? 'You'
                         : nameOf(f.interviewerUserId)}
@@ -117,9 +127,14 @@ export function InterviewRoom(props: Props) {
                     {f.scores.map((s) => (
                       <div key={s.area}>
                         <dt className="font-medium">
-                          {kit?.focusAreas.find((a) => a.key === s.area)?.name ?? s.area}: {kit ? scoreText(s.score) : s.score ?? 'Not assessed'}
+                          {kit?.focusAreas.find((a) => a.key === s.area)?.name ?? s.area}:{' '}
+                          {kit ? scoreText(s.score) : (s.score ?? 'Not assessed')}
                         </dt>
-                        {s.note ? <dd className="border-l-2 border-border pl-3 text-muted-foreground">{s.note}</dd> : null}
+                        {s.note ? (
+                          <dd className="border-l-2 border-border pl-3 text-muted-foreground">
+                            {s.note}
+                          </dd>
+                        ) : null}
                       </div>
                     ))}
                   </dl>
@@ -139,10 +154,14 @@ export function InterviewRoom(props: Props) {
           userId={userId}
           busy={api.busy === 'panel'}
           onSave={async (ids) => {
-            const p = await api.call<InterviewPanelStatus>('panel', `/api/v1/interviews/${interviewId}/panel`, {
-              method: 'PUT',
-              body: JSON.stringify({ userIds: ids }),
-            });
+            const p = await api.call<InterviewPanelStatus>(
+              'panel',
+              `/api/v1/interviews/${interviewId}/panel`,
+              {
+                method: 'PUT',
+                body: JSON.stringify({ userIds: ids }),
+              },
+            );
             if (p) {
               setPanel(p);
               api.setNotice('Panel saved.');
@@ -157,16 +176,23 @@ export function InterviewRoom(props: Props) {
             const r = await api.call<{ guest: InterviewGuest; token: string }>(
               'invite',
               `/api/v1/interviews/${interviewId}/guests`,
-              { method: 'POST', body: JSON.stringify({ name, organization: organization || undefined }) },
+              {
+                method: 'POST',
+                body: JSON.stringify({ name, organization: organization || undefined }),
+              },
             );
             if (!r) return null;
             setGuests((g) => [...g, r.guest]);
             return r.token;
           }}
           onRevoke={async (id) => {
-            const g = await api.call<InterviewGuest>('revoke', `/api/v1/interviews/${interviewId}/guests/${id}/revoke`, {
-              method: 'POST',
-            });
+            const g = await api.call<InterviewGuest>(
+              'revoke',
+              `/api/v1/interviews/${interviewId}/guests/${id}/revoke`,
+              {
+                method: 'POST',
+              },
+            );
             if (g) setGuests((all) => all.map((x) => (x.id === g.id ? g : x)));
           }}
         />
@@ -200,7 +226,10 @@ function ScorecardForm({
   const [recommendation, setRecommendation] = useState<InterviewRecommendation | ''>('');
   const [summary, setSummary] = useState('');
   const [problem, setProblem] = useState('');
-  const areaNames = useMemo(() => new Map(kit?.focusAreas.map((a) => [a.key, a.name]) ?? []), [kit]);
+  const areaNames = useMemo(
+    () => new Map(kit?.focusAreas.map((a) => [a.key, a.name]) ?? []),
+    [kit],
+  );
 
   function update(i: number, patch: Partial<ScoreDraft>) {
     setDraft((d) => d.map((x, n) => (n === i ? { ...x, ...patch } : x)));
@@ -219,7 +248,7 @@ function ScorecardForm({
       scores: kit
         ? draft.map((d) => ({ area: d.area, score: d.score, note: d.note.trim() || undefined }))
         : undefined,
-      overallScore: kit ? undefined : overall ?? undefined,
+      overallScore: kit ? undefined : (overall ?? undefined),
       recommendation: recommendation || undefined,
       summary: summary.trim() || undefined,
     });
@@ -228,7 +257,9 @@ function ScorecardForm({
   return (
     <form className={card} onSubmit={submit} aria-labelledby="your-scorecard">
       <div className="flex flex-col gap-1">
-        <h2 id="your-scorecard" className="font-display text-lg">Your scorecard</h2>
+        <h2 id="your-scorecard" className="font-display text-lg">
+          Your scorecard
+        </h2>
         <p className="text-sm text-muted-foreground">
           {started
             ? 'Score what you saw and heard, with the evidence behind each score. Leave an area as not assessed if it did not come up.'
@@ -241,7 +272,9 @@ function ScorecardForm({
             <li key={a.key} className="flex flex-col gap-2">
               <fieldset className="flex flex-col gap-2">
                 <legend className="text-sm font-medium">{a.name}</legend>
-                {a.description ? <p className="text-sm text-muted-foreground">{a.description}</p> : null}
+                {a.description ? (
+                  <p className="text-sm text-muted-foreground">{a.description}</p>
+                ) : null}
                 {a.questions.length ? (
                   <ul className="list-disc pl-5 text-sm text-muted-foreground">
                     {a.questions.map((q) => (
@@ -324,7 +357,12 @@ function ScorecardForm({
       </label>
       <label className="flex flex-col gap-1 text-sm">
         <span>Summary (optional)</span>
-        <textarea className={area} value={summary} maxLength={4000} onChange={(e) => setSummary(e.target.value)} />
+        <textarea
+          className={area}
+          value={summary}
+          maxLength={4000}
+          onChange={(e) => setSummary(e.target.value)}
+        />
       </label>
       {problem ? (
         <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">
@@ -359,14 +397,17 @@ function PanelCard({
   const [chosen, setChosen] = useState<string[]>(panel.interviewers.map((i) => i.userId));
   const options = useMemo(() => {
     const known = new Map(colleagues.map((c) => [c.id, c.name]));
-    for (const i of panel.interviewers) if (!known.has(i.userId)) known.set(i.userId, nameOf(i.userId));
+    for (const i of panel.interviewers)
+      if (!known.has(i.userId)) known.set(i.userId, nameOf(i.userId));
     return [...known].map(([id, name]) => ({ id, name }));
   }, [colleagues, panel, nameOf]);
 
   return (
     <section className={card} aria-labelledby="panel-title">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="panel-title" className="font-display text-lg">Panel</h2>
+        <h2 id="panel-title" className="font-display text-lg">
+          Panel
+        </h2>
         {!editing ? (
           <Button variant="ghost" onClick={() => setEditing(true)}>
             Change
@@ -383,7 +424,9 @@ function PanelCard({
           }}
         >
           {options.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Colleague names are not available right now.</p>
+            <p className="text-sm text-muted-foreground">
+              Colleague names are not available right now.
+            </p>
           ) : (
             <ul className="flex flex-col gap-2">
               {options.map((c) => (
@@ -393,7 +436,9 @@ function PanelCard({
                       type="checkbox"
                       checked={chosen.includes(c.id)}
                       onChange={(e) =>
-                        setChosen((x) => (e.target.checked ? [...x, c.id] : x.filter((id) => id !== c.id)))
+                        setChosen((x) =>
+                          e.target.checked ? [...x, c.id] : x.filter((id) => id !== c.id),
+                        )
                       }
                     />
                     {c.id === userId ? `${c.name} (you)` : c.name}
@@ -410,10 +455,14 @@ function PanelCard({
               Cancel
             </Button>
           </div>
-          {chosen.length > 10 ? <p className="text-sm text-danger">A panel has at most 10 people.</p> : null}
+          {chosen.length > 10 ? (
+            <p className="text-sm text-danger">A panel has at most 10 people.</p>
+          ) : null}
         </form>
       ) : panel.interviewers.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No panel yet. Anyone on the team can submit a scorecard.</p>
+        <p className="text-sm text-muted-foreground">
+          No panel yet. Anyone on the team can submit a scorecard.
+        </p>
       ) : (
         <ul className="flex flex-col gap-2 text-sm">
           {panel.interviewers.map((i) => (
@@ -450,9 +499,12 @@ function GuestsCard({
   return (
     <section className={card} aria-labelledby="guests-title">
       <div className="flex flex-col gap-1">
-        <h2 id="guests-title" className="font-display text-lg">Client interviewers</h2>
+        <h2 id="guests-title" className="font-display text-lg">
+          Client interviewers
+        </h2>
         <p className="text-sm text-muted-foreground">
-          Hiring managers at your client score on a private link, without an account. Send it to them yourself.
+          Hiring managers at your client score on a private link, without an account. Send it to
+          them yourself.
         </p>
       </div>
       {link ? (
@@ -485,7 +537,9 @@ function GuestsCard({
             <li key={g.id} className="flex items-center justify-between gap-2">
               <span>
                 {g.name}
-                {g.organization ? <span className="text-muted-foreground"> · {g.organization}</span> : null}
+                {g.organization ? (
+                  <span className="text-muted-foreground"> · {g.organization}</span>
+                ) : null}
               </span>
               {g.revokedAt ? (
                 <span className="text-muted-foreground">Link turned off</span>
@@ -516,7 +570,12 @@ function GuestsCard({
         >
           <label className="flex flex-col gap-1 text-sm">
             <span>Name</span>
-            <input className={field} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+            <input
+              className={field}
+              value={name}
+              maxLength={120}
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
           <label className="flex flex-col gap-1 text-sm">
             <span>Organisation (optional)</span>
@@ -534,7 +593,9 @@ function GuestsCard({
           </div>
         </form>
       ) : (
-        <p className="text-sm text-muted-foreground">An interview can have at most 5 client interviewers.</p>
+        <p className="text-sm text-muted-foreground">
+          An interview can have at most 5 client interviewers.
+        </p>
       )}
     </section>
   );

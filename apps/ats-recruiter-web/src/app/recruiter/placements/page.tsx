@@ -67,8 +67,8 @@ export default async function PlacementsPage() {
       <div className="flex flex-col gap-4">
         {live === null ? (
           <p role="note" className="rounded-lg bg-info-soft px-4 py-3 text-sm text-info">
-            Representative data. The placement service could not be reached, so these placements
-            are samples.
+            Representative data. The placement service could not be reached, so these placements are
+            samples.
           </p>
         ) : null}
 

@@ -1,9 +1,18 @@
 import Link from 'next/link';
 import type { InterviewDebriefRound } from '@jobocate/api-sdk';
-import { EmptyState, ErrorBanner, MissingConfig, RecruiterShell } from '../../../../components/RecruiterShell';
+import {
+  EmptyState,
+  ErrorBanner,
+  MissingConfig,
+  RecruiterShell,
+} from '../../../../components/RecruiterShell';
 import { loadColleagueNames } from '../../../../lib/colleagues/names';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
-import { debriefRows, interviewFailureMessage, scoreText } from '../../../../lib/interviews/platform';
+import {
+  debriefRows,
+  interviewFailureMessage,
+  scoreText,
+} from '../../../../lib/interviews/platform';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +31,8 @@ export default async function DebriefPage({
   const sp = await searchParams;
   const cfg = await readRecruiterConfig();
   const title = 'Interview debrief';
-  const subtitle = 'Each interviewer’s score and evidence by focus area. No totals: the team decides.';
+  const subtitle =
+    'Each interviewer’s score and evidence by focus area. No totals: the team decides.';
 
   if (!cfg.applicationServiceUrl) {
     return (
@@ -35,7 +45,10 @@ export default async function DebriefPage({
   if (!application) {
     return (
       <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
-        <EmptyState title="Open a debrief from a candidate" hint="Use “Interview debrief” on the candidate’s page." />
+        <EmptyState
+          title="Open a debrief from a candidate"
+          hint="Use “Interview debrief” on the candidate’s page."
+        />
       </RecruiterShell>
     );
   }
@@ -72,24 +85,38 @@ export default async function DebriefPage({
   return (
     <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
       {sp.candidate && UUID.test(sp.candidate) ? (
-        <Link href={`/recruiter/candidates/${sp.candidate}`} className="text-sm text-muted-foreground hover:underline">
+        <Link
+          href={`/recruiter/candidates/${sp.candidate}`}
+          className="text-sm text-muted-foreground hover:underline"
+        >
           Back to the candidate
         </Link>
       ) : null}
       {rounds.length === 0 ? (
-        <EmptyState title="No interviews yet" hint="Rounds appear here once interviews are scheduled." />
+        <EmptyState
+          title="No interviews yet"
+          hint="Rounds appear here once interviews are scheduled."
+        />
       ) : (
         <div className="flex flex-col gap-6">
           {rounds.map((r) => {
             const waiting = [
-              ...r.interviewers.filter((i) => !i.submitted).map((i) => names.get(i.userId) ?? 'Teammate'),
+              ...r.interviewers
+                .filter((i) => !i.submitted)
+                .map((i) => names.get(i.userId) ?? 'Teammate'),
               ...r.guests.filter((g) => !g.submitted).map((g) => g.name),
             ];
             return (
-              <section key={r.interviewId} className="flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6">
+              <section
+                key={r.interviewId}
+                className="flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6"
+              >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="font-display text-lg">
-                    <Link href={`/recruiter/interviews/${r.interviewId}`} className="hover:underline">
+                    <Link
+                      href={`/recruiter/interviews/${r.interviewId}`}
+                      className="hover:underline"
+                    >
                       {r.kitName ?? 'Interview'}
                     </Link>
                   </h2>
@@ -112,11 +139,16 @@ export default async function DebriefPage({
                         <dd>
                           <ul className="grid gap-2 sm:grid-cols-2">
                             {row.cells.map((c, n) => (
-                              <li key={`${row.key}-${n}`} className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
+                              <li
+                                key={`${row.key}-${n}`}
+                                className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm"
+                              >
                                 <span className="font-medium">
                                   {c.who}: {scoreText(c.score)}
                                 </span>
-                                {c.note ? <span className="text-muted-foreground">{c.note}</span> : null}
+                                {c.note ? (
+                                  <span className="text-muted-foreground">{c.note}</span>
+                                ) : null}
                               </li>
                             ))}
                           </ul>
@@ -126,7 +158,9 @@ export default async function DebriefPage({
                   </dl>
                 )}
                 {waiting.length ? (
-                  <p className="text-sm text-muted-foreground">Still to submit: {waiting.join(', ')}</p>
+                  <p className="text-sm text-muted-foreground">
+                    Still to submit: {waiting.join(', ')}
+                  </p>
                 ) : null}
               </section>
             );

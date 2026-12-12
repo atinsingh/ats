@@ -37,7 +37,11 @@ const back = (
  * person the firm placed, using only the resumes the firm had when the order opened, compared with
  * a newest-first keyword search. Read-only and advisory; every run is audited.
  */
-export default async function RankingProofPage({ searchParams }: { searchParams: Promise<{ run?: string }> }) {
+export default async function RankingProofPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ run?: string }>;
+}) {
   const { run } = await searchParams;
   const cfg = await readRecruiterConfig();
   const title = 'Ranking proof on your placements';
@@ -57,7 +61,10 @@ export default async function RankingProofPage({ searchParams }: { searchParams:
   let tested = 0;
   if (run === '1') {
     try {
-      const placements: PlacementRecord[] = await recruiterClient(cfg, cfg.applicationServiceUrl).placements.list(500);
+      const placements: PlacementRecord[] = await recruiterClient(
+        cfg,
+        cfg.applicationServiceUrl,
+      ).placements.list(500);
       const jobsApi = recruiterClient(cfg, cfg.jobServiceUrl);
       const jobs = new Map<string, ProofJob>();
       await Promise.all(
@@ -70,16 +77,20 @@ export default async function RankingProofPage({ searchParams }: { searchParams:
       skipped = built.skipped;
       tested = built.cases.length;
       if (built.cases.length === 0) {
-        problem = placements.length === 0
-          ? 'There are no placements recorded yet. Record or import past placements, then run the test.'
-          : 'None of your placements could be turned into a test. See the reasons below.';
+        problem =
+          placements.length === 0
+            ? 'There are no placements recorded yet. Record or import past placements, then run the test.'
+            : 'None of your placements could be turned into a test. See the reasons below.';
       } else {
-        const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/fit/backtest`, {
-          method: 'POST',
-          headers: { ...cfg.headers, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cases: built.cases }),
-          cache: 'no-store',
-        });
+        const res = await fetch(
+          `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/fit/backtest`,
+          {
+            method: 'POST',
+            headers: { ...cfg.headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cases: built.cases }),
+            cache: 'no-store',
+          },
+        );
         if (res.ok) report = (await res.json()) as ProofReport;
         else problem = proofFailureMessage(res.status);
       }
@@ -92,9 +103,10 @@ export default async function RankingProofPage({ searchParams }: { searchParams:
     <RecruiterShell hideNewJob title={title} subtitle={subtitle} actions={back}>
       <section className="flex flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6">
         <p className="text-sm text-muted-foreground">
-          For each past order with a placement, we take the job&apos;s skills as must-haves and rank only the
-          resumes you had when the order opened. Then we look for the person you placed, under Fit and under a
-          newest-first keyword search. Nothing is changed, and nobody is contacted.
+          For each past order with a placement, we take the job&apos;s skills as must-haves and rank
+          only the resumes you had when the order opened. Then we look for the person you placed,
+          under Fit and under a newest-first keyword search. Nothing is changed, and nobody is
+          contacted.
         </p>
         <div>
           <Link
@@ -106,13 +118,21 @@ export default async function RankingProofPage({ searchParams }: { searchParams:
         </div>
       </section>
 
-      {problem ? <div className="mt-6"><ErrorBanner message={problem} /></div> : null}
+      {problem ? (
+        <div className="mt-6">
+          <ErrorBanner message={problem} />
+        </div>
+      ) : null}
 
       {report ? (
         <section className="mt-6 flex flex-col gap-4" aria-labelledby="proof-result">
-          <h2 id="proof-result" className="font-display text-[22px] leading-7">{headline(report.summary)}</h2>
+          <h2 id="proof-result" className="font-display text-[22px] leading-7">
+            {headline(report.summary)}
+          </h2>
           <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
-            {caveats(report.summary).map((c) => <li key={c}>{c}</li>)}
+            {caveats(report.summary).map((c) => (
+              <li key={c}>{c}</li>
+            ))}
             <li>{report.note}</li>
           </ul>
           <div className="overflow-x-auto rounded-xl bg-card shadow-card">
@@ -145,10 +165,13 @@ export default async function RankingProofPage({ searchParams }: { searchParams:
       {skipped.length > 0 ? (
         <section className="mt-6 text-sm text-muted-foreground">
           <p className="font-semibold text-foreground">
-            {skipped.length} of {skipped.length + tested} {skipped.length + tested === 1 ? 'order was' : 'orders were'} not tested
+            {skipped.length} of {skipped.length + tested}{' '}
+            {skipped.length + tested === 1 ? 'order was' : 'orders were'} not tested
           </p>
           <ul className="mt-1 list-disc pl-5">
-            {[...new Set(skipped.map((s) => s.reason))].map((r) => <li key={r}>{r}</li>)}
+            {[...new Set(skipped.map((s) => s.reason))].map((r) => (
+              <li key={r}>{r}</li>
+            ))}
           </ul>
         </section>
       ) : null}

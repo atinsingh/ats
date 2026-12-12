@@ -32,10 +32,13 @@ export default async function DatabaseHealthPage() {
   let report: HealthReport | null = null;
   let problem = '';
   try {
-    const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/reports/database-health`, {
-      headers: cfg.headers,
-      cache: 'no-store',
-    });
+    const res = await fetch(
+      `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/reports/database-health`,
+      {
+        headers: cfg.headers,
+        cache: 'no-store',
+      },
+    );
     if (res.ok) report = (await res.json()) as HealthReport;
     else problem = healthFailureMessage(res.status);
   } catch {
