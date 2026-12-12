@@ -26,6 +26,8 @@ const paths = {
       <path d="M15 3v18" />
     </>
   ),
+  'chevron-down': <path d="m6 9 6 6 6-6" />,
+  'chevron-up': <path d="m18 15-6-6-6 6" />,
   plus: (
     <>
       <path d="M5 12h14" />
