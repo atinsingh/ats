@@ -14,6 +14,7 @@ import {
 } from '../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { ApplicationStatusActions } from './status-actions';
+import { Button, Card } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,35 +93,35 @@ export default async function CandidateDetailPage({
         <div className="flex flex-wrap items-center gap-2">
           {application ? <StatusPill status={application.status} /> : null}
           {application && (application.status === 'OFFERED' || application.status === 'HIRED') ? (
-            <Link
-              href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}`}
-              className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
-            >
-              Background check
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link
+                href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}`}
+              >
+                Background check
+              </Link>
+            </Button>
           ) : null}
           {application ? (
             <>
-              <Link
-                href={`/recruiter/interviews/offer?application=${application.id}&candidate=${candidate.id}`}
-                className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
-              >
-                Offer interview times
-              </Link>
-              <Link
-                href={`/recruiter/interviews/debrief?application=${application.id}&candidate=${candidate.id}`}
-                className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
-              >
-                Interview debrief
-              </Link>
+              <Button asChild variant="outline" size="sm">
+                <Link
+                  href={`/recruiter/interviews/offer?application=${application.id}&candidate=${candidate.id}`}
+                >
+                  Offer interview times
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link
+                  href={`/recruiter/interviews/debrief?application=${application.id}&candidate=${candidate.id}`}
+                >
+                  Interview debrief
+                </Link>
+              </Button>
             </>
           ) : null}
-          <Link
-            href={`/recruiter/privacy?candidate=${candidate.id}`}
-            className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
-          >
-            Privacy request
-          </Link>
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/recruiter/privacy?candidate=${candidate.id}`}>Privacy request</Link>
+          </Button>
         </div>
       }
     >
@@ -129,7 +130,7 @@ export default async function CandidateDetailPage({
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
         <div className="space-y-6">
           {application && cfg.applicationServiceUrl ? (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+            <Card className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">Current application</h2>
                 <Link
@@ -164,7 +165,7 @@ export default async function CandidateDetailPage({
                   current={application.status}
                 />
               </div>
-            </div>
+            </Card>
           ) : null}
 
           {candidate.summary ? (
@@ -196,7 +197,7 @@ export default async function CandidateDetailPage({
         </div>
 
         <aside className="space-y-6">
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <Card className="p-5">
             <h2 className="text-base font-semibold">Profile</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <Row label="Email" value={candidate.email} />
@@ -218,14 +219,14 @@ export default async function CandidateDetailPage({
               />
               <Row label="Searchable" value={candidate.consentSearchable ? 'Yes' : 'No'} />
             </dl>
-          </div>
+          </Card>
 
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <Card className="p-5">
             <h2 className="text-base font-semibold">Resume</h2>
             <p className="mt-2 text-sm text-muted-foreground">
               Resumes load via the candidate-service detail endpoint. Wire the viewer next.
             </p>
-          </div>
+          </Card>
         </aside>
       </div>
     </RecruiterShell>
@@ -234,10 +235,10 @@ export default async function CandidateDetailPage({
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+    <Card className="p-5">
       <h2 className="text-base font-semibold">{title}</h2>
       <div className="mt-3">{children}</div>
-    </div>
+    </Card>
   );
 }
 

@@ -20,6 +20,16 @@ import {
   sortApplicants,
 } from '../../../../../lib/applicants/applicants';
 import { trustText, type FitResult } from '../../../../../lib/vault/vault';
+import {
+  Badge,
+  Card,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -173,11 +183,7 @@ function applicantName(a: ApplicationDetail, f: FitResult | undefined): string {
 function TrustChip({ f }: { f: FitResult | undefined }) {
   if (!f) return null;
   const t = trustText(f.trustLevel);
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[t.tone]}`}>
-      {t.label}
-    </span>
-  );
+  return <Badge className={TONE[t.tone]}>{t.label}</Badge>;
 }
 
 function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<string, FitResult> }) {
@@ -196,33 +202,33 @@ function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<stri
               <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {stage.replace('_', ' ').toLowerCase()}
               </h2>
-              <span className="rounded-full bg-card px-2 py-0.5 text-xs font-medium text-foreground">
-                {stageApps.length}
-              </span>
+              <Badge variant="outline">{stageApps.length}</Badge>
             </header>
             <ul className="space-y-2 overflow-y-auto pr-1" role="list">
               {stageApps.map((a) => (
                 <li key={a.id}>
-                  <Link
-                    href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
-                    className="block rounded-xl border border-border bg-card p-3 shadow-sm hover:shadow-md"
-                  >
-                    <p className="text-sm font-medium text-foreground">
-                      {applicantName(a, fits.get(a.candidateProfileId))}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Applied {new Date(a.appliedAt).toLocaleDateString()}
-                    </p>
-                    {fitLine(fits.get(a.candidateProfileId)) ? (
-                      <p className="mt-1 text-xs text-foreground">
-                        {fitLine(fits.get(a.candidateProfileId))}
+                  <Card asChild>
+                    <Link
+                      href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
+                      className="block p-3 hover:shadow-md"
+                    >
+                      <p className="text-sm font-medium text-foreground">
+                        {applicantName(a, fits.get(a.candidateProfileId))}
                       </p>
-                    ) : null}
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      <StatusPill status={a.status} />
-                      <TrustChip f={fits.get(a.candidateProfileId)} />
-                    </div>
-                  </Link>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Applied {new Date(a.appliedAt).toLocaleDateString()}
+                      </p>
+                      {fitLine(fits.get(a.candidateProfileId)) ? (
+                        <p className="mt-1 text-xs text-foreground">
+                          {fitLine(fits.get(a.candidateProfileId))}
+                        </p>
+                      ) : null}
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        <StatusPill status={a.status} />
+                        <TrustChip f={fits.get(a.candidateProfileId)} />
+                      </div>
+                    </Link>
+                  </Card>
                 </li>
               ))}
             </ul>
@@ -245,12 +251,12 @@ function ApplicantsTable({
   sort: 'fit' | 'newest';
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-      <table className="min-w-full divide-y divide-border text-sm">
-        <thead className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          <tr>
-            <th className="px-4 py-3">Candidate</th>
-            <th className="px-4 py-3">
+    <Card className="overflow-hidden">
+      <Table className="min-w-full">
+        <TableHeader className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <TableRow>
+            <TableHead className="px-4 py-3">Candidate</TableHead>
+            <TableHead className="px-4 py-3">
               <Link
                 href={`/recruiter/jobs/${jobId}/applications?view=list&sort=${sort === 'fit' ? 'newest' : 'fit'}`}
                 className="hover:underline"
@@ -258,51 +264,51 @@ function ApplicantsTable({
               >
                 Fit {sort === 'fit' ? '↓' : ''}
               </Link>
-            </th>
-            <th className="px-4 py-3">Trust</th>
-            <th className="px-4 py-3">Source</th>
-            <th className="px-4 py-3">Applied</th>
-            <th className="px-4 py-3">Status</th>
-            <th className="px-4 py-3" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
+            </TableHead>
+            <TableHead className="px-4 py-3">Trust</TableHead>
+            <TableHead className="px-4 py-3">Source</TableHead>
+            <TableHead className="px-4 py-3">Applied</TableHead>
+            <TableHead className="px-4 py-3">Status</TableHead>
+            <TableHead className="px-4 py-3" />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {apps.map((a) => (
-            <tr key={a.id} className="hover:bg-muted">
-              <td className="px-4 py-3">
+            <TableRow key={a.id} className="hover:bg-muted">
+              <TableCell className="px-4 py-3">
                 <Link
                   href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
                   className="font-medium text-foreground hover:underline"
                 >
                   {applicantName(a, fits.get(a.candidateProfileId))}
                 </Link>
-              </td>
-              <td className="px-4 py-3 text-foreground">
+              </TableCell>
+              <TableCell className="px-4 py-3 text-foreground">
                 {fitLine(fits.get(a.candidateProfileId)) ?? '—'}
-              </td>
-              <td className="px-4 py-3">
+              </TableCell>
+              <TableCell className="px-4 py-3">
                 <TrustChip f={fits.get(a.candidateProfileId)} />
-              </td>
-              <td className="px-4 py-3 text-foreground">{a.source ?? '—'}</td>
-              <td className="px-4 py-3 text-foreground">
+              </TableCell>
+              <TableCell className="px-4 py-3 text-foreground">{a.source ?? '—'}</TableCell>
+              <TableCell className="px-4 py-3 text-foreground">
                 {new Date(a.appliedAt).toLocaleDateString()}
-              </td>
-              <td className="px-4 py-3">
+              </TableCell>
+              <TableCell className="px-4 py-3">
                 <StatusPill status={a.status} />
-              </td>
-              <td className="px-4 py-3 text-right">
+              </TableCell>
+              <TableCell className="px-4 py-3 text-right">
                 <Link
                   href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
                   className="text-sm font-medium text-foreground hover:underline"
                 >
                   Review →
                 </Link>
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+    </Card>
   );
 }
 

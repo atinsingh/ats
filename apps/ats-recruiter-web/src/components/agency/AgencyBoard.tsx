@@ -2,7 +2,18 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { cn } from '@jobocate/ui';
+import {
+  Card,
+  cn,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 import {
   DECIDER_LABEL,
@@ -79,7 +90,7 @@ export function AgencyBoard({
   const ariaSort = (key: NumberKey | 'name') =>
     sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none';
   const header = (key: NumberKey | 'name', label: string, right: boolean) => (
-    <th
+    <TableHead
       key={key}
       scope="col"
       aria-sort={ariaSort(key)}
@@ -93,7 +104,7 @@ export function AgencyBoard({
         {label}
         <span aria-hidden="true">{sort.key === key ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</span>
       </button>
-    </th>
+    </TableHead>
   );
 
   return (
@@ -122,7 +133,7 @@ export function AgencyBoard({
               : 'Every desk on track',
           },
         ].map((t) => (
-          <div key={t.label} className="rounded-xl bg-card p-4 shadow-card">
+          <Card key={t.label} className="p-4">
             <p className="text-caption text-muted-foreground">{t.label}</p>
             <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{t.value}</p>
             {t.note ? (
@@ -135,165 +146,187 @@ export function AgencyBoard({
                 {t.note}
               </p>
             ) : null}
-          </div>
+          </Card>
         ))}
       </div>
 
-      <section
-        aria-labelledby="desks-title"
-        className="flex min-w-0 flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
-      >
-        <div>
-          <h2 id="desks-title" className="font-display text-[22px] leading-7">
-            Desks this week
-          </h2>
-          <p className="text-caption text-muted-foreground">
-            Every recruiter runs a full desk with their own agents. Over {QUEUE_WARNING} waiting is
-            a warning; over {QUEUE_BEHIND} means the desk is behind.
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-sm">
-            <caption className="sr-only">Desks this week. Column headers sort the table.</caption>
-            <thead>
-              <tr className="border-b border-border text-left text-caption text-muted-foreground">
-                {header('name', 'Recruiter', false)}
-                <th scope="col" className="px-3 py-2 font-semibold">
-                  Focus
-                </th>
-                {COLUMNS.map((c) => header(c.key, c.label, c.key !== 'queue'))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((d) => {
-                const q = queueState(d.queue);
-                return (
-                  <tr key={d.id}>
-                    <th scope="row" className="whitespace-nowrap px-3 py-2 text-left font-medium">
-                      {d.name}
-                    </th>
-                    <td className="px-3 py-2 text-muted-foreground">{d.focus || '–'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{d.roles}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{d.submittals}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{d.interviews}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{d.starts}</td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      <span
-                        className={cn(
-                          'rounded-sm px-2 py-0.5 text-caption font-semibold tabular-nums',
-                          QUEUE_TONE[q.tone],
-                        )}
-                      >
-                        {q.text}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{d.newClients}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-border font-semibold">
-                <th scope="row" className="px-3 py-2 text-left">
-                  Firm
-                </th>
-                <td className="px-3 py-2" />
-                <td className="px-3 py-2 text-right tabular-nums">{totals.roles}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{totals.submittals}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{totals.interviews}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{totals.starts}</td>
-                <td className="px-3 py-2 tabular-nums">{totals.queue} waiting</td>
-                <td className="px-3 py-2 text-right tabular-nums">{totals.newClients}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </section>
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <section
-          aria-labelledby="policy-title"
-          className="flex min-w-0 flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
-        >
+      <Card asChild>
+        <section aria-labelledby="desks-title" className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
           <div>
-            <h2 id="policy-title" className="font-display text-[22px] leading-7">
-              AI policy, set by the firm
+            <h2 id="desks-title" className="font-display text-[22px] leading-7">
+              Desks this week
             </h2>
             <p className="text-caption text-muted-foreground">
-              Applies to every desk. Recruiters choose inside these limits on their Agents page.
+              Every recruiter runs a full desk with their own agents. Over {QUEUE_WARNING} waiting
+              is a warning; over {QUEUE_BEHIND} means the desk is behind.
             </p>
-            {policyNote ? (
-              <p
-                role="note"
-                className="mt-2 rounded-lg bg-info-soft px-3 py-2 text-caption text-info"
-              >
-                {policyNote}
-              </p>
-            ) : null}
           </div>
-          <ul className="divide-y divide-border">
-            {policy.map((p) => (
-              <li key={p.what} className="flex flex-wrap items-start justify-between gap-2 py-3">
-                <span className="min-w-0">
-                  <span className="block font-medium">{p.what}</span>
-                  {p.note ? (
-                    <span className="block text-caption text-muted-foreground">{p.note}</span>
-                  ) : null}
-                </span>
-                <span
-                  className={cn(
-                    'rounded-sm px-2 py-0.5 text-caption font-semibold',
-                    DECIDER_TONE[p.decider],
-                  )}
-                >
-                  {DECIDER_LABEL[p.decider]}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="overflow-x-auto">
+            <Table className="min-w-[860px]">
+              <TableCaption className="sr-only">
+                Desks this week. Column headers sort the table.
+              </TableCaption>
+              <TableHeader>
+                <TableRow className="border-b border-border text-left text-caption text-muted-foreground">
+                  {header('name', 'Recruiter', false)}
+                  <TableHead scope="col" className="px-3 py-2 font-semibold">
+                    Focus
+                  </TableHead>
+                  {COLUMNS.map((c) => header(c.key, c.label, c.key !== 'queue'))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((d) => {
+                  const q = queueState(d.queue);
+                  return (
+                    <TableRow key={d.id}>
+                      <th scope="row" className="whitespace-nowrap px-3 py-2 text-left font-medium">
+                        {d.name}
+                      </th>
+                      <TableCell className="px-3 py-2 text-muted-foreground">
+                        {d.focus || '–'}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right tabular-nums">{d.roles}</TableCell>
+                      <TableCell className="px-3 py-2 text-right tabular-nums">
+                        {d.submittals}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right tabular-nums">
+                        {d.interviews}
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right tabular-nums">
+                        {d.starts}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap px-3 py-2">
+                        <span
+                          className={cn(
+                            'rounded-sm px-2 py-0.5 text-caption font-semibold tabular-nums',
+                            QUEUE_TONE[q.tone],
+                          )}
+                        >
+                          {q.text}
+                        </span>
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right tabular-nums">
+                        {d.newClients}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+              <TableFooter>
+                <TableRow className="border-t border-border font-semibold">
+                  <th scope="row" className="px-3 py-2 text-left">
+                    Firm
+                  </th>
+                  <TableCell className="px-3 py-2" />
+                  <TableCell className="px-3 py-2 text-right tabular-nums">
+                    {totals.roles}
+                  </TableCell>
+                  <TableCell className="px-3 py-2 text-right tabular-nums">
+                    {totals.submittals}
+                  </TableCell>
+                  <TableCell className="px-3 py-2 text-right tabular-nums">
+                    {totals.interviews}
+                  </TableCell>
+                  <TableCell className="px-3 py-2 text-right tabular-nums">
+                    {totals.starts}
+                  </TableCell>
+                  <TableCell className="px-3 py-2 tabular-nums">{totals.queue} waiting</TableCell>
+                  <TableCell className="px-3 py-2 text-right tabular-nums">
+                    {totals.newClients}
+                  </TableCell>
+                </TableRow>
+              </TableFooter>
+            </Table>
+          </div>
         </section>
+      </Card>
 
-        <section
-          aria-labelledby="needs-title"
-          className="flex min-w-0 flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
-        >
-          <h2 id="needs-title" className="font-display text-[22px] leading-7">
-            Needs a manager
-          </h2>
-          {needs.length ? (
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <Card asChild>
+          <section
+            aria-labelledby="policy-title"
+            className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
+          >
+            <div>
+              <h2 id="policy-title" className="font-display text-[22px] leading-7">
+                AI policy, set by the firm
+              </h2>
+              <p className="text-caption text-muted-foreground">
+                Applies to every desk. Recruiters choose inside these limits on their Agents page.
+              </p>
+              {policyNote ? (
+                <p
+                  role="note"
+                  className="mt-2 rounded-lg bg-info-soft px-3 py-2 text-caption text-info"
+                >
+                  {policyNote}
+                </p>
+              ) : null}
+            </div>
             <ul className="divide-y divide-border">
-              {needs.map((m) => (
-                <li key={m.id}>
-                  <Link
-                    href={m.href}
-                    prefetch={false}
-                    className="flex items-start gap-3 rounded-md py-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              {policy.map((p) => (
+                <li key={p.what} className="flex flex-wrap items-start justify-between gap-2 py-3">
+                  <span className="min-w-0">
+                    <span className="block font-medium">{p.what}</span>
+                    {p.note ? (
+                      <span className="block text-caption text-muted-foreground">{p.note}</span>
+                    ) : null}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-sm px-2 py-0.5 text-caption font-semibold',
+                      DECIDER_TONE[p.decider],
+                    )}
                   >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        'mt-1.5 size-2 shrink-0 rounded-full',
-                        m.blocking ? 'bg-danger' : 'bg-warning',
-                      )}
-                    />
-                    <span className="min-w-0">
-                      <span className="block font-medium">
-                        {m.blocking ? <span className="sr-only">Blocking: </span> : null}
-                        {m.title}
-                      </span>
-                      <span className="block text-caption text-muted-foreground">
-                        {m.detail}
-                        {m.dueOn ? ` ${dueLabel(m.dueOn, today)}.` : ''}
-                      </span>
-                    </span>
-                  </Link>
+                    {DECIDER_LABEL[p.decider]}
+                  </span>
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="text-sm text-muted-foreground">Nothing needs a manager right now.</p>
-          )}
-        </section>
+          </section>
+        </Card>
+
+        <Card asChild>
+          <section aria-labelledby="needs-title" className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
+            <h2 id="needs-title" className="font-display text-[22px] leading-7">
+              Needs a manager
+            </h2>
+            {needs.length ? (
+              <ul className="divide-y divide-border">
+                {needs.map((m) => (
+                  <li key={m.id}>
+                    <Link
+                      href={m.href}
+                      prefetch={false}
+                      className="flex items-start gap-3 rounded-md py-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'mt-1.5 size-2 shrink-0 rounded-full',
+                          m.blocking ? 'bg-danger' : 'bg-warning',
+                        )}
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium">
+                          {m.blocking ? <span className="sr-only">Blocking: </span> : null}
+                          {m.title}
+                        </span>
+                        <span className="block text-caption text-muted-foreground">
+                          {m.detail}
+                          {m.dueOn ? ` ${dueLabel(m.dueOn, today)}.` : ''}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Nothing needs a manager right now.</p>
+            )}
+          </section>
+        </Card>
       </div>
     </div>
   );

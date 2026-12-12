@@ -11,6 +11,7 @@ import { initialSkills } from '../../../../../lib/vault/vault';
 import { assignmentNotes, type AssignmentNote } from '../../../../../lib/vault/assignment';
 import { localDay } from '../../../../../lib/interviews/interviews';
 import { recruiterClient } from '../../../../../lib/submittals/names';
+import { Button } from '@jobocate/ui';
 
 /** Representative firm setting until firm settings exist. */
 const FIRM_TIME_ZONE = 'America/Toronto';
@@ -71,12 +72,9 @@ export default async function JobVaultPage({ params }: { params: Promise<{ id: s
       title="Find in your database"
       subtitle={`People you already have who fit ${job.title}, with the reasons for each.`}
       actions={
-        <Link
-          href={`/recruiter/jobs/${job.id}`}
-          className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
-        >
-          Back to job
-        </Link>
+        <Button asChild variant="outline">
+          <Link href={`/recruiter/jobs/${job.id}`}>Back to job</Link>
+        </Button>
       }
     >
       <VaultRanker

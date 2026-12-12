@@ -1,7 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Icon, cn } from '@jobocate/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Icon,
+  Label,
+  Textarea,
+} from '@jobocate/ui';
 
 import {
   OVERRIDE_MIN_CHARS,
@@ -204,165 +217,165 @@ export function ReviewQueue({
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-        <section
-          aria-label="Proposals"
-          className="self-start overflow-hidden rounded-xl bg-card shadow-card"
-        >
-          {visible.length === 0 ? (
-            <p className="p-6 text-sm text-muted-foreground">Nothing in this view.</p>
-          ) : (
-            <ul role="list" className="divide-y divide-border">
-              {visible.map((p) => {
-                const d = queue.decisions[p.id];
-                const isSel = p.id === selected?.id;
-                return (
-                  <li key={p.id}>
-                    <button
-                      type="button"
-                      aria-current={isSel ? 'true' : undefined}
-                      onClick={() => setSelectedId(p.id)}
-                      className={cn(
-                        'flex w-full min-h-target flex-col gap-1 px-4 py-3 text-left transition-colors duration-fast',
-                        isSel ? 'bg-accent' : 'hover:bg-muted',
-                        d && 'opacity-60',
-                      )}
-                    >
-                      <span className="flex items-center justify-between gap-2 text-caption">
-                        <span className="font-semibold text-agent">{p.agent} agent</span>
-                        <span
-                          className={cn(
-                            isBlocked(p) && !d ? 'text-danger' : 'text-muted-foreground',
-                          )}
-                        >
-                          {d ? OUTCOME_LABEL[d.outcome] : p.dueLabel}
+        <Card asChild>
+          <section aria-label="Proposals" className="self-start overflow-hidden">
+            {visible.length === 0 ? (
+              <p className="p-6 text-sm text-muted-foreground">Nothing in this view.</p>
+            ) : (
+              <ul role="list" className="divide-y divide-border">
+                {visible.map((p) => {
+                  const d = queue.decisions[p.id];
+                  const isSel = p.id === selected?.id;
+                  return (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        aria-current={isSel ? 'true' : undefined}
+                        onClick={() => setSelectedId(p.id)}
+                        className={cn(
+                          'flex w-full min-h-target flex-col gap-1 px-4 py-3 text-left transition-colors duration-fast',
+                          isSel ? 'bg-accent' : 'hover:bg-muted',
+                          d && 'opacity-60',
+                        )}
+                      >
+                        <span className="flex items-center justify-between gap-2 text-caption">
+                          <span className="font-semibold text-agent">{p.agent} agent</span>
+                          <span
+                            className={cn(
+                              isBlocked(p) && !d ? 'text-danger' : 'text-muted-foreground',
+                            )}
+                          >
+                            {d ? OUTCOME_LABEL[d.outcome] : p.dueLabel}
+                          </span>
                         </span>
-                      </span>
-                      <span className={cn('text-sm', d ? 'line-through' : 'font-medium')}>
-                        {p.title}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+                        <span className={cn('text-sm', d ? 'line-through' : 'font-medium')}>
+                          {p.title}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </Card>
 
         {selected ? (
           <div className="flex min-w-0 flex-col gap-5">
-            <article
-              aria-labelledby="proposal-title"
-              className="flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
-                <span className="rounded-sm bg-agent-soft px-2 py-0.5 font-semibold text-agent-foreground">
-                  Drafted by the {selected.agent} agent
-                </span>
-                <span className="text-muted-foreground">{selected.dueLabel}</span>
-              </div>
-              <h2 id="proposal-title" className="font-display text-[22px] leading-7">
-                {selected.title}
-              </h2>
-              <p className="text-sm text-muted-foreground">{selected.summary}</p>
-
-              <ul role="list" className="flex flex-col gap-2">
-                {selected.checks.map((c) => (
-                  <CheckRow key={c.title} check={c} />
-                ))}
-              </ul>
-
-              {selected.draft !== undefined ? (
-                editing === selected.id ? (
-                  <DraftEditor
-                    initial={queue.decisions[selected.id]?.draft ?? selected.draft}
-                    onCancel={() => setEditing(null)}
-                    onSave={(draft) => apply(selected, { outcome: 'edited', draft })}
-                  />
-                ) : (
-                  <blockquote className="border-l-2 border-agent-border pl-4 text-sm">
-                    {decision?.draft ?? selected.draft}
-                  </blockquote>
-                )
-              ) : null}
-
-              <p className="text-sm">
-                <span className="text-muted-foreground">If approved, this goes </span>
-                {selected.destination}.
-              </p>
-
-              {decision ? (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted px-4 py-3 text-sm">
-                  <Icon name={decision.outcome === 'rejected' ? 'x' : 'check'} />
-                  <span className="flex-1">
-                    {OUTCOME_LABEL[decision.outcome]}
-                    {decision.reason ? `. Reason: “${decision.reason}”` : ''}
-                  </span>
-                  {committed.has(selected.id) ? (
-                    <span className="text-caption text-muted-foreground">Saved</span>
-                  ) : (
-                    <Button variant="outline" size="sm" onClick={undoLast}>
-                      Undo
-                    </Button>
-                  )}
+            <Card asChild>
+              <article aria-labelledby="proposal-title" className="flex flex-col gap-4 p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
+                  <Badge variant="agent" className="rounded-sm font-semibold">
+                    Drafted by the {selected.agent} agent
+                  </Badge>
+                  <span className="text-muted-foreground">{selected.dueLabel}</span>
                 </div>
-              ) : editing === selected.id ? null : (
-                <div className="flex flex-wrap gap-2">
-                  {isBlocked(selected) ? (
-                    <Button onClick={() => setOverrideOpen(true)}>Override and approve…</Button>
-                  ) : (
-                    <Button onClick={() => apply(selected, { outcome: 'approved' })}>
-                      {selected.approveLabel}
-                    </Button>
-                  )}
-                  {canEdit(selected) ? (
-                    <Button variant="outline" onClick={() => setEditing(selected.id)}>
-                      Edit draft
-                    </Button>
-                  ) : null}
-                  <Button variant="ghost" onClick={() => apply(selected, { outcome: 'rejected' })}>
-                    Reject
-                  </Button>
-                </div>
-              )}
-            </article>
+                <h2 id="proposal-title" className="font-display text-[22px] leading-7">
+                  {selected.title}
+                </h2>
+                <p className="text-sm text-muted-foreground">{selected.summary}</p>
 
-            {selected.evidence.length ? (
-              <section
-                aria-labelledby="evidence"
-                className="flex flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
-              >
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 id="evidence" className="text-heading">
-                    Evidence
-                  </h2>
-                  <span className="text-caption text-muted-foreground">
-                    “Not found” means not in the sources. You decide.
-                  </span>
-                </div>
-                <ul role="list" className="divide-y divide-border">
-                  {selected.evidence.map((ev) => (
-                    <li key={ev.requirement} className="flex flex-col gap-1 py-3">
-                      <span className="flex items-center gap-2 text-sm font-medium">
-                        <span className={ev.status === 'found' ? 'text-success' : 'text-warning'}>
-                          <Icon name={ev.status === 'found' ? 'check' : 'alert'} size={14} />
-                        </span>
-                        {ev.requirement}
-                        {ev.mustHave ? (
-                          <span className="text-caption font-normal text-muted-foreground">
-                            Must-have
-                          </span>
-                        ) : null}
-                      </span>
-                      {ev.quote ? (
-                        <q className="pl-6 text-sm">{ev.quote}</q>
-                      ) : (
-                        <span className="pl-6 text-sm text-muted-foreground">Not found</span>
-                      )}
-                      <span className="pl-6 text-caption text-muted-foreground">{ev.source}</span>
-                    </li>
+                <ul role="list" className="flex flex-col gap-2">
+                  {selected.checks.map((c) => (
+                    <CheckRow key={c.title} check={c} />
                   ))}
                 </ul>
-              </section>
+
+                {selected.draft !== undefined ? (
+                  editing === selected.id ? (
+                    <DraftEditor
+                      initial={queue.decisions[selected.id]?.draft ?? selected.draft}
+                      onCancel={() => setEditing(null)}
+                      onSave={(draft) => apply(selected, { outcome: 'edited', draft })}
+                    />
+                  ) : (
+                    <blockquote className="border-l-2 border-agent-border pl-4 text-sm">
+                      {decision?.draft ?? selected.draft}
+                    </blockquote>
+                  )
+                ) : null}
+
+                <p className="text-sm">
+                  <span className="text-muted-foreground">If approved, this goes </span>
+                  {selected.destination}.
+                </p>
+
+                {decision ? (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted px-4 py-3 text-sm">
+                    <Icon name={decision.outcome === 'rejected' ? 'x' : 'check'} />
+                    <span className="flex-1">
+                      {OUTCOME_LABEL[decision.outcome]}
+                      {decision.reason ? `. Reason: “${decision.reason}”` : ''}
+                    </span>
+                    {committed.has(selected.id) ? (
+                      <span className="text-caption text-muted-foreground">Saved</span>
+                    ) : (
+                      <Button variant="outline" size="sm" onClick={undoLast}>
+                        Undo
+                      </Button>
+                    )}
+                  </div>
+                ) : editing === selected.id ? null : (
+                  <div className="flex flex-wrap gap-2">
+                    {isBlocked(selected) ? (
+                      <Button onClick={() => setOverrideOpen(true)}>Override and approve…</Button>
+                    ) : (
+                      <Button onClick={() => apply(selected, { outcome: 'approved' })}>
+                        {selected.approveLabel}
+                      </Button>
+                    )}
+                    {canEdit(selected) ? (
+                      <Button variant="outline" onClick={() => setEditing(selected.id)}>
+                        Edit draft
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      onClick={() => apply(selected, { outcome: 'rejected' })}
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                )}
+              </article>
+            </Card>
+
+            {selected.evidence.length ? (
+              <Card asChild>
+                <section aria-labelledby="evidence" className="flex flex-col gap-3 p-5 sm:p-6">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 id="evidence" className="text-heading">
+                      Evidence
+                    </h2>
+                    <span className="text-caption text-muted-foreground">
+                      “Not found” means not in the sources. You decide.
+                    </span>
+                  </div>
+                  <ul role="list" className="divide-y divide-border">
+                    {selected.evidence.map((ev) => (
+                      <li key={ev.requirement} className="flex flex-col gap-1 py-3">
+                        <span className="flex items-center gap-2 text-sm font-medium">
+                          <span className={ev.status === 'found' ? 'text-success' : 'text-warning'}>
+                            <Icon name={ev.status === 'found' ? 'check' : 'alert'} size={14} />
+                          </span>
+                          {ev.requirement}
+                          {ev.mustHave ? (
+                            <span className="text-caption font-normal text-muted-foreground">
+                              Must-have
+                            </span>
+                          ) : null}
+                        </span>
+                        {ev.quote ? (
+                          <q className="pl-6 text-sm">{ev.quote}</q>
+                        ) : (
+                          <span className="pl-6 text-sm text-muted-foreground">Not found</span>
+                        )}
+                        <span className="pl-6 text-caption text-muted-foreground">{ev.source}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </Card>
             ) : null}
           </div>
         ) : null}
@@ -431,13 +444,12 @@ function DraftEditor({
       <label htmlFor="draft" className="text-label">
         Edit the draft
       </label>
-      <textarea
+      <Textarea
         id="draft"
         autoFocus
         rows={5}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        className="rounded-lg border border-input bg-card p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       <div className="flex gap-2">
         <Button disabled={!text.trim()} onClick={() => onSave(text)}>
@@ -462,59 +474,47 @@ function OverrideDialog({
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState('');
   useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) {
-      setReason('');
-      d.showModal();
-    } else if (!open && d.open) d.close();
+    if (open) setReason('');
   }, [open]);
   const failed = proposal?.checks.filter((c) => c.status === 'fail') ?? [];
   const ok = reason.trim().length >= OVERRIDE_MIN_CHARS;
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="override-title"
-      onCancel={onClose}
-      onClose={() => {
-        if (!ref.current?.open) onClose();
-      }}
-      className="w-[min(480px,calc(100vw-32px))] rounded-xl bg-popover p-6 text-popover-foreground shadow-raised backdrop:bg-foreground/20"
-    >
-      <h2 id="override-title" className="text-title">
-        Override the failed check?
-      </h2>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {failed.map((c) => `${c.title}${c.detail ? ` (${c.detail})` : ''}`).join('; ')}. Your
-        manager sees this reason in the audit log.
-      </p>
-      <label htmlFor="override-reason" className="mt-4 block text-label">
-        Reason
-      </label>
-      <textarea
-        id="override-reason"
-        rows={3}
-        required
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        aria-describedby="override-hint"
-        className="mt-1 w-full rounded-lg border border-input bg-card p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      />
-      <p id="override-hint" className="mt-1 text-caption text-muted-foreground">
-        At least {OVERRIDE_MIN_CHARS} characters. Example: client agreed to a $102/hr bill rate on
-        today’s call.
-      </p>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button disabled={!ok} onClick={() => onConfirm(reason)}>
-          Override and approve
-        </Button>
-      </div>
-    </dialog>
+    <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <DialogContent className="w-[min(480px,calc(100vw-32px))] gap-0">
+        <DialogHeader>
+          <DialogTitle className="text-title">Override the failed check?</DialogTitle>
+        </DialogHeader>
+        <DialogDescription className="mt-2">
+          {failed.map((c) => `${c.title}${c.detail ? ` (${c.detail})` : ''}`).join('; ')}. Your
+          manager sees this reason in the audit log.
+        </DialogDescription>
+        <Label htmlFor="override-reason" className="mt-4 block text-label">
+          Reason
+        </Label>
+        <Textarea
+          id="override-reason"
+          rows={3}
+          required
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          aria-describedby="override-hint"
+          className="mt-1 w-full"
+        />
+        <p id="override-hint" className="mt-1 text-caption text-muted-foreground">
+          At least {OVERRIDE_MIN_CHARS} characters. Example: client agreed to a $102/hr bill rate on
+          today’s call.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!ok} onClick={() => onConfirm(reason)}>
+            Override and approve
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

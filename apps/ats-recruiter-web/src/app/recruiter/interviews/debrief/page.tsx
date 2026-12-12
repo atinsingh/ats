@@ -13,6 +13,7 @@ import {
   interviewFailureMessage,
   scoreText,
 } from '../../../../lib/interviews/platform';
+import { Card } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,62 +108,61 @@ export default async function DebriefPage({
               ...r.guests.filter((g) => !g.submitted).map((g) => g.name),
             ];
             return (
-              <section
-                key={r.interviewId}
-                className="flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6"
-              >
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="font-display text-lg">
-                    <Link
-                      href={`/recruiter/interviews/${r.interviewId}`}
-                      className="hover:underline"
-                    >
-                      {r.kitName ?? 'Interview'}
-                    </Link>
-                  </h2>
-                  <span className="text-sm text-muted-foreground">
-                    {day.format(new Date(r.scheduledStart))}
-                    {r.status === 'CANCELLED' ? ' · Cancelled' : ''}
-                  </span>
-                </div>
-                {r.hiddenUntilYouSubmit ? (
-                  <p className="text-sm text-muted-foreground">
-                    You are on this panel. Submit your scorecard to see your colleagues’ scores.
-                  </p>
-                ) : r.areas.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No scorecards yet.</p>
-                ) : (
-                  <dl className="flex flex-col gap-4">
-                    {debriefRows(r, names).map((row) => (
-                      <div key={row.key} className="flex flex-col gap-2">
-                        <dt className="text-sm font-medium">{row.name}</dt>
-                        <dd>
-                          <ul className="grid gap-2 sm:grid-cols-2">
-                            {row.cells.map((c, n) => (
-                              <li
-                                key={`${row.key}-${n}`}
-                                className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm"
-                              >
-                                <span className="font-medium">
-                                  {c.who}: {scoreText(c.score)}
-                                </span>
-                                {c.note ? (
-                                  <span className="text-muted-foreground">{c.note}</span>
-                                ) : null}
-                              </li>
-                            ))}
-                          </ul>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {waiting.length ? (
-                  <p className="text-sm text-muted-foreground">
-                    Still to submit: {waiting.join(', ')}
-                  </p>
-                ) : null}
-              </section>
+              <Card asChild key={r.interviewId}>
+                <section className="flex flex-col gap-4 p-5 sm:p-6">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="font-display text-lg">
+                      <Link
+                        href={`/recruiter/interviews/${r.interviewId}`}
+                        className="hover:underline"
+                      >
+                        {r.kitName ?? 'Interview'}
+                      </Link>
+                    </h2>
+                    <span className="text-sm text-muted-foreground">
+                      {day.format(new Date(r.scheduledStart))}
+                      {r.status === 'CANCELLED' ? ' · Cancelled' : ''}
+                    </span>
+                  </div>
+                  {r.hiddenUntilYouSubmit ? (
+                    <p className="text-sm text-muted-foreground">
+                      You are on this panel. Submit your scorecard to see your colleagues’ scores.
+                    </p>
+                  ) : r.areas.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No scorecards yet.</p>
+                  ) : (
+                    <dl className="flex flex-col gap-4">
+                      {debriefRows(r, names).map((row) => (
+                        <div key={row.key} className="flex flex-col gap-2">
+                          <dt className="text-sm font-medium">{row.name}</dt>
+                          <dd>
+                            <ul className="grid gap-2 sm:grid-cols-2">
+                              {row.cells.map((c, n) => (
+                                <li
+                                  key={`${row.key}-${n}`}
+                                  className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm"
+                                >
+                                  <span className="font-medium">
+                                    {c.who}: {scoreText(c.score)}
+                                  </span>
+                                  {c.note ? (
+                                    <span className="text-muted-foreground">{c.note}</span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {waiting.length ? (
+                    <p className="text-sm text-muted-foreground">
+                      Still to submit: {waiting.join(', ')}
+                    </p>
+                  ) : null}
+                </section>
+              </Card>
             );
           })}
         </div>

@@ -1,7 +1,17 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Button } from '@jobocate/ui';
+import {
+  Button,
+  Card,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 import {
   formatDollars,
@@ -35,23 +45,22 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section
-      aria-labelledby={id}
-      className="flex min-w-0 flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id={id} className="font-display text-[22px] leading-7">
-            {title}
-          </h2>
-          <p className="text-caption text-muted-foreground">{hint}</p>
+    <Card asChild>
+      <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id={id} className="font-display text-[22px] leading-7">
+              {title}
+            </h2>
+            <p className="text-caption text-muted-foreground">{hint}</p>
+          </div>
+          <Button variant="outline" size="sm" className="min-h-target" onClick={onExport}>
+            Export CSV
+          </Button>
         </div>
-        <Button variant="outline" size="sm" className="min-h-target" onClick={onExport}>
-          Export CSV
-        </Button>
-      </div>
-      <div className="overflow-x-auto">{children}</div>
-    </section>
+        <div className="overflow-x-auto">{children}</div>
+      </section>
+    </Card>
   );
 }
 
@@ -101,46 +110,48 @@ export function ReportsBoard({
           )
         }
       >
-        <table className="w-full min-w-[480px] text-sm">
-          <caption className="sr-only">
+        <Table className="min-w-[480px]">
+          <TableCaption className="sr-only">
             Candidates at each stage, with the share kept from the stage before.
-          </caption>
-          <thead>
-            <tr className="border-b border-border text-left text-caption text-muted-foreground">
-              <th scope="col" className={th}>
+          </TableCaption>
+          <TableHeader>
+            <TableRow className="border-b border-border text-left text-caption text-muted-foreground">
+              <TableHead scope="col" className={th}>
                 Stage
-              </th>
-              <th scope="col" className={`${th} w-1/2`}>
+              </TableHead>
+              <TableHead scope="col" className={`${th} w-1/2`}>
                 <span className="sr-only">Bar</span>
-              </th>
-              <th scope="col" className={`${th} text-right`}>
+              </TableHead>
+              <TableHead scope="col" className={`${th} text-right`}>
                 Count
-              </th>
-              <th scope="col" className={`${th} text-right`}>
+              </TableHead>
+              <TableHead scope="col" className={`${th} text-right`}>
                 From previous
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {funnel.map((s) => (
-              <tr key={s.stage}>
+              <TableRow key={s.stage}>
                 <th scope="row" className="whitespace-nowrap px-3 py-2 text-left font-medium">
                   {s.stage}
                 </th>
-                <td className="px-3 py-2">
+                <TableCell className="px-3 py-2">
                   <div className="h-2 rounded-full bg-muted" aria-hidden="true">
                     <div
                       className="h-2 rounded-full bg-foreground"
                       style={{ width: `${Math.max(s.ofTop * 100, s.count ? 1 : 0)}%` }}
                     />
                   </div>
-                </td>
-                <td className={num}>{s.count.toLocaleString('en-US')}</td>
-                <td className={`${num} text-muted-foreground`}>{formatShare(s.ofPrevious)}</td>
-              </tr>
+                </TableCell>
+                <TableCell className={num}>{s.count.toLocaleString('en-US')}</TableCell>
+                <TableCell className={`${num} text-muted-foreground`}>
+                  {formatShare(s.ofPrevious)}
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </Section>
 
       <div className="grid gap-5 xl:grid-cols-2">
@@ -165,48 +176,50 @@ export function ReportsBoard({
             )
           }
         >
-          <table className="w-full min-w-[480px] text-sm">
-            <caption className="sr-only">Submittals, starts and cost per start by source.</caption>
-            <thead>
-              <tr className="border-b border-border text-left text-caption text-muted-foreground">
-                <th scope="col" className={th}>
+          <Table className="min-w-[480px]">
+            <TableCaption className="sr-only">
+              Submittals, starts and cost per start by source.
+            </TableCaption>
+            <TableHeader>
+              <TableRow className="border-b border-border text-left text-caption text-muted-foreground">
+                <TableHead scope="col" className={th}>
                   Source
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   Submitted
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   Started
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   Spend
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   Per start
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {sources.map((s) => (
-                <tr key={s.source}>
+                <TableRow key={s.source}>
                   <th scope="row" className="px-3 py-2 text-left font-medium">
                     {s.source}
                   </th>
-                  <td className={num}>{s.submitted}</td>
-                  <td className={num}>{s.started}</td>
-                  <td className={num}>
+                  <TableCell className={num}>{s.submitted}</TableCell>
+                  <TableCell className={num}>{s.started}</TableCell>
+                  <TableCell className={num}>
                     {formatDollars(s.spend)}
                     {s.spendNote ? (
                       <span className="block text-caption text-muted-foreground">
                         {s.spendNote}
                       </span>
                     ) : null}
-                  </td>
-                  <td className={num}>{formatDollars(s.costPerStart)}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className={num}>{formatDollars(s.costPerStart)}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </Section>
 
         <Section
@@ -239,47 +252,47 @@ export function ReportsBoard({
             )
           }
         >
-          <table className="w-full min-w-[480px] text-sm">
-            <caption className="sr-only">
+          <Table className="min-w-[480px]">
+            <TableCaption className="sr-only">
               How often people approved, edited or rejected each agent&apos;s proposals.
-            </caption>
-            <thead>
-              <tr className="border-b border-border text-left text-caption text-muted-foreground">
-                <th scope="col" className={th}>
+            </TableCaption>
+            <TableHeader>
+              <TableRow className="border-b border-border text-left text-caption text-muted-foreground">
+                <TableHead scope="col" className={th}>
                   Agent
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   Proposals
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   As is
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   Edited
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   Rejected
-                </th>
-                <th scope="col" className={`${th} text-right`}>
+                </TableHead>
+                <TableHead scope="col" className={`${th} text-right`}>
                   Hours saved
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {agents.map((a) => (
-                <tr key={a.agent}>
+                <TableRow key={a.agent}>
                   <th scope="row" className="px-3 py-2 text-left font-medium">
                     {a.agent}
                   </th>
-                  <td className={num}>{a.proposals}</td>
-                  <td className={num}>{formatShare(a.approvedShare)}</td>
-                  <td className={num}>{formatShare(a.editedShare)}</td>
-                  <td className={num}>{formatShare(a.rejectedShare)}</td>
-                  <td className={num}>{a.hoursSaved ?? '–'}</td>
-                </tr>
+                  <TableCell className={num}>{a.proposals}</TableCell>
+                  <TableCell className={num}>{formatShare(a.approvedShare)}</TableCell>
+                  <TableCell className={num}>{formatShare(a.editedShare)}</TableCell>
+                  <TableCell className={num}>{formatShare(a.rejectedShare)}</TableCell>
+                  <TableCell className={num}>{a.hoursSaved ?? '–'}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </Section>
       </div>
       <p className="text-caption text-muted-foreground">

@@ -13,6 +13,16 @@ import {
 } from '../../../../lib/proof/proof';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { recruiterClient } from '../../../../lib/submittals/names';
+import {
+  Button,
+  Card,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,12 +34,9 @@ const WINNER: Record<ProofReport['cases'][number]['winner'], string> = {
 };
 
 const back = (
-  <Link
-    href="/recruiter/reports"
-    className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
-  >
-    All reports
-  </Link>
+  <Button asChild variant="outline">
+    <Link href="/recruiter/reports">All reports</Link>
+  </Button>
 );
 
 /**
@@ -101,22 +108,23 @@ export default async function RankingProofPage({
 
   return (
     <RecruiterShell hideNewJob title={title} subtitle={subtitle} actions={back}>
-      <section className="flex flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6">
-        <p className="text-sm text-muted-foreground">
-          For each past order with a placement, we take the job&apos;s skills as must-haves and rank
-          only the resumes you had when the order opened. Then we look for the person you placed,
-          under Fit and under a newest-first keyword search. Nothing is changed, and nobody is
-          contacted.
-        </p>
-        <div>
-          <Link
-            href="/recruiter/reports/ranking-proof?run=1"
-            className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
-          >
-            {report ? 'Run again' : 'Run the test on my placements'}
-          </Link>
-        </div>
-      </section>
+      <Card asChild>
+        <section className="flex flex-col gap-3 p-5 sm:p-6">
+          <p className="text-sm text-muted-foreground">
+            For each past order with a placement, we take the job&apos;s skills as must-haves and
+            rank only the resumes you had when the order opened. Then we look for the person you
+            placed, under Fit and under a newest-first keyword search. Nothing is changed, and
+            nobody is contacted.
+          </p>
+          <div>
+            <Button asChild>
+              <Link href="/recruiter/reports/ranking-proof?run=1">
+                {report ? 'Run again' : 'Run the test on my placements'}
+              </Link>
+            </Button>
+          </div>
+        </section>
+      </Card>
 
       {problem ? (
         <div className="mt-6">
@@ -135,30 +143,34 @@ export default async function RankingProofPage({
             ))}
             <li>{report.note}</li>
           </ul>
-          <div className="overflow-x-auto rounded-xl bg-card shadow-card">
-            <table className="w-full min-w-[560px] text-left text-sm">
-              <thead className="text-caption text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Order</th>
-                  <th className="px-4 py-2 font-medium">People then</th>
-                  <th className="px-4 py-2 font-medium">Fit rank</th>
-                  <th className="px-4 py-2 font-medium">Keyword rank</th>
-                  <th className="px-4 py-2 font-medium">Better</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Card className="overflow-x-auto">
+            <Table className="min-w-[560px] text-left">
+              <TableHeader className="text-caption text-muted-foreground">
+                <TableRow>
+                  <TableHead className="px-4 py-2 font-medium">Order</TableHead>
+                  <TableHead className="px-4 py-2 font-medium">People then</TableHead>
+                  <TableHead className="px-4 py-2 font-medium">Fit rank</TableHead>
+                  <TableHead className="px-4 py-2 font-medium">Keyword rank</TableHead>
+                  <TableHead className="px-4 py-2 font-medium">Better</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {report.cases.map((c, i) => (
-                  <tr key={`${c.label}-${i}`} className="border-t border-border">
-                    <td className="px-4 py-2">{c.label}</td>
-                    <td className="px-4 py-2 tabular-nums">{c.vaultSize}</td>
-                    <td className="px-4 py-2 tabular-nums">{rankText(c.bestFitRank)}</td>
-                    <td className="px-4 py-2 tabular-nums">{rankText(c.bestKeywordRank)}</td>
-                    <td className="px-4 py-2">{WINNER[c.winner]}</td>
-                  </tr>
+                  <TableRow key={`${c.label}-${i}`} className="border-t border-border">
+                    <TableCell className="px-4 py-2">{c.label}</TableCell>
+                    <TableCell className="px-4 py-2 tabular-nums">{c.vaultSize}</TableCell>
+                    <TableCell className="px-4 py-2 tabular-nums">
+                      {rankText(c.bestFitRank)}
+                    </TableCell>
+                    <TableCell className="px-4 py-2 tabular-nums">
+                      {rankText(c.bestKeywordRank)}
+                    </TableCell>
+                    <TableCell className="px-4 py-2">{WINNER[c.winner]}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
+          </Card>
         </section>
       ) : null}
 

@@ -1,8 +1,21 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { JobocateHttpError, createJobocateClient } from '@jobocate/api-sdk';
+import {
+  Alert,
+  Button,
+  Card,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from '@jobocate/ui';
 
 type Status = { kind: 'idle' } | { kind: 'saving' } | { kind: 'error'; message: string };
 
@@ -61,95 +74,85 @@ export function NewJobForm({ apiBase, tenantId }: { apiBase: string; tenantId: s
   }
 
   return (
-    <form
-      className="space-y-6 rounded-xl border border-border bg-card p-6 shadow-sm"
-      onSubmit={onSubmit}
-    >
-      <Field label="Title" name="title" required placeholder="Senior Backend Engineer" />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Department" name="department" placeholder="Engineering" />
-        <Field label="Currency" name="currencyCode" placeholder="USD" maxLength={3} />
-      </div>
+    <Card asChild>
+      <form className="space-y-6 p-6" onSubmit={onSubmit}>
+        <Field label="Title" name="title" required placeholder="Senior Backend Engineer" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Department" name="department" placeholder="Engineering" />
+          <Field label="Currency" name="currencyCode" placeholder="USD" maxLength={3} />
+        </div>
 
-      <Textarea
-        label="Description"
-        name="description"
-        rows={6}
-        placeholder="What the role does, who it's for..."
-      />
-      <Textarea label="Responsibilities" name="responsibilities" rows={4} />
-      <Textarea label="Qualifications" name="qualifications" rows={4} />
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Select
-          label="Employment type"
-          name="employmentType"
-          options={[
-            ['', 'Select…'],
-            ['FULL_TIME', 'Full time'],
-            ['PART_TIME', 'Part time'],
-            ['CONTRACT', 'Contract'],
-            ['INTERNSHIP', 'Internship'],
-            ['TEMPORARY', 'Temporary'],
-          ]}
+        <TextareaField
+          label="Description"
+          name="description"
+          rows={6}
+          placeholder="What the role does, who it's for..."
         />
-        <Select
-          label="Remote policy"
-          name="remotePolicy"
-          options={[
-            ['', 'Select…'],
-            ['REMOTE_FIRST', 'Remote first'],
-            ['REMOTE', 'Remote'],
-            ['HYBRID', 'Hybrid'],
-            ['ONSITE', 'Onsite'],
-          ]}
-        />
-        <Field label="Min experience (years)" name="experienceMinYears" inputMode="numeric" />
-        <Field label="Max experience (years)" name="experienceMaxYears" inputMode="numeric" />
-      </div>
+        <TextareaField label="Responsibilities" name="responsibilities" rows={4} />
+        <TextareaField label="Qualifications" name="qualifications" rows={4} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Location (display)" name="location" placeholder="Remote (US)" />
-        <Field label="City" name="locationCity" />
-        <Field label="Region" name="locationRegion" />
-        <Field label="Country" name="locationCountry" placeholder="US" maxLength={2} />
-      </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <SelectField
+            label="Employment type"
+            name="employmentType"
+            options={[
+              ['FULL_TIME', 'Full time'],
+              ['PART_TIME', 'Part time'],
+              ['CONTRACT', 'Contract'],
+              ['INTERNSHIP', 'Internship'],
+              ['TEMPORARY', 'Temporary'],
+            ]}
+          />
+          <SelectField
+            label="Remote policy"
+            name="remotePolicy"
+            options={[
+              ['REMOTE_FIRST', 'Remote first'],
+              ['REMOTE', 'Remote'],
+              ['HYBRID', 'Hybrid'],
+              ['ONSITE', 'Onsite'],
+            ]}
+          />
+          <Field label="Min experience (years)" name="experienceMinYears" inputMode="numeric" />
+          <Field label="Max experience (years)" name="experienceMaxYears" inputMode="numeric" />
+        </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Salary min (cents)" name="salaryMinCents" inputMode="numeric" />
-        <Field label="Salary max (cents)" name="salaryMaxCents" inputMode="numeric" />
-      </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Location (display)" name="location" placeholder="Remote (US)" />
+          <Field label="City" name="locationCity" />
+          <Field label="Region" name="locationRegion" />
+          <Field label="Country" name="locationCountry" placeholder="US" maxLength={2} />
+        </div>
 
-      <Field label="Skills (comma separated)" name="skills" placeholder="java,spring,postgres" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Salary min (cents)" name="salaryMinCents" inputMode="numeric" />
+          <Field label="Salary max (cents)" name="salaryMaxCents" inputMode="numeric" />
+        </div>
 
-      {status.kind === 'error' ? (
-        <p
-          className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger"
-          role="alert"
-        >
-          {status.message}
-        </p>
-      ) : null}
+        <Field label="Skills (comma separated)" name="skills" placeholder="java,spring,postgres" />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={status.kind === 'saving'}
-          onClick={() => setShouldPublish(false)}
-          className="rounded-md bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
-        >
-          {status.kind === 'saving' && !shouldPublish ? 'Saving…' : 'Save draft'}
-        </button>
-        <button
-          type="submit"
-          disabled={status.kind === 'saving'}
-          onClick={() => setShouldPublish(true)}
-          className="rounded-md border border-success/40 bg-success-soft px-5 py-2 text-sm font-semibold text-success hover:bg-success-soft"
-        >
-          {status.kind === 'saving' && shouldPublish ? 'Publishing…' : 'Save and publish'}
-        </button>
-      </div>
-    </form>
+        {status.kind === 'error' ? <Alert variant="destructive">{status.message}</Alert> : null}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="submit"
+            disabled={status.kind === 'saving'}
+            onClick={() => setShouldPublish(false)}
+          >
+            {status.kind === 'saving' && !shouldPublish ? 'Saving…' : 'Save draft'}
+          </Button>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={status.kind === 'saving'}
+            onClick={() => setShouldPublish(true)}
+            className="border-success/40 bg-success-soft text-success hover:bg-success-soft/80"
+          >
+            {status.kind === 'saving' && shouldPublish ? 'Publishing…' : 'Save and publish'}
+          </Button>
+        </div>
+      </form>
+    </Card>
   );
 }
 
@@ -196,25 +199,26 @@ function Field({
   inputMode?: 'numeric' | 'text';
   maxLength?: number;
 }) {
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium text-foreground">
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>
         {label}
         {req ? <span className="text-danger"> *</span> : null}
-      </span>
-      <input
+      </Label>
+      <Input
+        id={id}
         name={name}
         required={req}
         placeholder={placeholder}
         inputMode={inputMode}
         maxLength={maxLength}
-        className="rounded-md border border-input bg-card px-3 py-2 shadow-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
       />
-    </label>
+    </div>
   );
 }
 
-function Textarea({
+function TextareaField({
   label,
   name,
   rows,
@@ -225,20 +229,16 @@ function Textarea({
   rows?: number;
   placeholder?: string;
 }) {
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium text-foreground">{label}</span>
-      <textarea
-        name={name}
-        rows={rows ?? 4}
-        placeholder={placeholder}
-        className="rounded-md border border-input bg-card px-3 py-2 shadow-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-      />
-    </label>
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea id={id} name={name} rows={rows ?? 4} placeholder={placeholder} />
+    </div>
   );
 }
 
-function Select({
+function SelectField({
   label,
   name,
   options,
@@ -247,19 +247,22 @@ function Select({
   name: string;
   options: [string, string][];
 }) {
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium text-foreground">{label}</span>
-      <select
-        name={name}
-        className="rounded-md border border-input bg-card px-3 py-2 shadow-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-      >
-        {options.map(([v, l]) => (
-          <option key={`${name}-${v}`} value={v}>
-            {l}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Select name={name}>
+        <SelectTrigger id={id}>
+          <SelectValue placeholder="Select…" />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map(([v, l]) => (
+            <SelectItem key={`${name}-${v}`} value={v}>
+              {l}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }

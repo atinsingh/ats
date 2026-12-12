@@ -8,6 +8,16 @@ import {
   StatusPill,
 } from '../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
+import {
+  Button,
+  Card,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 type SP = { status?: string };
 
@@ -50,12 +60,9 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
       title="Jobs"
       subtitle="All jobs in your tenant."
       actions={
-        <Link
-          href="/recruiter/jobs/new"
-          className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
-        >
-          + New job
-        </Link>
+        <Button asChild>
+          <Link href="/recruiter/jobs/new">+ New job</Link>
+        </Button>
       }
     >
       <div className="mb-4 flex flex-wrap gap-2">
@@ -72,30 +79,27 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
           title="No jobs yet"
           hint="Create your first job to start receiving applications."
           cta={
-            <Link
-              href="/recruiter/jobs/new"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
-            >
-              + New job
-            </Link>
+            <Button asChild>
+              <Link href="/recruiter/jobs/new">+ New job</Link>
+            </Button>
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-          <table className="min-w-full divide-y divide-border text-sm">
-            <thead className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Title</th>
-                <th className="px-4 py-3">Location</th>
-                <th className="px-4 py-3">Employment</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+        <Card className="overflow-hidden">
+          <Table className="min-w-full">
+            <TableHeader className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <TableRow>
+                <TableHead className="px-4 py-3">Title</TableHead>
+                <TableHead className="px-4 py-3">Location</TableHead>
+                <TableHead className="px-4 py-3">Employment</TableHead>
+                <TableHead className="px-4 py-3">Status</TableHead>
+                <TableHead className="px-4 py-3" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {jobs.map((j) => (
-                <tr key={j.id} className="hover:bg-muted">
-                  <td className="px-4 py-3">
+                <TableRow key={j.id} className="hover:bg-muted">
+                  <TableCell className="px-4 py-3">
                     <Link
                       href={`/recruiter/jobs/${j.id}`}
                       className="font-medium text-foreground hover:text-foreground"
@@ -105,27 +109,29 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
                     {j.department ? (
                       <p className="text-xs text-muted-foreground">{j.department}</p>
                     ) : null}
-                  </td>
-                  <td className="px-4 py-3 text-foreground">
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-foreground">
                     {j.location ?? composeLocation(j) ?? '—'}
-                  </td>
-                  <td className="px-4 py-3 text-foreground">{j.employmentType ?? '—'}</td>
-                  <td className="px-4 py-3">
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-foreground">
+                    {j.employmentType ?? '—'}
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
                     <StatusPill status={j.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right">
                     <Link
                       href={`/recruiter/jobs/${j.id}/applications`}
                       className="text-sm font-medium text-foreground hover:underline"
                     >
                       Applicants →
                     </Link>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </Card>
       )}
     </RecruiterShell>
   );

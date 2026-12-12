@@ -1,7 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@jobocate/ui';
+import {
+  Button,
+  Card,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from '@jobocate/ui';
 import type {
   InterviewFocusArea,
   InterviewKit,
@@ -17,7 +28,7 @@ import {
   keyFromName,
   kitProblem,
 } from '../../lib/interviews/platform';
-import { Messages, area, card, field, useInterviewApi } from './useInterviewApi';
+import { Messages, useInterviewApi } from './useInterviewApi';
 
 type Props = {
   baseUrl: string;
@@ -105,76 +116,78 @@ export function KitEditor({ baseUrl, tenantId, userId, jobId, initialLoop, libra
     <div className="flex flex-col gap-6">
       <Messages problem={api.problem} notice={api.notice} />
 
-      <section className={card} aria-labelledby="loop-title">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="loop-title" className="font-display text-[22px] leading-7">
-            Interview loop
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            {library.length ? (
-              <>
-                <label className="sr-only" htmlFor="copy-from">
-                  Copy a kit from the library
-                </label>
-                <select
-                  id="copy-from"
-                  className={`${field} w-auto`}
-                  value={copyFrom}
-                  onChange={(e) => setCopyFrom(e.target.value)}
-                >
-                  {library.map((k) => (
-                    <option key={k.id} value={k.id}>
-                      {k.name}
-                    </option>
-                  ))}
-                </select>
-                <Button variant="outline" disabled={api.busy === 'copy'} onClick={copy}>
-                  Add from library
-                </Button>
-              </>
-            ) : null}
-            <Button onClick={() => setEditing({ id: null, kit: blankKit(jobId, loop.length) })}>
-              New round
-            </Button>
+      <Card asChild>
+        <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="loop-title">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="loop-title" className="font-display text-[22px] leading-7">
+              Interview loop
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {library.length ? (
+                <>
+                  <label className="sr-only" htmlFor="copy-from">
+                    Copy a kit from the library
+                  </label>
+                  <Select value={copyFrom} onValueChange={(v) => setCopyFrom(v)}>
+                    <SelectTrigger id="copy-from" className="w-auto">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {library.map((k) => (
+                        <SelectItem key={k.id} value={k.id}>
+                          {k.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button variant="outline" disabled={api.busy === 'copy'} onClick={copy}>
+                    Add from library
+                  </Button>
+                </>
+              ) : null}
+              <Button onClick={() => setEditing({ id: null, kit: blankKit(jobId, loop.length) })}>
+                New round
+              </Button>
+            </div>
           </div>
-        </div>
-        {loop.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No rounds yet. Each round gets focus areas and a rubric, so every interviewer scores the
-            same things the same way.
-          </p>
-        ) : (
-          <ol className="divide-y divide-border">
-            {loop.map((k, i) => (
-              <li
-                key={k.id}
-                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium">
-                    Round {i + 1}: {k.name}
-                  </span>
-                  <span className="text-caption text-muted-foreground">
-                    {TYPE_TEXT[k.interviewType]}, {k.durationMinutes} minutes.{' '}
-                    {k.focusAreas.map((a) => a.name).join(', ')}.
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => setEditing({ id: k.id, kit: { ...k, jobId } })}
-                  >
-                    Edit
-                  </Button>
-                  <Button variant="ghost" disabled={api.busy === k.id} onClick={() => remove(k)}>
-                    Remove
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+          {loop.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No rounds yet. Each round gets focus areas and a rubric, so every interviewer scores
+              the same things the same way.
+            </p>
+          ) : (
+            <ol className="divide-y divide-border">
+              {loop.map((k, i) => (
+                <li
+                  key={k.id}
+                  className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium">
+                      Round {i + 1}: {k.name}
+                    </span>
+                    <span className="text-caption text-muted-foreground">
+                      {TYPE_TEXT[k.interviewType]}, {k.durationMinutes} minutes.{' '}
+                      {k.focusAreas.map((a) => a.name).join(', ')}.
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setEditing({ id: k.id, kit: { ...k, jobId } })}
+                    >
+                      Edit
+                    </Button>
+                    <Button variant="ghost" disabled={api.busy === k.id} onClick={() => remove(k)}>
+                      Remove
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </Card>
 
       {editing ? (
         <KitForm
@@ -205,128 +218,129 @@ function KitForm({
   const setArea = (i: number, a: InterviewFocusArea) =>
     onChange({ ...value, focusAreas: value.focusAreas.map((x, j) => (j === i ? a : x)) });
   return (
-    <section className={card} aria-labelledby="kit-form-title">
-      <h2 id="kit-form-title" className="font-display text-[22px] leading-7">
-        {value.name.trim() || 'New round'}
-      </h2>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="flex flex-col gap-1 text-sm sm:col-span-1">
-          Name
-          <input
-            className={field}
-            value={value.name}
-            maxLength={120}
-            onChange={(e) => onChange({ ...value, name: e.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Type
-          <select
-            className={field}
-            value={value.interviewType}
-            onChange={(e) => onChange({ ...value, interviewType: e.target.value as InterviewType })}
-          >
-            {TYPES.map((t) => (
-              <option key={t} value={t}>
-                {TYPE_TEXT[t]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Minutes
-          <input
-            className={field}
-            type="number"
-            min={10}
-            max={480}
-            step={5}
-            value={value.durationMinutes ?? 45}
-            onChange={(e) => onChange({ ...value, durationMinutes: Number(e.target.value) })}
-          />
-        </label>
-      </div>
-
-      {value.focusAreas.map((a, i) => (
-        <fieldset key={i} className="flex flex-col gap-3 rounded-lg bg-muted p-4">
-          <legend className="sr-only">Focus area {i + 1}</legend>
-          <div className="flex items-end gap-2">
-            <label className="flex flex-1 flex-col gap-1 text-sm">
-              Focus area {i + 1}
-              <input
-                className={field}
-                value={a.name}
-                maxLength={120}
-                placeholder="For example: System design"
-                onChange={(e) => {
-                  const others = value.focusAreas.filter((_, j) => j !== i).map((x) => x.key);
-                  setArea(i, {
-                    ...a,
-                    name: e.target.value,
-                    key: keyFromName(e.target.value, others),
-                  });
-                }}
-              />
-            </label>
-            {value.focusAreas.length > 1 ? (
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  onChange({ ...value, focusAreas: value.focusAreas.filter((_, j) => j !== i) })
-                }
-              >
-                Remove
-              </Button>
-            ) : null}
-          </div>
-          <label className="flex flex-col gap-1 text-sm">
-            Questions, one per line
-            <textarea
-              className={area}
-              value={a.questions.join('\n')}
-              onChange={(e) => setArea(i, { ...a, questions: e.target.value.split('\n') })}
+    <Card asChild>
+      <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="kit-form-title">
+        <h2 id="kit-form-title" className="font-display text-[22px] leading-7">
+          {value.name.trim() || 'New round'}
+        </h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="flex flex-col gap-1 text-sm sm:col-span-1">
+            Name
+            <Input
+              value={value.name}
+              maxLength={120}
+              onChange={(e) => onChange({ ...value, name: e.target.value })}
             />
           </label>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {RUBRIC_LEVELS.map((level) => (
-              <label key={level} className="flex flex-col gap-1 text-sm">
-                What a {level} looks like
-                <input
-                  className={field}
-                  value={a.rubric[level]}
-                  maxLength={500}
-                  onChange={(e) =>
-                    setArea(i, { ...a, rubric: { ...a.rubric, [level]: e.target.value } })
-                  }
+          <div className="flex flex-col gap-1 text-sm">
+            <Label htmlFor="kit-type">Type</Label>
+            <Select
+              value={value.interviewType}
+              onValueChange={(v) => onChange({ ...value, interviewType: v as InterviewType })}
+            >
+              <SelectTrigger id="kit-type">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TYPES.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {TYPE_TEXT[t]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <label className="flex flex-col gap-1 text-sm">
+            Minutes
+            <Input
+              type="number"
+              min={10}
+              max={480}
+              step={5}
+              value={value.durationMinutes ?? 45}
+              onChange={(e) => onChange({ ...value, durationMinutes: Number(e.target.value) })}
+            />
+          </label>
+        </div>
+
+        {value.focusAreas.map((a, i) => (
+          <fieldset key={i} className="flex flex-col gap-3 rounded-lg bg-muted p-4">
+            <legend className="sr-only">Focus area {i + 1}</legend>
+            <div className="flex items-end gap-2">
+              <label className="flex flex-1 flex-col gap-1 text-sm">
+                Focus area {i + 1}
+                <Input
+                  value={a.name}
+                  maxLength={120}
+                  placeholder="For example: System design"
+                  onChange={(e) => {
+                    const others = value.focusAreas.filter((_, j) => j !== i).map((x) => x.key);
+                    setArea(i, {
+                      ...a,
+                      name: e.target.value,
+                      key: keyFromName(e.target.value, others),
+                    });
+                  }}
                 />
               </label>
-            ))}
-          </div>
-        </fieldset>
-      ))}
+              {value.focusAreas.length > 1 ? (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    onChange({ ...value, focusAreas: value.focusAreas.filter((_, j) => j !== i) })
+                  }
+                >
+                  Remove
+                </Button>
+              ) : null}
+            </div>
+            <label className="flex flex-col gap-1 text-sm">
+              Questions, one per line
+              <Textarea
+                value={a.questions.join('\n')}
+                onChange={(e) => setArea(i, { ...a, questions: e.target.value.split('\n') })}
+              />
+            </label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {RUBRIC_LEVELS.map((level) => (
+                <label key={level} className="flex flex-col gap-1 text-sm">
+                  What a {level} looks like
+                  <Input
+                    value={a.rubric[level]}
+                    maxLength={500}
+                    onChange={(e) =>
+                      setArea(i, { ...a, rubric: { ...a.rubric, [level]: e.target.value } })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
 
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button
-          variant="outline"
-          disabled={value.focusAreas.length >= MAX_AREAS}
-          onClick={() =>
-            onChange({
-              ...value,
-              focusAreas: [...value.focusAreas, emptyArea(value.focusAreas.map((x) => x.key))],
-            })
-          }
-        >
-          Add focus area
-        </Button>
-        <div className="flex gap-2">
-          <Button variant="ghost" onClick={onCancel}>
-            Cancel
+        <div className="flex flex-wrap justify-between gap-2">
+          <Button
+            variant="outline"
+            disabled={value.focusAreas.length >= MAX_AREAS}
+            onClick={() =>
+              onChange({
+                ...value,
+                focusAreas: [...value.focusAreas, emptyArea(value.focusAreas.map((x) => x.key))],
+              })
+            }
+          >
+            Add focus area
           </Button>
-          <Button disabled={saving} onClick={onSave}>
-            Save round
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button disabled={saving} onClick={onSave}>
+              Save round
+            </Button>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </Card>
   );
 }

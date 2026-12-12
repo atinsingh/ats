@@ -2,7 +2,21 @@
 
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
-import { Button } from '@jobocate/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from '@jobocate/ui';
 import {
   KINDS,
   MAX_NOTE,
@@ -26,11 +40,6 @@ import {
   type Tone,
 } from '../../lib/checks/checks';
 
-const control =
-  'h-control w-full rounded-lg bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
-const select =
-  'h-control w-auto rounded-lg bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
-const card = 'flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6';
 const TONE: Record<Tone, string> = {
   danger: 'bg-danger-soft text-danger',
   warning: 'bg-warning-soft text-warning',
@@ -137,14 +146,8 @@ export function ChecksDesk({
   return (
     <div className="flex flex-col gap-6">
       <div aria-live="polite" className="flex flex-col gap-2">
-        {problem ? (
-          <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">
-            {problem}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className="rounded-lg bg-success-soft px-4 py-3 text-sm text-success">{notice}</p>
-        ) : null}
+        {problem ? <Alert variant="destructive">{problem}</Alert> : null}
+        {notice ? <Alert variant="success">{notice}</Alert> : null}
       </div>
 
       {prefill ? (
@@ -179,71 +182,78 @@ export function ChecksDesk({
       {SECTIONS.map((s) => {
         const rows = checks.filter((c) => bucketOf(c) === s.bucket);
         return (
-          <section key={s.bucket} className={card} aria-labelledby={`checks-${s.bucket}`}>
-            <h2 id={`checks-${s.bucket}`} className="font-display text-[22px] leading-7">
-              {s.title}{' '}
-              {rows.length ? <span className="text-muted-foreground">({rows.length})</span> : null}
-            </h2>
-            {rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{s.empty}</p>
-            ) : (
-              <ul className="flex flex-col divide-y divide-border">
-                {rows.map((c) => (
-                  <CheckRow
-                    key={c.id}
-                    c={c}
-                    name={name(c)}
-                    now={now}
-                    busy={busy === c.id}
-                    onRefresh={async () => {
-                      const u = await call<Check>(
-                        c.id,
-                        `/api/v1/background-checks/${c.id}/refresh`,
-                        { method: 'POST' },
-                      );
-                      if (u) replace(u);
-                    }}
-                    onCancel={() => step(c, 'cancel', null, 'Cancelled.')}
-                    onProceed={() =>
-                      step(c, 'proceed', null, `Recorded: you are going ahead with ${name(c)}.`)
-                    }
-                    onPreNotice={(channel, note) =>
-                      step(
-                        c,
-                        'adverse-action/pre-notice',
-                        { channel, assessmentNote: note, reportAndRightsIncluded: true },
-                        'Pre-adverse notice recorded. The waiting period has started.',
-                      )
-                    }
-                    onDispute={() =>
-                      step(
-                        c,
-                        'adverse-action/dispute',
-                        null,
-                        'Dispute recorded. The final notice is on hold.',
-                      )
-                    }
-                    onResolve={() =>
-                      step(
-                        c,
-                        'adverse-action/dispute-resolved',
-                        null,
-                        'Dispute resolved. A new waiting period has started.',
-                      )
-                    }
-                    onFinal={(channel) =>
-                      step(
-                        c,
-                        'adverse-action/final',
-                        { channel },
-                        'Final notice recorded. Move the application yourself when you are ready.',
-                      )
-                    }
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
+          <Card asChild key={s.bucket}>
+            <section
+              className="flex flex-col gap-4 p-5 sm:p-6"
+              aria-labelledby={`checks-${s.bucket}`}
+            >
+              <h2 id={`checks-${s.bucket}`} className="font-display text-[22px] leading-7">
+                {s.title}{' '}
+                {rows.length ? (
+                  <span className="text-muted-foreground">({rows.length})</span>
+                ) : null}
+              </h2>
+              {rows.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{s.empty}</p>
+              ) : (
+                <ul className="flex flex-col divide-y divide-border">
+                  {rows.map((c) => (
+                    <CheckRow
+                      key={c.id}
+                      c={c}
+                      name={name(c)}
+                      now={now}
+                      busy={busy === c.id}
+                      onRefresh={async () => {
+                        const u = await call<Check>(
+                          c.id,
+                          `/api/v1/background-checks/${c.id}/refresh`,
+                          { method: 'POST' },
+                        );
+                        if (u) replace(u);
+                      }}
+                      onCancel={() => step(c, 'cancel', null, 'Cancelled.')}
+                      onProceed={() =>
+                        step(c, 'proceed', null, `Recorded: you are going ahead with ${name(c)}.`)
+                      }
+                      onPreNotice={(channel, note) =>
+                        step(
+                          c,
+                          'adverse-action/pre-notice',
+                          { channel, assessmentNote: note, reportAndRightsIncluded: true },
+                          'Pre-adverse notice recorded. The waiting period has started.',
+                        )
+                      }
+                      onDispute={() =>
+                        step(
+                          c,
+                          'adverse-action/dispute',
+                          null,
+                          'Dispute recorded. The final notice is on hold.',
+                        )
+                      }
+                      onResolve={() =>
+                        step(
+                          c,
+                          'adverse-action/dispute-resolved',
+                          null,
+                          'Dispute resolved. A new waiting period has started.',
+                        )
+                      }
+                      onFinal={(channel) =>
+                        step(
+                          c,
+                          'adverse-action/final',
+                          { channel },
+                          'Final notice recorded. Move the application yourself when you are ready.',
+                        )
+                      }
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          </Card>
         );
       })}
 
@@ -267,11 +277,7 @@ export function ChecksDesk({
 }
 
 function Chip({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return (
-    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[tone]}`}>
-      {children}
-    </span>
-  );
+  return <Badge className={`font-semibold ${TONE[tone]}`}>{children}</Badge>;
 }
 
 function OrderForm({
@@ -290,68 +296,64 @@ function OrderForm({
   const problem = canOrder(kinds, email, told);
   if (done) return null;
   return (
-    <section className={card} aria-labelledby="checks-order">
-      <h2 id="checks-order" className="font-display text-[22px] leading-7">
-        Order a check for {prefill.name}
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        Order only the checks this job needs. The partner emails the candidate, who gives consent
-        and their details on the partner&apos;s own pages. We never see their SIN or date of birth.
-      </p>
-      <fieldset className="grid gap-2 sm:grid-cols-2">
-        <legend className="mb-1 text-sm font-semibold">Checks</legend>
-        {KINDS.map((k) => (
-          <label key={k.kind} className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={kinds.includes(k.kind)}
-              onChange={(e) =>
-                setKinds((list) =>
-                  e.target.checked ? [...list, k.kind] : list.filter((x) => x !== k.kind),
-                )
-              }
-            />
-            <span>
-              <span className="font-semibold">{k.label}</span>
-              <span className="block text-muted-foreground">{k.hint}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <label className="flex max-w-md flex-col gap-1 text-sm">
-        <span className="font-semibold">Candidate email</span>
-        <input
-          className={control}
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-      </label>
-      <label className="flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={told}
-          onChange={(e) => setTold(e.target.checked)}
-        />
-        <span>
-          I told the candidate, in writing, that we will run a background check through our partner
-          for this offer.
-        </span>
-      </label>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          disabled={busy || problem != null}
-          onClick={async () => {
-            if (await onOrder(kinds, email.trim())) setDone(true);
-          }}
-        >
-          Order check
-        </Button>
-        {problem ? <span className="text-sm text-muted-foreground">{problem}</span> : null}
-      </div>
-    </section>
+    <Card asChild>
+      <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="checks-order">
+        <h2 id="checks-order" className="font-display text-[22px] leading-7">
+          Order a check for {prefill.name}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Order only the checks this job needs. The partner emails the candidate, who gives consent
+          and their details on the partner&apos;s own pages. We never see their SIN or date of
+          birth.
+        </p>
+        <fieldset className="grid gap-2 sm:grid-cols-2">
+          <legend className="mb-1 text-sm font-semibold">Checks</legend>
+          {KINDS.map((k) => (
+            <label key={k.kind} className="flex items-start gap-2 text-sm">
+              <Checkbox
+                className="mt-0.5"
+                checked={kinds.includes(k.kind)}
+                onCheckedChange={(checked) =>
+                  setKinds((list) =>
+                    checked === true ? [...list, k.kind] : list.filter((x) => x !== k.kind),
+                  )
+                }
+              />
+              <span>
+                <span className="font-semibold">{k.label}</span>
+                <span className="block text-muted-foreground">{k.hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <label className="flex max-w-md flex-col gap-1 text-sm">
+          <span className="font-semibold">Candidate email</span>
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={told}
+            onCheckedChange={(checked) => setTold(checked === true)}
+          />
+          <span>
+            I told the candidate, in writing, that we will run a background check through our
+            partner for this offer.
+          </span>
+        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            disabled={busy || problem != null}
+            onClick={async () => {
+              if (await onOrder(kinds, email.trim())) setDone(true);
+            }}
+          >
+            Order check
+          </Button>
+          {problem ? <span className="text-sm text-muted-foreground">{problem}</span> : null}
+        </div>
+      </section>
+    </Card>
   );
 }
 
@@ -424,14 +426,11 @@ function CheckRow({
 
       <div className="flex flex-wrap items-center gap-2">
         {c.reportUrl ? (
-          <a
-            href={c.reportUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold hover:bg-muted"
-          >
-            Open report at {providerText(c.provider)}
-          </a>
+          <Button asChild variant="outline" size="sm">
+            <a href={c.reportUrl} target="_blank" rel="noopener noreferrer">
+              Open report at {providerText(c.provider)}
+            </a>
+          </Button>
         ) : null}
         {steps.includes('refresh') ? (
           <Button variant="secondary" disabled={busy} onClick={onRefresh}>
@@ -469,18 +468,21 @@ function CheckRow({
         ) : null}
         {steps.includes('final') ? (
           <>
-            <select
-              aria-label="How the final notice was delivered"
-              className={select}
-              value={channel}
-              onChange={(e) => setChannel(e.target.value as NoticeChannel)}
-            >
-              {CHANNELS.map((ch) => (
-                <option key={ch.value} value={ch.value}>
-                  {ch.label}
-                </option>
-              ))}
-            </select>
+            <Select value={channel} onValueChange={(v) => setChannel(v as NoticeChannel)}>
+              <SelectTrigger
+                aria-label="How the final notice was delivered"
+                className="w-auto min-w-[9rem]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CHANNELS.map((ch) => (
+                  <SelectItem key={ch.value} value={ch.value}>
+                    {ch.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button
               variant="destructive"
               disabled={busy || !wait.over}
@@ -505,33 +507,35 @@ function CheckRow({
               How the record relates to this job, how long ago it was, and any rehabilitation or
               explanation.
             </span>
-            <textarea
-              className="min-h-28 rounded-lg bg-card p-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <Textarea
+              className="min-h-28"
               maxLength={MAX_NOTE}
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
           <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 text-sm">
+              <Label htmlFor="checksdesk-sent-by" className="font-semibold">
+                Sent by
+              </Label>
+              <Select value={channel} onValueChange={(v) => setChannel(v as NoticeChannel)}>
+                <SelectTrigger id="checksdesk-sent-by" className="w-auto min-w-[9rem]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CHANNELS.map((ch) => (
+                    <SelectItem key={ch.value} value={ch.value}>
+                      {ch.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <label className="flex items-center gap-2 text-sm">
-              <span className="font-semibold">Sent by</span>
-              <select
-                className={select}
-                value={channel}
-                onChange={(e) => setChannel(e.target.value as NoticeChannel)}
-              >
-                {CHANNELS.map((ch) => (
-                  <option key={ch.value} value={ch.value}>
-                    {ch.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={included}
-                onChange={(e) => setIncluded(e.target.checked)}
+                onCheckedChange={(checked) => setIncluded(checked === true)}
               />
               The notice included a copy of the report and a summary of rights
             </label>
@@ -582,38 +586,35 @@ function SettingsCard({
   const n = /^\d{1,2}$/.test(days.trim()) ? Number(days.trim()) : NaN;
   const daysOk = n >= 1 && n <= 30;
   return (
-    <section className={card} aria-labelledby="checks-settings">
-      <h2 id="checks-settings" className="font-display text-[22px] leading-7">
-        Settings
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        Partner: {settings ? providerText(settings.provider) : 'unknown'}
-        {settings?.providerGroupId ? '' : ' (Insyght has not set up your firm yet)'}. Insyght runs
-        the partner account for your firm; contact Insyght support to change it. Only a firm
-        administrator can change the waiting period.
-      </p>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex w-48 flex-col gap-1 text-sm">
-          <span className="font-semibold">Waiting period (business days)</span>
-          <input
-            className={control}
-            inputMode="numeric"
-            value={days}
-            onChange={(e) => setDays(e.target.value)}
-          />
-        </label>
-        <Button
-          variant="secondary"
-          disabled={busy || !daysOk}
-          onClick={() => onSave({ adverseWaitBusinessDays: n })}
-        >
-          Save settings
-        </Button>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        The waiting period runs between the pre-adverse notice and the final notice. Five business
-        days is the common minimum; set more if your province, state or city asks for it.
-      </p>
-    </section>
+    <Card asChild>
+      <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="checks-settings">
+        <h2 id="checks-settings" className="font-display text-[22px] leading-7">
+          Settings
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Partner: {settings ? providerText(settings.provider) : 'unknown'}
+          {settings?.providerGroupId ? '' : ' (Insyght has not set up your firm yet)'}. Insyght runs
+          the partner account for your firm; contact Insyght support to change it. Only a firm
+          administrator can change the waiting period.
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex w-48 flex-col gap-1 text-sm">
+            <span className="font-semibold">Waiting period (business days)</span>
+            <Input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+          </label>
+          <Button
+            variant="secondary"
+            disabled={busy || !daysOk}
+            onClick={() => onSave({ adverseWaitBusinessDays: n })}
+          >
+            Save settings
+          </Button>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          The waiting period runs between the pre-adverse notice and the final notice. Five business
+          days is the common minimum; set more if your province, state or city asks for it.
+        </p>
+      </section>
+    </Card>
   );
 }

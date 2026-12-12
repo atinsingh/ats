@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { interviewFailureMessage } from '../../lib/interviews/platform';
+import { Alert } from '@jobocate/ui';
 
 /**
  * Calls application-service from the interview screens with the demo identity headers, keeping
@@ -51,20 +52,12 @@ export function useInterviewApi(baseUrl: string, tenantId: string, userId: strin
 export function Messages({ problem, notice }: { problem: string; notice: string }) {
   return (
     <div aria-live="polite" className="flex flex-col gap-2">
-      {problem ? (
-        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">
-          {problem}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="rounded-lg bg-success-soft px-4 py-3 text-sm text-success">{notice}</p>
-      ) : null}
+      {problem ? <Alert variant="destructive">{problem}</Alert> : null}
+      {notice ? <Alert variant="success">{notice}</Alert> : null}
     </div>
   );
 }
 
-export const field =
-  'h-control w-full rounded-lg bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
 export const area =
   'min-h-[72px] w-full rounded-lg bg-card px-3 py-2 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
 export const card = 'flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6';

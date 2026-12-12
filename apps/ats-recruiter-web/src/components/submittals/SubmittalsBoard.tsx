@@ -2,7 +2,30 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Icon, cn } from '@jobocate/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  cn,
+  Icon,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 import {
   FOLLOW_UP_BUSINESS_DAYS,
@@ -31,16 +54,13 @@ const STATUS_TONE: Record<SubmittalStatus, string> = {
 
 const STATUSES = Object.keys(STATUS_LABEL) as SubmittalStatus[];
 
-const selectClass =
-  'h-control rounded-lg bg-card px-3 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring';
-
 function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="rounded-xl bg-card p-4 shadow-card">
+    <Card className="p-4">
       <p className="text-caption text-muted-foreground">{label}</p>
       <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
       {note ? <p className="text-caption text-muted-foreground">{note}</p> : null}
-    </div>
+    </Card>
   );
 }
 
@@ -100,177 +120,193 @@ export function SubmittalsBoard({
       </div>
 
       {duplicates.map((s) => (
-        <div key={s.id} role="alert" className="flex gap-3 rounded-lg bg-danger-soft px-4 py-3">
-          <Icon name="alert" className="mt-0.5 shrink-0 text-danger" />
-          <div className="text-sm">
-            <p className="font-semibold text-danger">Duplicate submission blocked</p>
-            <p className="mt-0.5 text-foreground">{s.block!.detail}</p>
+        <Alert key={s.id} variant="destructive" className="flex-row gap-3">
+          <Icon name="alert" className="mt-0.5 shrink-0" />
+          <div>
+            <AlertTitle>Duplicate submission blocked</AlertTitle>
+            <AlertDescription className="mt-0.5 text-foreground">
+              {s.block!.detail}
+            </AlertDescription>
           </div>
-        </div>
+        </Alert>
       ))}
 
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex h-control w-full items-center gap-2 rounded-lg bg-card px-3 shadow-card focus-within:ring-2 focus-within:ring-ring sm:max-w-xs">
-          <Icon name="search" className="text-muted-foreground" />
-          <span className="sr-only">Search submittals</span>
-          <input
+        <div className="relative w-full sm:max-w-xs">
+          <Icon
+            name="search"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            aria-label="Search submittals"
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Candidate, job or client"
-            className="h-full w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="pl-9"
           />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Status</span>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as SubmittalStatus | 'all')}
-            className={selectClass}
-          >
-            <option value="all">Any</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Client</span>
-          <select
-            value={client}
-            onChange={(e) => setClient(e.target.value)}
-            className={selectClass}
-          >
-            <option value="all">Any</option>
-            {clients.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
+        </div>
+        <div className="flex items-center gap-2 text-sm">
+          <Label htmlFor="submittalsboard-status" className="text-muted-foreground">
+            Status
+          </Label>
+          <Select value={status} onValueChange={(v) => setStatus(v as SubmittalStatus | 'all')}>
+            <SelectTrigger id="submittalsboard-status" className="w-auto min-w-[9rem]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Any</SelectItem>
+              {STATUSES.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {STATUS_LABEL[s]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center gap-2 text-sm">
+          <Label htmlFor="submittalsboard-client" className="text-muted-foreground">
+            Client
+          </Label>
+          <Select value={client} onValueChange={(v) => setClient(v)}>
+            <SelectTrigger id="submittalsboard-client" className="w-auto min-w-[9rem]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Any</SelectItem>
+              {clients.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {c}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <p className="text-sm text-muted-foreground sm:ml-auto" aria-live="polite">
           <span className="font-semibold tabular-nums text-foreground">{rows.length}</span> of{' '}
           <span className="tabular-nums">{submittals.length}</span> submittals
         </p>
       </div>
 
-      <section aria-label="Submittals" className="overflow-x-auto rounded-xl bg-card shadow-card">
-        {rows.length === 0 ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">
-            No submittals match.{' '}
-            {filtered ? (
-              <button
-                type="button"
-                className="inline-flex min-h-target items-center font-semibold text-foreground underline"
-                onClick={() => {
-                  setQuery('');
-                  setStatus('all');
-                  setClient('all');
-                }}
-              >
-                Clear filters
-              </button>
-            ) : null}
-          </div>
-        ) : (
-          <table className="w-full min-w-[820px] text-sm">
-            <caption className="sr-only">
-              Submittals, people who need you first. Follow-up due means the client has been silent
-              for more than {FOLLOW_UP_BUSINESS_DAYS} business days.
-            </caption>
-            <thead>
-              <tr className="border-b border-border text-left text-caption text-muted-foreground">
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Candidate
-                </th>
-                <th scope="col" className="px-3 py-3 font-semibold">
-                  Job
-                </th>
-                <th scope="col" className="px-3 py-3 font-semibold">
-                  Client and channel
-                </th>
-                <th scope="col" className="px-3 py-3 font-semibold">
-                  Status
-                </th>
-                <th scope="col" className="px-3 py-3 text-right font-semibold">
-                  Bill rate
-                </th>
-                <th scope="col" className="px-3 py-3 font-semibold">
-                  Latest
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Owner
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((s) => {
-                const needsYou = NEEDS_YOU.includes(s.status);
-                const due = followUpDue(s, at);
-                return (
-                  <tr key={s.id} className={cn(needsYou && 'bg-muted/40')}>
-                    <th scope="row" className="whitespace-nowrap px-4 py-3 text-left font-medium">
-                      {needsYou ? (
-                        <Link
-                          href="/recruiter/review"
-                          className="inline-flex min-h-target items-center gap-1 underline decoration-border underline-offset-4 hover:decoration-foreground"
-                        >
-                          {s.candidate}
-                          <span className="sr-only">, review and decide</span>
-                        </Link>
-                      ) : (
-                        s.candidate
-                      )}
-                    </th>
-                    <td className="px-3 py-3">{s.job}</td>
-                    <td className="px-3 py-3">
-                      {s.client}
-                      <span className="text-muted-foreground">, {s.channel}</span>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={cn(
-                            'rounded-sm px-2 py-0.5 text-caption font-semibold',
-                            STATUS_TONE[s.status],
-                          )}
-                        >
-                          {STATUS_LABEL[s.status]}
-                        </span>
+      <Card asChild>
+        <section aria-label="Submittals" className="overflow-x-auto">
+          {rows.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted-foreground">
+              No submittals match.{' '}
+              {filtered ? (
+                <Button
+                  variant="link"
+                  className="min-h-target"
+                  onClick={() => {
+                    setQuery('');
+                    setStatus('all');
+                    setClient('all');
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <Table className="min-w-[820px]">
+              <TableCaption className="sr-only">
+                Submittals, people who need you first. Follow-up due means the client has been
+                silent for more than {FOLLOW_UP_BUSINESS_DAYS} business days.
+              </TableCaption>
+              <TableHeader>
+                <TableRow className="border-b border-border text-left text-caption text-muted-foreground">
+                  <TableHead scope="col" className="px-4 py-3 font-semibold">
+                    Candidate
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 font-semibold">
+                    Job
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 font-semibold">
+                    Client and channel
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 font-semibold">
+                    Status
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 text-right font-semibold">
+                    Bill rate
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 font-semibold">
+                    Latest
+                  </TableHead>
+                  <TableHead scope="col" className="px-4 py-3 font-semibold">
+                    Owner
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((s) => {
+                  const needsYou = NEEDS_YOU.includes(s.status);
+                  const due = followUpDue(s, at);
+                  return (
+                    <TableRow key={s.id} className={cn(needsYou && 'bg-muted/40')}>
+                      <th scope="row" className="whitespace-nowrap px-4 py-3 text-left font-medium">
+                        {needsYou ? (
+                          <Link
+                            href="/recruiter/review"
+                            className="inline-flex min-h-target items-center gap-1 underline decoration-border underline-offset-4 hover:decoration-foreground"
+                          >
+                            {s.candidate}
+                            <span className="sr-only">, review and decide</span>
+                          </Link>
+                        ) : (
+                          s.candidate
+                        )}
+                      </th>
+                      <TableCell className="px-3 py-3">{s.job}</TableCell>
+                      <TableCell className="px-3 py-3">
+                        {s.client}
+                        <span className="text-muted-foreground">, {s.channel}</span>
+                      </TableCell>
+                      <TableCell className="px-3 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={cn(
+                              'rounded-sm px-2 py-0.5 text-caption font-semibold',
+                              STATUS_TONE[s.status],
+                            )}
+                          >
+                            {STATUS_LABEL[s.status]}
+                          </span>
+                          {due ? (
+                            <Badge
+                              variant="warning"
+                              className="rounded-sm text-caption font-semibold"
+                            >
+                              Follow-up due
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell
+                        className={cn(
+                          'px-3 py-3 text-right tabular-nums',
+                          s.billRate === undefined && 'text-muted-foreground',
+                        )}
+                      >
+                        {formatBillRate(s.billRate)}
+                      </TableCell>
+                      <TableCell className="px-3 py-3 text-muted-foreground">
+                        {s.block?.kind === 'margin' ? s.block.detail : s.latest}
                         {due ? (
-                          <span className="rounded-sm bg-warning-soft px-2 py-0.5 text-caption font-semibold text-warning">
-                            Follow-up due
+                          <span className="block text-caption">
+                            Silent {clientSilence(s, at)} business days
                           </span>
                         ) : null}
-                      </div>
-                    </td>
-                    <td
-                      className={cn(
-                        'px-3 py-3 text-right tabular-nums',
-                        s.billRate === undefined && 'text-muted-foreground',
-                      )}
-                    >
-                      {formatBillRate(s.billRate)}
-                    </td>
-                    <td className="px-3 py-3 text-muted-foreground">
-                      {s.block?.kind === 'margin' ? s.block.detail : s.latest}
-                      {due ? (
-                        <span className="block text-caption">
-                          Silent {clientSilence(s, at)} business days
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3">{s.owner}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </section>
+                      </TableCell>
+                      <TableCell className="px-4 py-3">{s.owner}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </section>
+      </Card>
       <p className="text-caption text-muted-foreground">
         Waiting for you and Blocked open the Review queue, where you approve, edit or override with
         a reason. A follow-up flag only suggests a nudge; the Outreach agent drafts it there for

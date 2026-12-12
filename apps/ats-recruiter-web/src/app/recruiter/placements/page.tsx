@@ -1,4 +1,14 @@
-import { cn } from '@jobocate/ui';
+import {
+  Card,
+  cn,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { localDay } from '../../../lib/interviews/interviews';
@@ -40,11 +50,11 @@ const FLAG_TONE: Record<Flag['tone'], string> = {
 
 function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="rounded-xl bg-card p-4 shadow-card">
+    <Card className="p-4">
       <p className="text-caption text-muted-foreground">{label}</p>
       <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
       {note ? <p className="text-caption text-muted-foreground">{note}</p> : null}
-    </div>
+    </Card>
   );
 }
 
@@ -87,92 +97,98 @@ export default async function PlacementsPage() {
           />
         </div>
 
-        <section aria-label="Placements" className="overflow-x-auto rounded-xl bg-card shadow-card">
-          <table className="w-full min-w-[900px] text-sm">
-            <caption className="sr-only">
-              Placements, those needing action first: ending within {ENDING_DAYS} days without an
-              agreed extension, an extension asked, or a margin below the floor.
-            </caption>
-            <thead>
-              <tr className="border-b border-border text-left text-caption text-muted-foreground">
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Contractor
-                </th>
-                <th scope="col" className="px-3 py-3 font-semibold">
-                  Client and role
-                </th>
-                <th scope="col" className="px-3 py-3 font-semibold">
-                  Start
-                </th>
-                <th scope="col" className="px-3 py-3 font-semibold">
-                  End
-                </th>
-                <th scope="col" className="px-3 py-3 text-right font-semibold">
-                  Bill / pay per hour
-                </th>
-                <th scope="col" className="px-3 py-3 text-right font-semibold">
-                  Margin
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold">
-                  Status
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((p) => {
-                const status = placementStatus(p, today);
-                const flags = placementFlags(p, today);
-                return (
-                  <tr key={p.id}>
-                    <th scope="row" className="whitespace-nowrap px-4 py-3 text-left font-medium">
-                      {p.contractor}
-                    </th>
-                    <td className="px-3 py-3">
-                      {p.client}
-                      <span className="block text-caption text-muted-foreground">{p.role}</span>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3">{formatDate(p.start)}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{formatDate(p.end)}</td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                      ${p.bill} / ${p.pay}
-                    </td>
-                    <td
-                      className={cn(
-                        'px-3 py-3 text-right tabular-nums',
-                        margin(p) < MARGIN_FLOOR && 'font-semibold text-danger',
-                      )}
-                    >
-                      {formatPercent(margin(p))}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={cn(
-                            'rounded-sm px-2 py-0.5 text-caption font-semibold',
-                            STATUS_TONE[status],
-                          )}
-                        >
-                          {STATUS_LABEL[status]}
-                        </span>
-                        {flags.map((f) => (
+        <Card asChild>
+          <section aria-label="Placements" className="overflow-x-auto">
+            <Table className="min-w-[900px]">
+              <TableCaption className="sr-only">
+                Placements, those needing action first: ending within {ENDING_DAYS} days without an
+                agreed extension, an extension asked, or a margin below the floor.
+              </TableCaption>
+              <TableHeader>
+                <TableRow className="border-b border-border text-left text-caption text-muted-foreground">
+                  <TableHead scope="col" className="px-4 py-3 font-semibold">
+                    Contractor
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 font-semibold">
+                    Client and role
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 font-semibold">
+                    Start
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 font-semibold">
+                    End
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 text-right font-semibold">
+                    Bill / pay per hour
+                  </TableHead>
+                  <TableHead scope="col" className="px-3 py-3 text-right font-semibold">
+                    Margin
+                  </TableHead>
+                  <TableHead scope="col" className="px-4 py-3 font-semibold">
+                    Status
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((p) => {
+                  const status = placementStatus(p, today);
+                  const flags = placementFlags(p, today);
+                  return (
+                    <TableRow key={p.id}>
+                      <th scope="row" className="whitespace-nowrap px-4 py-3 text-left font-medium">
+                        {p.contractor}
+                      </th>
+                      <TableCell className="px-3 py-3">
+                        {p.client}
+                        <span className="block text-caption text-muted-foreground">{p.role}</span>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap px-3 py-3">
+                        {formatDate(p.start)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap px-3 py-3">
+                        {formatDate(p.end)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                        ${p.bill} / ${p.pay}
+                      </TableCell>
+                      <TableCell
+                        className={cn(
+                          'px-3 py-3 text-right tabular-nums',
+                          margin(p) < MARGIN_FLOOR && 'font-semibold text-danger',
+                        )}
+                      >
+                        {formatPercent(margin(p))}
+                      </TableCell>
+                      <TableCell className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            key={f.label}
                             className={cn(
                               'rounded-sm px-2 py-0.5 text-caption font-semibold',
-                              FLAG_TONE[f.tone],
+                              STATUS_TONE[status],
                             )}
                           >
-                            {f.label}
+                            {STATUS_LABEL[status]}
                           </span>
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
+                          {flags.map((f) => (
+                            <span
+                              key={f.label}
+                              className={cn(
+                                'rounded-sm px-2 py-0.5 text-caption font-semibold',
+                                FLAG_TONE[f.tone],
+                              )}
+                            >
+                              {f.label}
+                            </span>
+                          ))}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </section>
+        </Card>
         <p className="text-caption text-muted-foreground">
           Margin is (bill − pay) ÷ bill, before burden. Ended placements are not shown. For anyone
           ending soon without an extension, the Account agent drafts a redeployment check-in in your
