@@ -215,7 +215,10 @@ export function AgentsBoard({
                       ))}
                     </ul>
                   </div>
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button asChild variant="outline" className="min-h-target">
+                      <a href={`/recruiter/agents/hire/${e.id}`}>Set up {e.name}</a>
+                    </Button>
                     <Button
                       variant="ghost"
                       className="min-h-target"
