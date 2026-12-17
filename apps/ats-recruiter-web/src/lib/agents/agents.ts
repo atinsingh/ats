@@ -146,6 +146,12 @@ export interface Connection {
   since: string;
   /** What is waiting because of a disconnection, e.g. "2 approved timesheets". */
   held?: string;
+  /** The held items themselves, so the recruiter can see what is waiting. */
+  heldItems?: { label: string; detail: string }[];
+  /** Who can reconnect it, e.g. "A firm admin with a Fieldglass supplier login". */
+  reconnectBy?: string;
+  /** Recent events, newest first. */
+  history?: { at: string; text: string }[];
 }
 
 const STATUS_ORDER: Record<ConnectionStatus, number> = {

@@ -7,6 +7,14 @@ import {
   AlertTitle,
   Button,
   Card,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
   Checkbox,
   cn,
   Input,
@@ -50,6 +58,101 @@ const PERMISSIONS: { cap: Capability; hint: string }[] = [
   { cap: 'decline-applicants', hint: '' },
   { cap: 'advance-candidates', hint: '' },
 ];
+
+/**
+ * A broken connection, with what it holds, what happened and how to fix it (outside review,
+ * packet 3: "Reconnect, view held items and history in context"). Reconnecting needs the live
+ * connector, so the button explains the steps and says plainly when it cannot run.
+ */
+function ConnectionIncident({
+  c,
+  at,
+  timeZone,
+  representative,
+}: {
+  c: Connection;
+  at: Date;
+  timeZone: string;
+  representative: boolean;
+}) {
+  return (
+    <Alert id={`conn-${c.id}`} variant="destructive" className="scroll-mt-4">
+      <AlertTitle>
+        {c.name} disconnected · {formatSync(c.since, at, timeZone)}
+      </AlertTitle>
+      <AlertDescription className="flex flex-col gap-3">
+        {c.held ? <p>{c.held}</p> : null}
+        <div className="grid gap-3 text-foreground md:grid-cols-2">
+          {c.heldItems?.length ? (
+            <section aria-label={`Held by ${c.name}`} className="rounded-md bg-card p-3">
+              <h3 className="text-caption font-semibold text-muted-foreground">
+                Waiting to send ({c.heldItems.length})
+              </h3>
+              <ul className="mt-1 flex flex-col gap-1 text-sm">
+                {c.heldItems.map((h) => (
+                  <li key={h.label}>
+                    {h.label}
+                    <span className="text-muted-foreground"> · {h.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {c.history?.length ? (
+            <section aria-label={`${c.name} history`} className="rounded-md bg-card p-3">
+              <h3 className="text-caption font-semibold text-muted-foreground">What happened</h3>
+              <ol className="mt-1 flex flex-col gap-1 text-sm">
+                {c.history.map((h) => (
+                  <li key={h.at}>
+                    <span className="text-muted-foreground">
+                      {formatSync(h.at, at, timeZone)} ·{' '}
+                    </span>
+                    {h.text}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button className="min-h-target">Reconnect {c.name}</Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Reconnect {c.name}</DialogTitle>
+                <DialogDescription>
+                  {c.reconnectBy ? `${c.reconnectBy} can do this. ` : ''}
+                  Held items go out once, oldest first, and each one shows in the activity log.
+                </DialogDescription>
+              </DialogHeader>
+              <ol className="list-decimal pl-5 text-sm">
+                <li>Sign in to {c.name} with the supplier account.</li>
+                <li>Insyght checks the link with a test sync and shows what it found.</li>
+                <li>You confirm, then the held items are sent. Nothing is sent twice.</li>
+              </ol>
+              <p role="note" className="rounded-md bg-info-soft px-3 py-2 text-sm text-info">
+                {representative
+                  ? `Sample: the ${c.name} connector is not live in this test firm, so it cannot be reconnected from here. Nothing was changed.`
+                  : `The ${c.name} connector is not available yet. Ask your firm admin to reconnect it in ${c.name}.`}
+              </p>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button variant="outline">Close</Button>
+                </DialogClose>
+                <Button disabled>Start sign-in</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <Button asChild variant="outline" className="min-h-target">
+            <a href="/recruiter/activity">Activity log</a>
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 /** Radix Select items cannot hold '', so clearing the cover has its own value. */
 const NO_COVER = 'none';
@@ -137,12 +240,13 @@ export function SettingsBoard({
       ) : null}
 
       {down.map((c) => (
-        <Alert key={c.id} variant="destructive">
-          <AlertTitle>
-            {c.name} disconnected · {formatSync(c.since, at, timeZone)}
-          </AlertTitle>
-          {c.held ? <AlertDescription>{c.held}</AlertDescription> : null}
-        </Alert>
+        <ConnectionIncident
+          key={c.id}
+          c={c}
+          at={at}
+          timeZone={timeZone}
+          representative={representative}
+        />
       ))}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

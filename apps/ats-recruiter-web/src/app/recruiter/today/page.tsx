@@ -127,7 +127,7 @@ export default async function CommandCenterPage() {
         tone: 'danger',
         title: `${c.name} is disconnected`,
         detail: c.held ?? c.use,
-        href: '/recruiter/settings',
+        href: `/recruiter/settings#conn-${c.id}`,
         at: c.since,
         // Connections have no live service yet (see the Settings banner).
         sample: true,
