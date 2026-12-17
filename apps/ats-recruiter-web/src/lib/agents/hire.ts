@@ -444,7 +444,7 @@ export const JOB_DUTIES: Record<EmployeeId, readonly Duty[]> = {
     {
       duty: 'Screen candidates by phone',
       coverage: 'not-yet',
-      note: 'Summarises your screening calls today; an AI first-round screen is planned',
+      note: 'The AI first-round screen script, consent rules and summary are built; live calls wait on the voice service',
     },
     {
       duty: 'Find new people outside your database',
