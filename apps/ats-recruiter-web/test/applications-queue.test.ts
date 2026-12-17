@@ -81,3 +81,13 @@ test('ago is compact', () => {
   assert.equal(ago('2026-12-17T09:00:00Z', now), '3h');
   assert.equal(ago('2026-12-14T12:00:00Z', now), '3d');
 });
+
+test('canMoveApplications hides moves from hiring managers only', async () => {
+  const { canMoveApplications } = await import('../src/lib/applications/queue.ts');
+  assert.equal(canMoveApplications(null), true);
+  assert.equal(canMoveApplications(['RECRUITER']), true);
+  assert.equal(canMoveApplications(['ROLE_TENANT_ADMIN']), true);
+  assert.equal(canMoveApplications(['HIRING_MANAGER']), false);
+  assert.equal(canMoveApplications(['HIRING_MANAGER', 'RECRUITER']), true);
+  assert.equal(canMoveApplications([]), false);
+});

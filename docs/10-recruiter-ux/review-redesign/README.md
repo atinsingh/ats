@@ -51,19 +51,24 @@ manager can explain a decision.
   the move-safety, counter, evidence-icon, wording and shortcut fixes. See `reviewers.md`.
   Checkpoint 3 (eight product-wide screens and the colour tokens) done the same day; both kept the
   palette and contrast, and the quick fixes they agreed on are in (see `reviewers.md`).
-- From review 3, not done yet: a labelled, expandable nav rail; denser Jobs and Candidates tables
-  with filters; one agent-permission summary on AI Employees; Reconnect and "view held items" in
-  Settings (needs a live connector); useful empty states in Reports; live interviews ahead of the
-  time finder. Colour: the darker coral text #A83220 for small labels is a brand call, left to the
-  product owner (current #B93A24 passes at 4.94:1).
-- From the reviews, not done yet: opening the original resume file from review (no recruiter
-  download endpoint exists), collapsing the global icon rail during review, collapsible Questions
-  and Notes panels.
-- Not re-designed beyond the shell and header: Today, Inbox, Interviews, Offers/Placements,
-  Sourcing, Talent, Reports, Settings and the candidate portal. They render without errors at
-  1366×768 (smoke test) but keep their old layouts. See `capabilities.md`.
-- Hiring-manager view of the workspace still shows move buttons; the server refuses the move (403).
-  Hiding them needs the signed-in role on the client.
+- Fixed in six follow-up rounds on 2026-12-17 (before/after screenshots in the project's
+  `design/review-redesign/rounds/r1` to `r6`): labelled, expandable nav rail (compact by default
+  on the review screen); keyboard-scrollable tables; Settings shows held items, history and
+  reconnect steps for a broken connection (the sign-in itself still needs a live connector, so
+  "Start sign-in" stays disabled); live interviews ahead of the sample time finder; Reports say
+  where the funnel stops and empty tables give a next step; Jobs show people waiting for review,
+  in progress, last activity and time open, with search; Candidates flag people who share a name;
+  one "what agents do without asking" summary on AI Employees; collapsible Questions and Notes
+  (remembered per device, N reopens Notes); move buttons hidden for hiring managers when signed
+  in (the server still refuses with 403); the review queue no longer overflows by 1px on phones.
+- Still not done: opening the original resume file from review (no recruiter download endpoint);
+  client and owner columns on Jobs (jobs store no client or owner name yet). Colour: the darker
+  coral text #A83220 for small labels is a brand call, left to the product owner (current #B93A24
+  passes at 4.94:1).
+- The hiring-manager view was checked by unit test only: the local test stack runs without
+  sign-in, so no signed-in hiring-manager session was walked in the browser.
+- Not re-designed beyond the changes above: Offers/Placements, Sourcing, Talent and the candidate
+  portal keep their old layouts. See `capabilities.md`.
 - The Fit score itself is unchanged apart from the unreadable case. See `fit-score-audit.md`.
 - No virtualisation: 1,000+ rows render as DOM nodes. Fine at 2,000 in Chromium; needs a check on
   low-end laptops.

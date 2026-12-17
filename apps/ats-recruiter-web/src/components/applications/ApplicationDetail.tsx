@@ -59,6 +59,7 @@ export function ApplicationDetail({
   setMove,
   nowIso,
   me,
+  canMove = true,
   onBack,
 }: {
   row: QueueRow;
@@ -75,6 +76,7 @@ export function ApplicationDetail({
   setMove: (m: MoveState) => void;
   nowIso: string;
   me: string;
+  canMove?: boolean;
   onBack?: () => void;
 }) {
   const [data, setData] = React.useState<Loaded | null>(() => cache.get(row.applicationId) ?? null);
@@ -256,11 +258,24 @@ export function ApplicationDetail({
     setNoteText('');
     setNoteState('idle');
   }, [row.applicationId]);
+  const [openSections, setOpenSections] = useOpenSections();
+  const focusPending = React.useRef(false);
   React.useEffect(() => {
-    const focusNote = () => noteRef.current?.focus();
+    if (openSections.notes && focusPending.current) {
+      focusPending.current = false;
+      noteRef.current?.focus();
+    }
+  }, [openSections.notes]);
+  React.useEffect(() => {
+    const focusNote = () => {
+      if (noteRef.current) return noteRef.current.focus();
+      // Notes is collapsed: open it, and focus the textarea once it has mounted.
+      focusPending.current = true;
+      setOpenSections({ notes: true });
+    };
     window.addEventListener('review:focus-note', focusNote);
     return () => window.removeEventListener('review:focus-note', focusNote);
-  }, []);
+  }, [setOpenSections]);
   const saveNote = async () => {
     if (!current || !noteText.trim()) return;
     setNoteState('saving');
@@ -337,7 +352,12 @@ export function ApplicationDetail({
       </div>
 
       {/* Action bar: the one decision this screen exists for, always in the same place. */}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      {!canMove ? (
+        <p className="mt-3 rounded-lg bg-muted px-3 py-2 text-small text-muted-foreground" data-testid="read-only-moves">
+          You can read, verify evidence and leave notes. A recruiter on this job moves applications between stages.
+        </p>
+      ) : null}
+      <div className={cn('mt-3 flex flex-wrap items-center gap-2', !canMove && 'hidden')}>
         {justMoved ? (
           // After a move the main button is the way on, not another move in the same spot, so a
           // double click or a repeated Enter cannot move someone twice (outside review, 2026-12-17).
@@ -483,7 +503,15 @@ export function ApplicationDetail({
     <div className="border-t border-border/70 px-4 py-4 sm:px-5">
       {questions.length > 0 ? (
         <div className="mb-4">
-          <h3 className="text-subheading">Questions to clarify ({questions.length})</h3>
+          <SectionToggle
+            id="questions-body"
+            open={openSections.questions}
+            onToggle={() => setOpenSections({ questions: !openSections.questions })}
+          >
+            Questions to clarify ({questions.length})
+          </SectionToggle>
+          {openSections.questions ? (
+          <div id="questions-body">
           <ul className="mt-2 flex flex-col gap-1.5" role="list">
             {questions.map((q) => (
               <li key={q.id} className="text-small">
@@ -500,9 +528,19 @@ export function ApplicationDetail({
           >
             Copy questions
           </Button>
+          </div>
+          ) : null}
         </div>
       ) : null}
-      <h3 className="text-subheading">Notes</h3>
+      <SectionToggle
+        id="notes-body"
+        open={openSections.notes}
+        onToggle={() => setOpenSections({ notes: !openSections.notes })}
+      >
+        Notes ({current?.notes.length ?? 0})
+      </SectionToggle>
+      {openSections.notes ? (
+      <div id="notes-body">
       <label htmlFor="note-input" className="sr-only">
         New note
       </label>
@@ -549,6 +587,8 @@ export function ApplicationDetail({
           </li>
         ))}
       </ul>
+      </div>
+      ) : null}
       {current && current.timeline.length > 0 ? (
         <details className="mt-4">
           <summary className="cursor-pointer text-small text-muted-foreground">History ({current.timeline.length})</summary>
@@ -933,3 +973,48 @@ const ResumeView = React.forwardRef<
     </div>
   );
 });
+
+type OpenSections = { questions: boolean; notes: boolean };
+const SECTIONS_KEY = 'insyght.review.sections';
+
+/** Which side sections are open, remembered on this device. Both start open. */
+function useOpenSections(): [OpenSections, (p: Partial<OpenSections>) => void] {
+  const [open, setOpen] = React.useState<OpenSections>({ questions: true, notes: true });
+  React.useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? 'null');
+      if (saved && typeof saved === 'object') setOpen((o) => ({ ...o, ...saved }));
+    } catch {
+      /* keep defaults */
+    }
+  }, []);
+  const update = React.useCallback((p: Partial<OpenSections>) => {
+    setOpen((o) => {
+      const n = { ...o, ...p };
+      try {
+        localStorage.setItem(SECTIONS_KEY, JSON.stringify(n));
+      } catch {
+        /* private mode: still works for this visit */
+      }
+      return n;
+    });
+  }, []);
+  return [open, update];
+}
+
+function SectionToggle({ id, open, onToggle, children }: { id: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <h3 className="text-subheading">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+        className="-ml-1 flex min-h-target w-full items-center gap-1.5 rounded-md px-1 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Icon name="chevron-down" size={14} className={cn('shrink-0 transition-transform duration-fast motion-reduce:transition-none', !open && '-rotate-90')} />
+        {children}
+      </button>
+    </h3>
+  );
+}

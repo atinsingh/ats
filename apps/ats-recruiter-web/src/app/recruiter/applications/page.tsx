@@ -1,7 +1,7 @@
 import { MissingConfig, RecruiterShell } from '../../../components/RecruiterShell';
 import { ReviewWorkspace } from '../../../components/applications/ReviewWorkspace';
 import { loadWorkspace } from '../../../lib/applications/load';
-import { parseState } from '../../../lib/applications/queue';
+import { canMoveApplications, parseState } from '../../../lib/applications/queue';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 
 export const dynamic = 'force-dynamic';
@@ -31,6 +31,7 @@ export default async function ApplicationsPage({
       data={data}
       initial={{ ...state, jobId: data.job?.id ?? state.jobId }}
       me={cfg.recruiterUserId}
+      canMove={canMoveApplications(cfg.session?.roles)}
       nowIso={new Date().toISOString()}
     />
   );

@@ -29,7 +29,7 @@ import { ApplicationDetail, prefetchDetail, type MoveState } from './Application
 import { ApiError, api, type Check } from './api';
 
 type Column = 'applied' | 'progress' | 'city' | 'stage';
-const COLUMN_LABELS: Record<Column, string> = { applied: 'Waiting', progress: 'Requirements', city: 'Location', stage: 'Stage' };
+const COLUMN_LABELS: Record<Column, string> = { applied: 'Waiting', progress: 'Checked', city: 'Location', stage: 'Stage' };
 const PREFS_KEY = 'insyght.review.prefs.v1';
 const VIEWS_KEY = 'insyght.review.savedViews.v1';
 
@@ -85,11 +85,14 @@ export function ReviewWorkspace({
   initial,
   me,
   nowIso,
+  canMove = true,
 }: {
   data: WorkspaceData;
   initial: QueueState;
   me: string;
   nowIso: string;
+  /** False for hiring managers: they read and leave notes; a recruiter moves applications. */
+  canMove?: boolean;
 }) {
   const router = useRouter();
   const [state, setState] = React.useState<QueueState>(initial);
@@ -493,7 +496,7 @@ export function ReviewWorkspace({
           <span className="text-muted-foreground">of {visible.length} shown</span>
           {(() => {
             const to = NEXT_STAGE[selectedRows[0]?.stage as Stage];
-            return to ? (
+            return to && canMove ? (
               <Button size="sm" variant="outline" onClick={() => setBulk({ to, phase: 'preview', results: {} })}>
                 Move to {stageLabel(to)}…
               </Button>
@@ -582,7 +585,7 @@ export function ReviewWorkspace({
               className="w-14 justify-end"
             />
           ) : (
-            <span key={col} aria-hidden className={cn('shrink-0', col === 'progress' ? 'w-20 text-right' : 'w-24')}>
+            <span key={col} aria-hidden className={cn('shrink-0 truncate', col === 'progress' ? 'w-20 text-right' : 'w-24')}>
               {COLUMN_LABELS[col]}
             </span>
           ),
@@ -811,6 +814,7 @@ export function ReviewWorkspace({
                     setMove={setMove}
                     nowIso={nowIso}
                     me={me}
+                    canMove={canMove}
                     onBack={narrow ? () => window.history.back() : undefined}
                   />
                 ) : !settled ? null : (

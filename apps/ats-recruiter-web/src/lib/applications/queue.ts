@@ -200,3 +200,13 @@ export function isTypingTarget(el: { tagName?: string; isContentEditable?: boole
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
   return Boolean(el.closest?.('[role=dialog],[role=menu],[role=listbox],[contenteditable=true]'));
 }
+
+/**
+ * Whether this person may move applications between stages. The server is the real check
+ * (hiring managers get 403); this only hides buttons that would fail. No session (local demo)
+ * means the demo recruiter.
+ */
+export function canMoveApplications(roles: readonly string[] | null | undefined): boolean {
+  if (!roles) return true;
+  return roles.some((r) => ['RECRUITER', 'TENANT_ADMIN', 'SUPER_ADMIN'].includes(r.replace(/^ROLE_/, '')));
+}
