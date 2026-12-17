@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import {
   Button,
@@ -16,6 +17,7 @@ import {
 import {
   formatDollars,
   formatShare,
+  funnelStall,
   toCsv,
   type AgentRow,
   type FunnelStep,
@@ -36,12 +38,15 @@ function Section({
   title,
   hint,
   onExport,
+  empty,
   children,
 }: {
   id: string;
   title: string;
   hint: string;
   onExport: () => void;
+  /** Shown instead of the table when there is nothing to count yet. */
+  empty?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -54,15 +59,37 @@ function Section({
             </h2>
             <p className="text-caption text-muted-foreground">{hint}</p>
           </div>
-          <Button variant="outline" size="sm" className="min-h-target" onClick={onExport}>
-            Export CSV
-          </Button>
+          {empty ? null : (
+            <Button variant="outline" size="sm" className="min-h-target" onClick={onExport}>
+              Export CSV
+            </Button>
+          )}
         </div>
-        <div className="overflow-x-auto">{children}</div>
+        {empty ?? children}
       </section>
     </Card>
   );
 }
+
+function Empty({ text, href, action }: { text: string; href: string; action: string }) {
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border px-4 py-5">
+      <p className="text-sm text-muted-foreground">{text}</p>
+      <Button asChild variant="outline" size="sm" className="min-h-target">
+        <Link href={href}>{action}</Link>
+      </Button>
+    </div>
+  );
+}
+
+/** The page that moves people into the stage nobody has reached. */
+const NEXT_ACTION: Record<string, { href: string; label: string }> = {
+  Reviewed: { href: '/recruiter/applications', label: 'Review applications' },
+  Submitted: { href: '/recruiter/submittals', label: 'Submit reviewed people' },
+  Interviewed: { href: '/recruiter/interviews', label: 'Book interviews' },
+  Offer: { href: '/recruiter/placements', label: 'Open Placements' },
+  Started: { href: '/recruiter/placements', label: 'Open Placements' },
+};
 
 const th = 'px-3 py-2 font-semibold';
 const num = 'px-3 py-2 text-right tabular-nums';
@@ -78,6 +105,8 @@ export function ReportsBoard({
   agents: AgentRow[];
   representative: boolean;
 }) {
+  const stall = funnelStall(funnel);
+  const nothingSubmitted = sources.every((s) => s.submitted === 0 && s.started === 0);
   return (
     <div className="flex flex-col gap-5">
       {representative ? (
@@ -110,7 +139,7 @@ export function ReportsBoard({
           )
         }
       >
-        <Table className="min-w-[480px]">
+        <Table className="sm:min-w-[480px]">
           <TableCaption className="sr-only">
             Candidates at each stage, with the share kept from the stage before.
           </TableCaption>
@@ -119,7 +148,7 @@ export function ReportsBoard({
               <TableHead scope="col" className={th}>
                 Stage
               </TableHead>
-              <TableHead scope="col" className={`${th} w-1/2`}>
+              <TableHead scope="col" className={`${th} hidden w-1/2 sm:table-cell`}>
                 <span className="sr-only">Bar</span>
               </TableHead>
               <TableHead scope="col" className={`${th} text-right`}>
@@ -136,7 +165,7 @@ export function ReportsBoard({
                 <th scope="row" className="whitespace-nowrap px-3 py-2 text-left font-medium">
                   {s.stage}
                 </th>
-                <TableCell className="px-3 py-2">
+                <TableCell className="hidden px-3 py-2 sm:table-cell">
                   <div className="h-2 rounded-full bg-muted" aria-hidden="true">
                     <div
                       className="h-2 rounded-full bg-foreground"
@@ -152,6 +181,20 @@ export function ReportsBoard({
             ))}
           </TableBody>
         </Table>
+        {stall ? (
+          <div className="flex flex-col items-start gap-3 rounded-lg bg-warning-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-warning">
+              <span className="font-semibold">The funnel stops at {stall.last}.</span>{' '}
+              {stall.count.toLocaleString('en-US')} {stall.count === 1 ? 'person' : 'people'}{' '}
+              reached it; nobody has reached {stall.next} yet.
+            </p>
+            <Button asChild size="sm" className="min-h-target shrink-0">
+              <Link href={NEXT_ACTION[stall.next]?.href ?? '/recruiter/applications'}>
+                {NEXT_ACTION[stall.next]?.label ?? 'Open Applications'}
+              </Link>
+            </Button>
+          </div>
+        ) : null}
       </Section>
 
       <div className="grid gap-5 xl:grid-cols-2">
@@ -159,6 +202,15 @@ export function ReportsBoard({
           id="sources-title"
           title="Where starts came from"
           hint="Spend is what the period cost; free sources cost $0 per start."
+          empty={
+            nothingSubmitted ? (
+              <Empty
+                text="No submittals or starts in this period, so there is nothing to credit to a source yet."
+                href="/recruiter/submittals"
+                action="Open Submittals"
+              />
+            ) : undefined
+          }
           onExport={() =>
             download(
               'sources.csv',
@@ -226,6 +278,15 @@ export function ReportsBoard({
           id="agents-title"
           title="Agent results"
           hint="Of the proposals people decided. Edited and rejected drafts train nothing outside your firm."
+          empty={
+            agents.length === 0 ? (
+              <Empty
+                text="Nobody has decided an agent proposal in this period yet."
+                href="/recruiter/review"
+                action="Open Approvals"
+              />
+            ) : undefined
+          }
           onExport={() =>
             download(
               'agents.csv',
