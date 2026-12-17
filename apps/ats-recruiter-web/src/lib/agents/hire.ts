@@ -279,7 +279,7 @@ export function draftPlaybook(
     routine = [
       {
         time: '7:00 AM',
-        task: 'Re-ranks your vault for new and changed orders, with the evidence behind each rank',
+        task: 'Finds people you already have for new and changed orders, with the evidence behind each match',
       },
       { time: '8:00 AM', task: 'Sends your morning digest' },
       { time: '9:00 AM', task: 'Drafts first outreach to the top matches for your approval' },

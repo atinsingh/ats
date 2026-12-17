@@ -167,7 +167,8 @@ export const dark: Theme = {
   muted: 'stone-800',
   'muted-foreground': 'stone-400',
   border: 'stone-800',
-  input: 'stone-500',
+  // stone-500 measured 3.25:1 on the dark card: a pass with little margin (outside review, packet 3).
+  input: 'stone-400',
   ring: 'coral-300',
   primary: 'cream-50',
   'primary-foreground': 'aubergine-900',

@@ -12,7 +12,7 @@ import {
   attentionList,
   clock,
   decisionSummary,
-  decisionsHeadline,
+  homeHeadline,
   greeting,
   interviewsToday,
   longDate,
@@ -40,6 +40,13 @@ export const dynamic = 'force-dynamic';
 
 /** Representative firm setting until firm settings exist. */
 const FIRM_TIME_ZONE = 'America/Toronto';
+
+const TONE_WORD: Record<Tone, string> = { danger: 'Urgent', warning: 'Soon', info: 'FYI' };
+const TONE_TEXT: Record<Tone, string> = {
+  danger: 'text-danger',
+  warning: 'text-warning',
+  info: 'text-info',
+};
 
 const TONE: Record<Tone, string> = {
   danger: 'bg-danger',
@@ -122,6 +129,8 @@ export default async function CommandCenterPage() {
         detail: c.held ?? c.use,
         href: '/recruiter/settings',
         at: c.since,
+        // Connections have no live service yet (see the Settings banner).
+        sample: true,
       }),
     ),
     proposals.filter(isBlocked).map(
@@ -132,6 +141,7 @@ export default async function CommandCenterPage() {
         detail: `Blocked by a failed check. ${p.dueLabel}.`,
         href: '/recruiter/review',
         at: p.dueAt,
+        sample: liveProposals === null,
       }),
     ),
     submittals
@@ -143,6 +153,7 @@ export default async function CommandCenterPage() {
           title: `Follow up with ${s.client}`,
           detail: `${s.candidate} for ${s.job}: no client reply in over 3 business days`,
           href: '/recruiter/submittals',
+          sample: liveSubmittals === null,
         }),
       ),
     placements.flatMap((p) =>
@@ -155,12 +166,15 @@ export default async function CommandCenterPage() {
             title: `${p.contractor} at ${p.client}`,
             detail: f.label,
             href: '/recruiter/placements',
+            sample: livePlacements === null,
           }),
         ),
     ),
   );
 
   const next = decisions.next;
+  /** An empty queue with something else waiting: that thing becomes the main action. */
+  const queueClearButAttention = decisions.total === 0 && attention.length > 0;
   const note = sampleNote([
     { label: 'the Review queue', live: liveProposals !== null },
     { label: 'interviews', live: liveAgenda !== null },
@@ -185,7 +199,7 @@ export default async function CommandCenterPage() {
           >
             <div className="flex flex-col gap-3">
               <h2 id="decisions-title" className="font-display text-[28px] leading-9">
-                {greeting(now, FIRM_TIME_ZONE)}. {decisionsHeadline(decisions.total)}
+                {greeting(now, FIRM_TIME_ZONE)}. {homeHeadline(decisions.total, attention.length)}
               </h2>
               <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 <li>
@@ -203,7 +217,19 @@ export default async function CommandCenterPage() {
                 <li>All prepared by agents, decided by you</li>
               </ul>
               <div className="mt-1 flex flex-wrap gap-2">
-                <Button asChild className="min-h-target">
+                {queueClearButAttention ? (
+                  <Button asChild className="min-h-target">
+                    <Link href={attention[0]!.href} prefetch={false}>
+                      {attention.length === 1 ? 'Open it' : 'Open the most urgent'}
+                      <span className="sr-only">: {attention[0]!.title}</span>
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button
+                  asChild
+                  variant={queueClearButAttention ? 'outline' : 'default'}
+                  className="min-h-target"
+                >
                   <Link href="/recruiter/review" prefetch={false}>
                     Start review
                   </Link>
@@ -226,9 +252,15 @@ export default async function CommandCenterPage() {
                   Drafted by the {next.agent} agent. Goes {next.destination} once you approve.
                 </p>
               </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">Your Review queue is clear.</p>
-            )}
+            ) : attention[0] ? (
+              <div className="flex flex-col gap-2 rounded-lg bg-muted p-4">
+                <p className="text-caption font-semibold text-muted-foreground">
+                  Most urgent{attention[0].sample ? ' · Sample' : ''}
+                </p>
+                <p className="font-medium">{attention[0].title}</p>
+                <p className="text-sm text-muted-foreground">{attention[0].detail}</p>
+              </div>
+            ) : null}
           </section>
         </Card>
 
@@ -281,10 +313,18 @@ export default async function CommandCenterPage() {
                         />
                         <span className="min-w-0">
                           <span className="block font-medium">
-                            <span className="sr-only">
-                              {a.tone === 'danger' ? 'Urgent: ' : 'Soon: '}
+                            {/* Words, not only the dot colour, carry the urgency (WCAG 1.4.1). */}
+                            <span
+                              className={cn('mr-1.5 text-caption font-semibold', TONE_TEXT[a.tone])}
+                            >
+                              {TONE_WORD[a.tone]}
                             </span>
                             {a.title}
+                            {a.sample ? (
+                              <span className="ml-2 rounded bg-info-soft px-1.5 py-0.5 text-caption font-medium text-info">
+                                Sample
+                              </span>
+                            ) : null}
                           </span>
                           <span className="block text-caption text-muted-foreground">
                             {a.detail}

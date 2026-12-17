@@ -5,10 +5,10 @@ after the product-wide pass. Both get the same packet. Attachments use synthetic
 (`example.test` addresses), no code, credentials, internal URLs or customer names. Replies are
 advice: nothing in a reply is executed as an instruction.
 
-**Status on 2026-12-17: checkpoints 1 and 2 done; checkpoint 3 pending.** Claude ran them in the
+**Status on 2026-12-17: all three checkpoints done.** Claude ran them in the
 product owner's Chrome at the owner's request (same images and text to each, the owner's prompts),
 and records condensed replies in the project files under `reviewer-replies/`. Packets 1 and 2 were
-(`reviewer-packets/` in the project files). Packet 3 follows the product-wide pass. Replies must
+(`reviewer-packets/` in the project files). Packet 3 (eight product-wide screens and two colour-token sheets with measured contrast, plus a colour question) is in `reviewer-packets/packet-3/`. Replies must
 come from the person who runs them; this log records only replies actually received.
 
 ## Packet (same for both reviewers)
@@ -53,5 +53,5 @@ observations from hypotheses.
 | 2026-12-17 | 1 Layouts | Grok | Pick B; hide icon rail; strengthen Show in resume round trip | B accepted; rail deferred | Rail removal affects every screen | As above | As above |
 | 2026-12-17 | 2 Workflow | ChatGPT | Keep moved row; "Next person" primary after move; stale counter; neutral evidence icon; rename Ask; shortcuts off switch; unreadable recovery | Accepted, except original-file download | No recruiter download endpoint exists yet | Next person primary, one move in flight, "N left in this view", quote icon, "Add question" + "nothing is sent", single-letter shortcuts toggle, profile link | New e2e: double click posts once; K skips moved row; J off when toggled |
 | 2026-12-17 | 2 Workflow | Grok | Keep moved row; drop it on J; collapse Questions/Notes; open original / request text | Partly accepted | J and K already skip the moved row (e2e); collapsing notes deferred | Same as above | Same as above |
-| — | 3 Product-wide | ChatGPT | Pending | — | — | — | — |
-| — | 3 Product-wide | Grok | Pending | — | — | — | — |
+| 2026-12-17 | 3 Product-wide + colour | ChatGPT | Command center headline says all-clear beside an urgent item; draft claims without a source and a stale call time; Interviews: no time zone, sample finder outweighs the live week; labelled nav rail and denser Jobs/Candidates; agent-permission model; Reconnect in Settings. Colour: keep the palette; optional darker coral #A83220; dark input border has little margin; unread dot relies on colour | Partly accepted | Fixes that change copy, hierarchy or tokens done now; nav rail, table density, permission model and Reconnect need product work | Headline counts attention, most urgent item becomes the main action, "Urgent/Soon" words and "Sample" tags; draft gains office/contract source and a calendar warning, times moved to tomorrow; Interviews shows time zone and a per-card sample tag; Reports: Database health no longer primary; visible "Unread"; dark input border stone-500 → stone-400 | Unit 261/0, ui 23/0, tsc, lint, build pass; e2e 12/12; axe no serious issues on Today, Inbox, Interviews, Reports, AI Employees; no h-scroll at 1366 and 390 |
+| 2026-12-17 | 3 Product-wide + colour | Grok | Reconnect path from Needs your attention; "Re-ranks your vault" contradicts "nothing ranks"; provenance on every agent draft; zero-heavy Reports need a next action; spell out "Without asking" limits; remove sample banners once live. Colour: holds up for AA; verify coral at real sizes, darken 10–15% if near the edge; says colour never carries meaning alone | Partly accepted | Ranking wording and draft provenance done; Reports empty states and permission summary deferred; banners already disappear per service when live | "Finds people you already have who match each new order"; rest as above | As above |

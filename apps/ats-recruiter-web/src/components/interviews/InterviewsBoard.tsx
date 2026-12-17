@@ -52,6 +52,15 @@ interface Meeting {
   panel: string[];
 }
 
+/** "Toronto time (EST)" style label, so nobody proposes a time in the wrong zone. */
+function zoneLabel(timeZone: string, at: Date): string {
+  const short =
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' })
+      .formatToParts(at)
+      .find((p) => p.type === 'timeZoneName')?.value ?? timeZone;
+  return `${(timeZone.split('/').pop() ?? timeZone).replace(/_/g, ' ')} time (${short})`;
+}
+
 export function InterviewsBoard({
   days,
   attendees,
@@ -110,12 +119,22 @@ export function InterviewsBoard({
         <div className="flex min-w-0 flex-col gap-5">
           <Card asChild>
             <section aria-labelledby="finder-title" className="flex flex-col gap-4 p-5 sm:p-6">
-              <Badge variant="agent" className="self-start rounded-sm text-caption font-semibold">
-                Times found by the Scheduling agent
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="agent" className="rounded-sm text-caption font-semibold">
+                  Times found by the Scheduling agent
+                </Badge>
+                {representative ? (
+                  <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-caption font-medium text-info">
+                    Sample: calendars not connected
+                  </span>
+                ) : null}
+              </div>
               <h2 id="finder-title" className="font-display text-[22px] leading-7">
                 Find a time: {meeting.title}
               </h2>
+              <p className="-mt-2 text-caption text-muted-foreground">
+                Times in {zoneLabel(timeZone, at)}
+              </p>
               <div className="overflow-x-auto">
                 <Table className="min-w-[520px]">
                   <TableCaption className="sr-only">
@@ -154,7 +173,7 @@ export function InterviewsBoard({
                                 <button
                                   type="button"
                                   aria-pressed={isPicked}
-                                  aria-label={`${formatSlot(c)}, everyone free`}
+                                  aria-label={`${isPicked ? 'Chosen' : 'Free'}: ${formatSlot(c)}, everyone free`}
                                   disabled={Boolean(proposed)}
                                   onClick={() => setPicked(c)}
                                   className={cn(

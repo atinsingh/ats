@@ -6,6 +6,7 @@ import {
   clock,
   decisionSummary,
   decisionsHeadline,
+  homeHeadline,
   greeting,
   interviewsToday,
   longDate,
@@ -33,6 +34,13 @@ test('headline counts decisions in words', () => {
   assert.equal(decisionsHeadline(1), 'One decision waits.');
   assert.equal(decisionsHeadline(12), 'Twelve decisions wait.');
   assert.equal(decisionsHeadline(31), '31 decisions wait.');
+});
+
+test('an empty queue is not an all-clear while something needs attention', () => {
+  assert.equal(homeHeadline(0, 0), 'Nothing waits for you.');
+  assert.equal(homeHeadline(0, 1), 'Your Review queue is clear. One thing needs your attention.');
+  assert.equal(homeHeadline(0, 3), 'Your Review queue is clear. Three things need your attention.');
+  assert.equal(homeHeadline(2, 5), 'Two decisions wait.');
 });
 
 test('decision summary counts urgent and blocked and picks the soonest', () => {

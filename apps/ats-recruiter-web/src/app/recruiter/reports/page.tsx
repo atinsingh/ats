@@ -42,7 +42,7 @@ export default async function ReportsPage() {
           <Button asChild variant="outline">
             <Link href="/recruiter/reports/ranking-proof">Ranking proof</Link>
           </Button>
-          <Button asChild>
+          <Button asChild variant="outline">
             <Link href="/recruiter/reports/database-health">Database health</Link>
           </Button>
         </div>

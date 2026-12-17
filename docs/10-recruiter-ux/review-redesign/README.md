@@ -49,7 +49,13 @@ manager can explain a decision.
 - **Independent reviews:** checkpoints 1 and 2 done on 2026-12-17 (ChatGPT and Grok, run in the
   product owner's Chrome). Both picked the wide-resume layout; the build moved to a hybrid and took
   the move-safety, counter, evidence-icon, wording and shortcut fixes. See `reviewers.md`.
-  Checkpoint 3 waits for the product-wide pass.
+  Checkpoint 3 (eight product-wide screens and the colour tokens) done the same day; both kept the
+  palette and contrast, and the quick fixes they agreed on are in (see `reviewers.md`).
+- From review 3, not done yet: a labelled, expandable nav rail; denser Jobs and Candidates tables
+  with filters; one agent-permission summary on AI Employees; Reconnect and "view held items" in
+  Settings (needs a live connector); useful empty states in Reports; live interviews ahead of the
+  time finder. Colour: the darker coral text #A83220 for small labels is a brand call, left to the
+  product owner (current #B93A24 passes at 4.94:1).
 - From the reviews, not done yet: opening the original resume file from review (no recruiter
   download endpoint exists), collapsing the global icon rail during review, collapsible Questions
   and Notes panels.
