@@ -1,16 +1,38 @@
+'use client';
+
 import * as React from 'react';
 
 import { cn } from '../../lib/utils';
 
-/** shadcn/ui Table. The wrapper scrolls sideways on narrow screens. */
+/**
+ * shadcn/ui Table. The wrapper scrolls sideways on narrow screens, and only then becomes a
+ * focusable, named region so keyboard users can scroll it (WCAG 2.1.1, axe scrollable-region).
+ */
 export const Table = React.forwardRef<
   HTMLTableElement,
   React.TableHTMLAttributes<HTMLTableElement> & { wrapperClassName?: string }
->(({ className, wrapperClassName, ...props }, ref) => (
-  <div className={cn('relative w-full overflow-x-auto', wrapperClassName)}>
-    <table ref={ref} className={cn('w-full caption-bottom text-sm', className)} {...props} />
-  </div>
-));
+>(({ className, wrapperClassName, ...props }, ref) => {
+  const wrap = React.useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = React.useState(false);
+  React.useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const check = () => setScrolls(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, []);
+  return (
+    <div
+      ref={wrap}
+      className={cn('relative w-full overflow-x-auto', wrapperClassName)}
+      {...(scrolls ? { tabIndex: 0, role: 'region', 'aria-label': 'Table, scrolls sideways' } : {})}
+    >
+      <table ref={ref} className={cn('w-full caption-bottom text-sm', className)} {...props} />
+    </div>
+  );
+});
 Table.displayName = 'Table';
 
 export const TableHeader = React.forwardRef<

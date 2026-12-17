@@ -47,6 +47,10 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
+const RAIL_KEY = 'insyght.shell.rail';
+/** Screens where every pixel goes to reading: the rail starts compact there. */
+const compactByDefault = (path: string) => /\/applications(\/|$)/.test(path);
+
 const defaultLink = ({ children, ...props }: LinkRenderProps) => <a {...props}>{children}</a>;
 
 /**
@@ -67,6 +71,19 @@ export function AppShell({
   const [open, setOpen] = React.useState(false);
   const [more, setMore] = React.useState(false);
   const [shortcut, setShortcut] = React.useState('⌘K');
+  // Labelled rail (outside review, packet 3). The person's choice is remembered; until they choose,
+  // focused review screens start compact so the resume keeps its width.
+  const [wide, setWide] = React.useState(true);
+  React.useEffect(() => {
+    const saved = window.localStorage.getItem(RAIL_KEY);
+    setWide(saved ? saved === 'wide' : !compactByDefault(currentPath));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const toggleWide = () =>
+    setWide((w) => {
+      window.localStorage.setItem(RAIL_KEY, w ? 'compact' : 'wide');
+      return !w;
+    });
   const current = activeHref(nav, currentPath);
   const moreButton = React.useRef<HTMLButtonElement>(null);
   const panel = React.useRef<HTMLDivElement>(null);
@@ -96,7 +113,11 @@ export function AppShell({
       }
     };
     const onDown = (e: MouseEvent) => {
-      if (!panel.current?.contains(e.target as Node) && !moreButton.current?.contains(e.target as Node)) setMore(false);
+      if (
+        !panel.current?.contains(e.target as Node) &&
+        !moreButton.current?.contains(e.target as Node)
+      )
+        setMore(false);
     };
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('mousedown', onDown);
@@ -125,20 +146,30 @@ export function AppShell({
         {renderLink({
           href: item.href,
           'aria-current': isActive ? 'page' : undefined,
-          'aria-label': item.label,
+          'aria-label': wide ? undefined : item.label,
           className: cn(
-            'relative flex h-10 w-10 items-center justify-center rounded-md transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            isActive ? 'bg-card text-foreground shadow-card' : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
+            'relative flex h-10 items-center rounded-md transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            wide ? 'w-full gap-3 px-3 text-sm' : 'w-10 justify-center',
+            isActive
+              ? 'bg-card text-foreground shadow-card'
+              : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
           ),
           children: (
             <>
-              {isActive ? <span aria-hidden className="absolute -left-3 top-2 h-6 w-[3px] rounded-r bg-accent-ink" /> : null}
-              <Icon name={item.icon} size={18} />
+              {isActive ? (
+                <span
+                  aria-hidden
+                  className="absolute -left-3 top-2 h-6 w-[3px] rounded-r bg-accent-ink"
+                />
+              ) : null}
+              <Icon name={item.icon} size={18} className="shrink-0" />
+              {wide ? <span className="truncate">{item.label}</span> : null}
             </>
           ),
         })}
         <span
           role="presentation"
+          hidden={wide}
           className="pointer-events-none absolute left-12 top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-sm bg-foreground px-2 py-1 text-caption text-background opacity-0 shadow-raised transition-opacity duration-fast group-focus-within/rail:opacity-100 group-hover/rail:opacity-100"
         >
           {item.label}
@@ -151,7 +182,9 @@ export function AppShell({
     <div className="grid gap-4 sm:grid-cols-2">
       {Object.entries({ Work: [...rail, ...footer], ...sections }).map(([title, items]) => (
         <section key={title} aria-label={title}>
-          <h2 className="px-2 pb-1 text-label uppercase tracking-wide text-muted-foreground">{title}</h2>
+          <h2 className="px-2 pb-1 text-label uppercase tracking-wide text-muted-foreground">
+            {title}
+          </h2>
           <ul role="list" className="flex flex-col">
             {items.map((item) => (
               <li key={item.href}>
@@ -161,7 +194,9 @@ export function AppShell({
                   onClick: onPick,
                   className: cn(
                     'flex min-h-target items-center gap-3 rounded-md px-2 text-sm transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    item.href === current ? 'bg-muted font-semibold text-foreground' : 'text-foreground hover:bg-muted',
+                    item.href === current
+                      ? 'bg-muted font-semibold text-foreground'
+                      : 'text-foreground hover:bg-muted',
                   ),
                   children: (
                     <>
@@ -186,15 +221,29 @@ export function AppShell({
       >
         Skip to content
       </a>
-      <aside aria-label="Primary" className="sticky top-0 z-40 hidden h-dvh w-16 shrink-0 flex-col items-center gap-3 border-r border-border/70 py-3 md:flex">
+      <aside
+        aria-label="Primary"
+        className={cn(
+          'sticky top-0 z-40 hidden h-dvh shrink-0 flex-col gap-3 border-r border-border/70 py-3 md:flex',
+          wide ? 'w-52 items-stretch px-3' : 'w-16 items-center',
+        )}
+      >
         {renderLink({
           href: homeHref,
           'aria-label': `Insyght ${product} home`,
-          className: 'flex h-10 w-10 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          className: cn(
+            'flex h-10 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            wide ? 'gap-2 px-1' : 'w-10 justify-center',
+          ),
           children: (
             <>
-              <BrandSymbol className="h-8 w-8 dark:hidden" />
-              <BrandSymbol tone="dark" className="hidden h-8 w-8 dark:block" />
+              <BrandSymbol className="h-8 w-8 shrink-0 dark:hidden" />
+              <BrandSymbol tone="dark" className="hidden h-8 w-8 shrink-0 dark:block" />
+              {wide ? (
+                <span className="text-heading">
+                  Insyght <span className="font-normal text-muted-foreground">{product}</span>
+                </span>
+              ) : null}
             </>
           ),
         })}
@@ -203,18 +252,36 @@ export function AppShell({
             type="button"
             onClick={() => setOpen(true)}
             aria-haspopup="dialog"
-            aria-label={`Search or jump to (${shortcut})`}
+            aria-label={wide ? undefined : `Search or jump to (${shortcut})`}
             aria-keyshortcuts="Meta+K Control+K"
-            className="flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-card/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              'flex h-10 items-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-card/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              wide ? 'w-full gap-3 bg-card/60 px-3 text-sm shadow-card' : 'w-10 justify-center',
+            )}
           >
-            <Icon name="search" size={18} />
+            <Icon name="search" size={18} className="shrink-0" />
+            {wide ? (
+              <>
+                <span className="flex-1 text-left">Search</span>
+                <kbd className="font-mono text-caption">{shortcut}</kbd>
+              </>
+            ) : null}
           </button>
-          <span className="pointer-events-none absolute left-12 top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-sm bg-foreground px-2 py-1 text-caption text-background opacity-0 shadow-raised transition-opacity duration-fast group-focus-within/rail:opacity-100 group-hover/rail:opacity-100">
+          <span
+            hidden={wide}
+            className="pointer-events-none absolute left-12 top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-sm bg-foreground px-2 py-1 text-caption text-background opacity-0 shadow-raised transition-opacity duration-fast group-focus-within/rail:opacity-100 group-hover/rail:opacity-100"
+          >
             Search or jump to <kbd className="ml-1 font-mono">{shortcut}</kbd>
           </span>
         </div>
-        <nav aria-label="Main" className="flex flex-1 flex-col items-center">
-          <ul className="flex flex-col items-center gap-1" role="list">
+        <nav
+          aria-label="Main"
+          className={cn('flex flex-1 flex-col', wide ? 'items-stretch' : 'items-center')}
+        >
+          <ul
+            className={cn('flex flex-col gap-1', wide ? 'items-stretch' : 'items-center')}
+            role="list"
+          >
             {rail.map(railLink)}
             <li className="group/rail relative">
               <button
@@ -222,23 +289,63 @@ export function AppShell({
                 type="button"
                 aria-expanded={more}
                 aria-controls="shell-more"
-                aria-label="More areas"
+                aria-label={wide ? undefined : 'More areas'}
                 onClick={() => setMore((m) => !m)}
                 className={cn(
-                  'relative flex h-10 w-10 items-center justify-center rounded-md transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  more || moreActive ? 'bg-card text-foreground shadow-card' : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
+                  'relative flex h-10 items-center rounded-md transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  wide ? 'w-full gap-3 px-3 text-sm' : 'w-10 justify-center',
+                  more || moreActive
+                    ? 'bg-card text-foreground shadow-card'
+                    : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
                 )}
               >
-                {moreActive ? <span aria-hidden className="absolute -left-3 top-2 h-6 w-[3px] rounded-r bg-accent-ink" /> : null}
-                <Icon name="more" size={18} />
+                {moreActive ? (
+                  <span
+                    aria-hidden
+                    className="absolute -left-3 top-2 h-6 w-[3px] rounded-r bg-accent-ink"
+                  />
+                ) : null}
+                <Icon name="more" size={18} className="shrink-0" />
+                {wide ? <span>More areas</span> : null}
               </button>
-              <span className="pointer-events-none absolute left-12 top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-sm bg-foreground px-2 py-1 text-caption text-background opacity-0 shadow-raised transition-opacity duration-fast group-focus-within/rail:opacity-100 group-hover/rail:opacity-100">
+              <span
+                hidden={wide}
+                className="pointer-events-none absolute left-12 top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-sm bg-foreground px-2 py-1 text-caption text-background opacity-0 shadow-raised transition-opacity duration-fast group-focus-within/rail:opacity-100 group-hover/rail:opacity-100"
+              >
                 More
               </span>
             </li>
           </ul>
-          <ul className="mt-auto flex flex-col items-center gap-1" role="list">
+          <ul
+            className={cn('mt-auto flex flex-col gap-1', wide ? 'items-stretch' : 'items-center')}
+            role="list"
+          >
             {footer.map(railLink)}
+            <li className="group/rail relative">
+              <button
+                type="button"
+                onClick={toggleWide}
+                aria-pressed={wide}
+                aria-label={wide ? undefined : 'Show menu labels'}
+                className={cn(
+                  'flex h-10 items-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-card/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  wide ? 'w-full gap-3 px-3 text-sm' : 'w-10 justify-center',
+                )}
+              >
+                <Icon
+                  name={wide ? 'chevron-left' : 'chevron-right'}
+                  size={18}
+                  className="shrink-0"
+                />
+                {wide ? <span>Hide labels</span> : null}
+              </button>
+              <span
+                hidden={wide}
+                className="pointer-events-none absolute left-12 top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-sm bg-foreground px-2 py-1 text-caption text-background opacity-0 shadow-raised transition-opacity duration-fast group-focus-within/rail:opacity-100 group-hover/rail:opacity-100"
+              >
+                Show labels
+              </span>
+            </li>
           </ul>
         </nav>
         {more ? (
@@ -247,7 +354,10 @@ export function AppShell({
             ref={panel}
             role="region"
             aria-label="All areas"
-            className="absolute left-16 top-3 z-50 max-h-[calc(100dvh-24px)] w-[min(560px,calc(100vw-80px))] overflow-y-auto rounded-xl bg-card p-4 shadow-raised motion-safe:animate-[shell-in_170ms_cubic-bezier(0,0,0.2,1)]"
+            className={cn(
+              wide ? 'left-56' : 'left-16',
+              'absolute top-3 z-50 max-h-[calc(100dvh-24px)] w-[min(560px,calc(100vw-80px))] overflow-y-auto rounded-xl bg-card p-4 shadow-raised motion-safe:animate-[shell-in_170ms_cubic-bezier(0,0,0.2,1)]',
+            )}
           >
             {fullList(() => setMore(false))}
           </div>
@@ -290,7 +400,10 @@ export function AppShell({
         </div>
       </header>
       {more ? (
-        <div id="shell-menu" className="fixed inset-x-0 bottom-0 top-[61px] z-40 overflow-y-auto bg-background p-4 md:hidden">
+        <div
+          id="shell-menu"
+          className="fixed inset-x-0 bottom-0 top-[61px] z-40 overflow-y-auto bg-background p-4 md:hidden"
+        >
           {fullList(() => setMore(false))}
         </div>
       ) : null}
@@ -299,7 +412,12 @@ export function AppShell({
         {children}
       </div>
 
-      <CommandMenu commands={commands} open={open} onOpenChange={setOpen} onSelect={(c) => navigate(c.href)} />
+      <CommandMenu
+        commands={commands}
+        open={open}
+        onOpenChange={setOpen}
+        onSelect={(c) => navigate(c.href)}
+      />
     </div>
   );
 }
