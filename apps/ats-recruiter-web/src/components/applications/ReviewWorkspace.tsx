@@ -33,8 +33,8 @@ const COLUMN_LABELS: Record<Column, string> = { applied: 'Waiting', progress: 'R
 const PREFS_KEY = 'insyght.review.prefs.v1';
 const VIEWS_KEY = 'insyght.review.savedViews.v1';
 
-type Prefs = { density: 'compact' | 'comfortable'; columns: Column[]; queueWidth: number };
-const DEFAULT_PREFS: Prefs = { density: 'compact', columns: ['applied', 'progress'], queueWidth: 376 };
+type Prefs = { density: 'compact' | 'comfortable'; columns: Column[]; queueWidth: number; singleKeys: boolean };
+const DEFAULT_PREFS: Prefs = { density: 'compact', columns: ['applied', 'progress'], queueWidth: 360, singleKeys: true };
 
 function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
   const [prefs, set] = React.useState<Prefs>(DEFAULT_PREFS);
@@ -253,6 +253,8 @@ export function ReviewWorkspace({
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target as HTMLElement)) return;
+      // WCAG 2.1.4: single-character shortcuts can be turned off. Arrow keys and Esc keep working.
+      if (!prefs.singleKeys && e.key.length === 1) return;
       switch (e.key) {
         case 'j':
         case 'ArrowDown':
@@ -287,7 +289,7 @@ export function ReviewWorkspace({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, go, help, narrow, selected.size, state.app]);
+  }, [current, go, help, narrow, prefs.singleKeys, selected.size, state.app]);
 
   // ------------------------------------------------------------ moves and checks
   const onMoved = (appId: string, stage: Stage, version: number) => {
@@ -671,7 +673,7 @@ export function ReviewWorkspace({
                           {ago(r.appliedAt, now)}
                         </span>
                       ) : col === 'progress' ? (
-                        <span key={col} className="w-20 shrink-0 text-right text-small tabular-nums text-muted-foreground" title={`${decided} of ${total} requirements decided, ${r.clarify} questions`}>
+                        <span key={col} className="w-20 shrink-0 text-right text-small tabular-nums text-muted-foreground" title={`${decided} of ${total} requirements reviewed, ${r.clarify} to ask`}>
                           {decided}/{total}
                           {r.clarify ? <span className="ml-1 text-warning">?{r.clarify}</span> : null}
                         </span>
@@ -801,6 +803,7 @@ export function ReviewWorkspace({
                     requirementsDerived={data.requirementsDerived}
                     others={data.others[current.candidateId] ?? []}
                     position={{ index: Math.max(0, index), total: visible.length }}
+                    singleKeys={prefs.singleKeys}
                     onStep={go}
                     onMoved={onMoved}
                     onChecksChanged={onChecksChanged}
@@ -857,6 +860,16 @@ export function ReviewWorkspace({
               ))}
             </dl>
             <p className="mt-3 text-caption text-muted-foreground">Shortcuts never fire while you are typing. Stage moves have no shortcut, on purpose.</p>
+            <label className="mt-3 flex min-h-target items-center gap-2 text-small">
+              <input
+                type="checkbox"
+                checked={prefs.singleKeys}
+                onChange={(e) => setPrefs({ singleKeys: e.target.checked })}
+                className="h-4 w-4 accent-[rgb(var(--primary))]"
+              />
+              Single-letter shortcuts (J, K, N, /, ?)
+            </label>
+            <p className="text-caption text-muted-foreground">Turn these off if you use speech input or they get in your way. Arrow keys and Esc still work.</p>
             <Button className="mt-4" variant="outline" onClick={() => setHelp(false)} autoFocus>
               Close
             </Button>

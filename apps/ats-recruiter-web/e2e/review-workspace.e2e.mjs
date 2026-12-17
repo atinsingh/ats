@@ -77,11 +77,11 @@ describe('the continuous review workflow', () => {
     assert.match(cited, /Kafka demo for a course/);
 
     // The suggested question is editable and discardable.
-    await decide(p, 'Operated Kafka in production').getByRole('button', { name: 'Ask' }).click();
+    await decide(p, 'Operated Kafka in production').getByRole('button', { name: 'Add question' }).click();
     const q = p.locator('#q-kafka-production');
     assert.equal(await q.inputValue(), 'What did you own when running Kafka in production, if anything?');
     await p.getByRole('button', { name: 'Discard' }).click();
-    await decide(p, 'Operated Kafka in production').getByRole('button', { name: 'Ask' }).click();
+    await decide(p, 'Operated Kafka in production').getByRole('button', { name: 'Add question' }).click();
     await q.fill('What did you own when running Kafka in production, if anything? How big was the cluster?');
     await p.getByRole('button', { name: 'Save question' }).click();
     await p.getByText('How big was the cluster?').first().waitFor();
@@ -100,6 +100,12 @@ describe('the continuous review workflow', () => {
     await p.getByTestId('advance').click();
     await p.getByText('Moved to Screening. Press J for the next person.').waitFor();
     assert.ok(await p.locator(`[data-row="${priyaId}"]`).isVisible(), 'the moved row stays anchored');
+    // After a move the main button is the way on; the next stage is a secondary button, and the
+    // position counter no longer counts the moved person.
+    await p.getByTestId('next-after-move').waitFor();
+    assert.match(await p.getByTestId('advance').innerText(), /Move to Shortlisted/);
+    assert.notEqual(await p.getByTestId('advance').getAttribute('class'), await p.getByTestId('next-after-move').getAttribute('class'));
+    await p.getByText(/left in this view/).waitFor();
     const needsAfter = await p.getByRole('tab', { name: /Needs review/ }).innerText();
     assert.equal(Number(needsAfter.match(/\d+/)[0]), Number(needsBefore.match(/\d+/)[0]) - 1, 'counts reconcile');
 
@@ -176,6 +182,43 @@ describe('failures and conflicts', () => {
     await p.unroute('**/api/svc/application/api/v1/applications/*/status');
     await p.getByRole('button', { name: 'Try again' }).click();
     await p.getByText(/Moved to Screening/).waitFor();
+  });
+
+  test('a double click moves the application once, and K does not reopen the moved row', async () => {
+    const p = await page();
+    await p.goto(queueUrl(), { waitUntil: 'networkidle' });
+    await row(p, 'Robin Gagnon').first().click();
+    const robin = appParam(p);
+    let posts = 0;
+    p.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().includes(`/applications/${robin}/status`)) posts += 1;
+    });
+    await p.getByTestId('advance').dblclick();
+    await p.getByTestId('next-after-move').waitFor();
+    await p.waitForTimeout(500);
+    assert.equal(posts, 1, 'one status request');
+    assert.match(await p.locator('#detail-name + p').innerText(), /^Screening/);
+    await p.getByTestId('next-after-move').click();
+    await p.waitForFunction((id) => new URL(location.href).searchParams.get('app') !== id, robin);
+    await p.locator('body').press('k');
+    await p.waitForTimeout(300);
+    assert.notEqual(appParam(p), robin, 'K skips the person who was just moved');
+  });
+
+  test('single-letter shortcuts can be turned off (WCAG 2.1.4)', async () => {
+    const p = await page();
+    await p.goto(queueUrl('&view=active'), { waitUntil: 'networkidle' });
+    await row(p, 'Morgan Kowalski').first().click();
+    await p.getByRole('button', { name: /Keyboard shortcuts/ }).click();
+    await p.getByLabel(/Single-letter shortcuts/).uncheck();
+    await p.getByRole('button', { name: 'Close' }).click();
+    const morgan = appParam(p);
+    await p.locator('body').press('j');
+    await p.waitForTimeout(300);
+    assert.equal(appParam(p), morgan, 'J does nothing when single-letter shortcuts are off');
+    await p.locator('body').press('ArrowDown');
+    await p.waitForFunction((id) => new URL(location.href).searchParams.get('app') !== id, morgan);
+    await p.evaluate(() => localStorage.removeItem('insyght.review.prefs.v1'));
   });
 
   test('a stale move is refused and shows the stage someone else chose', async () => {

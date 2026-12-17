@@ -51,6 +51,7 @@ export function ApplicationDetail({
   requirementsDerived,
   others,
   position,
+  singleKeys = true,
   onStep,
   onMoved,
   onChecksChanged,
@@ -66,6 +67,7 @@ export function ApplicationDetail({
   requirementsDerived: boolean;
   others: Array<{ applicationId: string; jobId: string; jobTitle: string; stage: string }>;
   position: { index: number; total: number };
+  singleKeys?: boolean;
   onStep: (d: 1 | -1) => void;
   onMoved: (appId: string, stage: Stage, version: number) => void;
   onChecksChanged: (appId: string, checks: Check[]) => void;
@@ -207,7 +209,11 @@ export function ApplicationDetail({
   const [confirmReject, setConfirmReject] = React.useState(false);
   const [reason, setReason] = React.useState('');
   const [moveMenu, setMoveMenu] = React.useState(false);
+  const moving = React.useRef(false);
   const doMove = async (to: Stage, rejectionReason?: string) => {
+    // One move at a time, even if two clicks land before React re-renders the disabled button.
+    if (moving.current) return;
+    moving.current = true;
     setMove({ appId: row.applicationId, to, phase: 'pending' });
     setMoveMenu(false);
     try {
@@ -234,6 +240,8 @@ export function ApplicationDetail({
         return;
       }
       setMove({ appId: row.applicationId, to, phase: 'failed', message: e instanceof ApiError ? e.message : 'The move did not save.' });
+    } finally {
+      moving.current = false;
     }
   };
   const myMove = move && move.appId === row.applicationId ? move : null;
@@ -275,6 +283,7 @@ export function ApplicationDetail({
 
   const questions = checks.filter((c) => c.status === 'CLARIFY' && c.questionText);
   const decided = checks.filter((c) => c.status !== 'OPEN').length;
+  const justMoved = myMove?.phase === 'done' && myMove.to === row.stage;
 
   const header = (
     <div className="border-b border-border/70 px-4 py-3 sm:px-5">
@@ -316,7 +325,7 @@ export function ApplicationDetail({
         </div>
         <div className="flex items-center gap-1">
           <span className="mr-1 text-small tabular-nums text-muted-foreground" aria-live="off">
-            {position.index + 1} of {position.total}
+            {justMoved ? `${Math.max(0, position.total - 1)} left in this view` : `${position.index + 1} of ${position.total}`}
           </span>
           <Button variant="outline" size="sm" className="w-control-sm px-0" aria-label="Previous person (K)" title="Previous (K)" onClick={() => onStep(-1)} disabled={position.index <= 0}>
             <Icon name="chevron-up" />
@@ -329,8 +338,16 @@ export function ApplicationDetail({
 
       {/* Action bar: the one decision this screen exists for, always in the same place. */}
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        {justMoved ? (
+          // After a move the main button is the way on, not another move in the same spot, so a
+          // double click or a repeated Enter cannot move someone twice (outside review, 2026-12-17).
+          <Button onClick={() => onStep(1)} data-testid="next-after-move">
+            Next person {singleKeys ? <kbd className="ml-1 rounded border border-current/30 px-1 font-mono text-caption">J</kbd> : null}
+          </Button>
+        ) : null}
         {next && allowed.includes(next) ? (
           <Button
+            variant={justMoved ? 'outline' : 'default'}
             onClick={() => doMove(next)}
             disabled={myMove?.phase === 'pending'}
             aria-describedby="move-effect"
@@ -369,7 +386,7 @@ export function ApplicationDetail({
       <div aria-live="polite" className="min-h-0">
         {myMove?.phase === 'done' ? (
           <p className="status-in mt-2 flex items-center gap-1 text-small text-success">
-            <Icon name="check" size={14} /> Moved to {stageLabel(myMove.to)}. Press J for the next person.
+            <Icon name="check" size={14} /> Moved to {stageLabel(myMove.to)}. {singleKeys ? 'Press J for the next person.' : 'Next person is the button above.'}
           </p>
         ) : null}
         {myMove?.phase === 'conflict' ? (
@@ -431,7 +448,8 @@ export function ApplicationDetail({
       <div className="flex items-baseline justify-between px-4 pb-2 pt-4 sm:px-5">
         <h3 className="text-subheading">Requirements</h3>
         <span className="text-caption tabular-nums text-muted-foreground">
-          {decided} of {requirements.length} decided
+          {decided} of {requirements.length} reviewed
+          {questions.length > 0 ? ` · ${questions.length} to ask` : ''}
         </span>
       </div>
       <p className="px-4 pb-3 text-caption text-muted-foreground sm:px-5">
@@ -561,6 +579,7 @@ export function ApplicationDetail({
       returnTo={returnTo !== null ? backToReading : null}
       activeLabel={active?.label ?? null}
       selection={selection}
+      profileHref={`/recruiter/candidates/${row.candidateId}`}
     />
   );
 
@@ -570,14 +589,17 @@ export function ApplicationDetail({
         {announce}
       </p>
       {header}
-      {/* Layout A won the comparison (docs/10-recruiter-ux/review-redesign/layout-decision.md): decisions on the
-          left, the resume on the right, both visible at 1366x768. */}
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(300px,380px)_1fr] 2xl:grid-cols-[420px_1fr]">
-        <div className="min-h-0 overflow-y-auto border-border/70 lg:border-r">
+      {/* Resume first, requirements and notes beside it (docs/10-recruiter-ux/review-redesign/layout-decision.md).
+          Both outside reviewers picked the wide central resume on 2026-12-17; the queue keeps A's progress columns.
+          Source order matches what the eye reads, so Tab moves resume -> requirements -> notes. */}
+      {/* Below lg the two panels stack: the resume keeps its own reading window (most of the screen) and
+          the requirements follow it, in one scrolling column. */}
+      <div className="grid min-h-0 flex-1 max-lg:overflow-y-auto lg:grid-cols-[1fr_minmax(300px,348px)] 2xl:grid-cols-[1fr_400px]">
+        <div className="min-h-0 max-lg:h-[65vh]">{resumePanel}</div>
+        <div className="min-h-0 border-border/70 lg:overflow-y-auto lg:border-l">
           {requirementsPanel}
           {notesPanel}
         </div>
-        <div className="min-h-0">{resumePanel}</div>
       </div>
     </section>
   );
@@ -624,7 +646,7 @@ function RequirementItem({
         : decided === 'NOT_SHOWN'
           ? 'text-muted-foreground'
           : finding?.status === 'supported'
-            ? 'text-success'
+            ? 'text-foreground'
             : finding?.status === 'contradicts'
               ? 'text-danger'
               : finding?.status === 'unclear'
@@ -667,6 +689,8 @@ function RequirementItem({
                 activeQuote?.start === p.start ? 'border-accent-ink bg-highlight' : 'border-border bg-muted hover:bg-highlight/60',
               )}
             >
+              {/* Names the requirement for screen readers while keeping the visible words in the name (WCAG 2.5.3). */}
+              <span className="sr-only">For {req.text}: </span>
               <span className="line-clamp-2">“{p.quote.replace(/^[-•*]\s*/, '')}”</span>
               <span className="text-caption text-muted-foreground">Show in resume</span>
             </button>
@@ -678,7 +702,10 @@ function RequirementItem({
               <label htmlFor={`q-${req.key}`} className="text-label">
                 Question to clarify (edit freely)
               </label>
-              <Textarea id={`q-${req.key}`} value={question} onChange={(e) => setQuestion(e.target.value)} rows={2} maxLength={600} className="mt-1" autoFocus />
+              <Textarea id={`q-${req.key}`} value={question} onChange={(e) => setQuestion(e.target.value)} rows={2} maxLength={600} className="mt-1" autoFocus aria-describedby={`q-${req.key}-note`} />
+              <p id={`q-${req.key}-note`} className="mt-1 text-caption text-muted-foreground">
+                Kept on this application for you to ask later. Nothing is sent to the candidate.
+              </p>
               <div className="mt-1 flex gap-2">
                 <Button
                   size="sm"
@@ -713,7 +740,7 @@ function RequirementItem({
                   setAsking(true);
                 }}
               >
-                {decided === 'CLARIFY' ? 'Edit question' : 'Ask'}
+                {decided === 'CLARIFY' ? 'Edit question' : 'Add question'}
               </DecisionButton>
               <DecisionButton active={decided === 'NOT_SHOWN'} disabled={saving === 'saving' || finding?.status === 'unreadable'} onClick={() => onSave({ status: 'NOT_SHOWN' })}>
                 Not shown
@@ -769,8 +796,9 @@ const ResumeView = React.forwardRef<
     returnTo: (() => void) | null;
     activeLabel: string | null;
     selection: Passage | null;
+    profileHref: string;
   }
->(function ResumeView({ resume, resumeError, loading, findings, active, flashKey, injected, onMouseUp, returnTo, activeLabel, selection }, ref) {
+>(function ResumeView({ resume, resumeError, loading, findings, active, flashKey, injected, onMouseUp, returnTo, activeLabel, selection, profileHref }, ref) {
   const text = resume?.text ?? '';
   const segments = React.useMemo(() => {
     // Cut points at every cited passage, so cited text can be marked without changing offsets.
@@ -863,8 +891,11 @@ const ResumeView = React.forwardRef<
             </p>
             <p className="mt-1 text-small text-muted-foreground">
               {resume?.parserError ?? 'No text came out of this file.'} Nothing on this page was checked against it, and missing evidence here
-              says nothing about the person. Ask for a text-based copy, or open the original file from the candidate profile.
+              says nothing about the person. Use Add question to ask for a text-based copy.
             </p>
+            <Link href={profileHref} className="mt-2 inline-flex min-h-target items-center gap-1 text-small font-medium text-foreground underline underline-offset-2">
+              Open candidate profile <Icon name="arrow-right" size={14} />
+            </Link>
           </div>
         ) : (
           <div ref={textRef} className="relative isolate max-w-[72ch] whitespace-pre-wrap font-sans text-[14px] leading-[22px] text-foreground">

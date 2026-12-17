@@ -14,7 +14,7 @@ manager can explain a decision.
 
 | Area | Change | Status |
 |---|---|---|
-| Review workspace `/recruiter/applications` | One job's applications as a queue beside the selected person's requirements, notes and resume. URL holds job, view, filter, order and person. | Implemented, verified |
+| Review workspace `/recruiter/applications` | One job's applications as a queue beside the selected person's resume (centre) and requirements, questions and notes (right). URL holds job, view, filter, order and person. | Implemented, verified |
 | Requirement evidence | Rules-based finder (not a model) links each job requirement to resume lines: Evidence found / Unclear / Conflicting / Not mentioned / Not read. A person decides Verify / Ask / Not shown. | Implemented, verified |
 | Data layer | `application_requirement_checks` (V25), note visibility, `job_requirements` (job-service V10), resume text and candidate summaries endpoints, optimistic concurrency on stage moves and checks, paging for large queues. | Implemented, verified locally |
 | Permissions | Stage moves and requirement decisions need RECRUITER, TENANT_ADMIN or SUPER_ADMIN. Hiring managers read and add notes. | Implemented, verified (403 for HM) |
@@ -46,8 +46,13 @@ manager can explain a decision.
 
 ## Not done, blocked or deferred
 
-- **Independent reviews (ChatGPT, Grok): pending.** Packets are ready in `reviewers.md` and the
-  project files. No review has happened; nothing here claims one.
+- **Independent reviews:** checkpoints 1 and 2 done on 2026-12-17 (ChatGPT and Grok, run in the
+  product owner's Chrome). Both picked the wide-resume layout; the build moved to a hybrid and took
+  the move-safety, counter, evidence-icon, wording and shortcut fixes. See `reviewers.md`.
+  Checkpoint 3 waits for the product-wide pass.
+- From the reviews, not done yet: opening the original resume file from review (no recruiter
+  download endpoint exists), collapsing the global icon rail during review, collapsible Questions
+  and Notes panels.
 - Not re-designed beyond the shell and header: Today, Inbox, Interviews, Offers/Placements,
   Sourcing, Talent, Reports, Settings and the candidate portal. They render without errors at
   1366×768 (smoke test) but keep their old layouts. See `capabilities.md`.

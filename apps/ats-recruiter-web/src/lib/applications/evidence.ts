@@ -270,10 +270,11 @@ function years(ls: ResumeLine[], req: Requirement, nowYear: number, base: Pick<F
 }
 
 /** Display text for a finding status. Text and icon carry the meaning; colour only adds to it. */
-export function statusLabel(s: FindingStatus): { label: string; icon: 'check' | 'help' | 'alert' | 'minus' | 'file-x' } {
+export function statusLabel(s: FindingStatus): { label: string; icon: 'quote' | 'help' | 'alert' | 'minus' | 'file-x' } {
   switch (s) {
+    // A check mark is kept for a person's decision. The finder only points at text (outside review, 2026-12-17).
     case 'supported':
-      return { label: 'Evidence found', icon: 'check' };
+      return { label: 'Evidence found', icon: 'quote' };
     case 'unclear':
       return { label: 'Unclear', icon: 'help' };
     case 'contradicts':

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { findEvidence, instructionLikeLines, lines, type Requirement } from '../src/lib/applications/evidence.ts';
+import { findEvidence, instructionLikeLines, lines, statusLabel, type Requirement } from '../src/lib/applications/evidence.ts';
 
 const KAFKA: Requirement = { key: 'kafka-production', text: 'Operated Kafka in production', kind: 'ESSENTIAL', terms: ['Kafka'], qualifier: 'PRODUCTION', minYears: null };
 const JAVA_YEARS: Requirement = { key: 'java-years', text: '6+ years building backend services in Java', kind: 'ESSENTIAL', terms: ['Java'], qualifier: 'YEARS', minYears: 6 };
@@ -117,4 +117,10 @@ test('a claim the whole timeline could hold is a question, not a contradiction',
   ].join('\n');
   const f = findEvidence(text, 'PARSED', JAVA_YEARS, 2026);
   assert.equal(f.status, 'unclear');
+});
+
+test('the finder never shows a check mark: checks mean a person decided', () => {
+  for (const s of ['supported', 'unclear', 'contradicts', 'not_found', 'unreadable'] as const) {
+    assert.notEqual(statusLabel(s).icon, 'check', s);
+  }
 });

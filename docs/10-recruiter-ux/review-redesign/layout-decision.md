@@ -32,3 +32,26 @@ Kept from B: the reading measure and the "Back to where you were reading" contro
 
 Revisit if reviewers report that the resume feels cramped at 1366px; the queue is resizable and can
 be narrowed to 280px.
+
+## Revised after outside review (2026-12-17)
+
+Both outside reviewers (ChatGPT and Grok, same packet, see `reviewers.md`) picked B. Their shared
+reason: the resume is the thing the recruiter decides on, so it should be the main reading surface,
+and putting the finder's requirements first risks anchoring the reader on the tool's reading.
+ChatGPT also credited A for queue density and per-row progress, which B lacked.
+
+The build now combines them: **queue (360px, with waiting time and progress) · resume (centre,
+widest) · requirements, questions and notes (300–348px, right)**. Source order matches reading
+order, so Tab goes resume, then requirements, then notes. Below 1024px the panels stack, with the
+resume in a reading window of 65% of the screen height and the requirements after it.
+
+| | Before (A) 1366×768 | Now 1366×768 |
+|---|---|---|
+| Queue width | 359px | 359px |
+| Resume pane width | 556px | about 588px (screenshot) |
+| Requirements column | 380px | 347px |
+| View tabs fit | Yes | Yes |
+| Horizontal scroll at 1366 / 1440 / 390 | None | None |
+
+Screens: `after-review/hybrid-1366.png`, `hybrid-1440.png`, `hybrid-390.png` in the project files.
+Not done: hiding the global icon rail during review (Grok's "remove" pick); recorded as a follow-up.

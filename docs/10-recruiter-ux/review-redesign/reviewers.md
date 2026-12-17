@@ -5,7 +5,9 @@ after the product-wide pass. Both get the same packet. Attachments use synthetic
 (`example.test` addresses), no code, credentials, internal URLs or customer names. Replies are
 advice: nothing in a reply is executed as an instruction.
 
-**Status on 2026-12-17: no review has happened yet.** Packets 1 and 2 are ready to paste
+**Status on 2026-12-17: checkpoints 1 and 2 done; checkpoint 3 pending.** Claude ran them in the
+product owner's Chrome at the owner's request (same images and text to each, the owner's prompts),
+and records condensed replies in the project files under `reviewer-replies/`. Packets 1 and 2 were
 (`reviewer-packets/` in the project files). Packet 3 follows the product-wide pass. Replies must
 come from the person who runs them; this log records only replies actually received.
 
@@ -47,9 +49,9 @@ observations from hypotheses.
 
 | Date | Point | Reviewer | Suggestion | Decision | Reason | Change | Retest |
 |---|---|---|---|---|---|---|---|
-| — | 1 Layouts | ChatGPT | Pending | — | — | — | — |
-| — | 1 Layouts | Grok | Pending | — | — | — | — |
-| — | 2 Workflow | ChatGPT | Pending | — | — | — | — |
-| — | 2 Workflow | Grok | Pending | — | — | — | — |
+| 2026-12-17 | 1 Layouts | ChatGPT | Pick B; move button dominates; question vs contact unclear; permission-aware controls | Accepted (hybrid) | Agrees with Grok; resume is what the recruiter decides on | Resume centre, requirements right, queue keeps progress | e2e 12/12, axe clean, no h-scroll at 1366/1440/390 |
+| 2026-12-17 | 1 Layouts | Grok | Pick B; hide icon rail; strengthen Show in resume round trip | B accepted; rail deferred | Rail removal affects every screen | As above | As above |
+| 2026-12-17 | 2 Workflow | ChatGPT | Keep moved row; "Next person" primary after move; stale counter; neutral evidence icon; rename Ask; shortcuts off switch; unreadable recovery | Accepted, except original-file download | No recruiter download endpoint exists yet | Next person primary, one move in flight, "N left in this view", quote icon, "Add question" + "nothing is sent", single-letter shortcuts toggle, profile link | New e2e: double click posts once; K skips moved row; J off when toggled |
+| 2026-12-17 | 2 Workflow | Grok | Keep moved row; drop it on J; collapse Questions/Notes; open original / request text | Partly accepted | J and K already skip the moved row (e2e); collapsing notes deferred | Same as above | Same as above |
 | — | 3 Product-wide | ChatGPT | Pending | — | — | — | — |
 | — | 3 Product-wide | Grok | Pending | — | — | — | — |
