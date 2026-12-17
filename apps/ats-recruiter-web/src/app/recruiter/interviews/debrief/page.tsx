@@ -37,7 +37,7 @@ export default async function DebriefPage({
 
   if (!cfg.applicationServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <MissingConfig envName="NEXT_PUBLIC_APPLICATION_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -45,7 +45,7 @@ export default async function DebriefPage({
   const application = sp.application && UUID.test(sp.application) ? sp.application : null;
   if (!application) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <EmptyState
           title="Open a debrief from a candidate"
           hint="Use “Interview debrief” on the candidate’s page."
@@ -69,7 +69,7 @@ export default async function DebriefPage({
   }
   if (!rounds) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <ErrorBanner message={interviewFailureMessage(status)} />
       </RecruiterShell>
     );
@@ -84,7 +84,7 @@ export default async function DebriefPage({
   });
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+    <RecruiterShell title={title} subtitle={subtitle}>
       {sp.candidate && UUID.test(sp.candidate) ? (
         <Link
           href={`/recruiter/candidates/${sp.candidate}`}

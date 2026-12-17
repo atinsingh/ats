@@ -56,7 +56,7 @@ export default async function RankingProofPage({
 
   if (!cfg.candidateServiceUrl || !cfg.applicationServiceUrl || !cfg.jobServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle} actions={back}>
+      <RecruiterShell title={title} subtitle={subtitle} actions={back}>
         <MissingConfig envName="NEXT_PUBLIC_CANDIDATE_SERVICE_URL, NEXT_PUBLIC_APPLICATION_SERVICE_URL and NEXT_PUBLIC_JOB_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -107,7 +107,7 @@ export default async function RankingProofPage({
   }
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle} actions={back}>
+    <RecruiterShell title={title} subtitle={subtitle} actions={back}>
       <Card asChild>
         <section className="flex flex-col gap-3 p-5 sm:p-6">
           <p className="text-sm text-muted-foreground">

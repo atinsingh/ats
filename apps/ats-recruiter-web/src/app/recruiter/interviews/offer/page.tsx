@@ -24,7 +24,7 @@ export default async function OfferTimesPage({
 
   if (!cfg.applicationServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <MissingConfig envName="NEXT_PUBLIC_APPLICATION_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -33,7 +33,7 @@ export default async function OfferTimesPage({
   const candidateId = sp.candidate && UUID.test(sp.candidate) ? sp.candidate : null;
   if (!applicationId) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <EmptyState title="Start from a candidate" hint="Use “Offer interview times” on the candidate’s page." />
       </RecruiterShell>
     );
@@ -57,7 +57,7 @@ export default async function OfferTimesPage({
   ]);
   if (!application.data) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <ErrorBanner message={interviewFailureMessage(application.status)} />
       </RecruiterShell>
     );
@@ -78,7 +78,7 @@ export default async function OfferTimesPage({
   if (!names.has(cfg.recruiterUserId)) colleagues.unshift({ id: cfg.recruiterUserId, name: 'You' });
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+    <RecruiterShell title={title} subtitle={subtitle}>
       <div className="flex flex-wrap gap-4 text-sm">
         {candidateId ? (
           <Link href={`/recruiter/candidates/${candidateId}`} className="text-muted-foreground hover:underline">

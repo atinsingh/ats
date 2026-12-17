@@ -14,7 +14,6 @@ export default async function SubmittalsPage() {
   const live = await loadSubmittals(cfg);
   return (
     <RecruiterShell
-      hideNewJob
       title="Submittals"
       subtitle="Everyone you have put forward, by client and status. A client silent for more than 3 business days is flagged for a follow-up."
     >

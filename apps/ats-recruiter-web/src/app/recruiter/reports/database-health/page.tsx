@@ -21,7 +21,7 @@ export default async function DatabaseHealthPage() {
 
   if (!cfg.candidateServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle} actions={back}>
+      <RecruiterShell title={title} subtitle={subtitle} actions={back}>
         <MissingConfig envName="NEXT_PUBLIC_CANDIDATE_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -44,7 +44,7 @@ export default async function DatabaseHealthPage() {
   }
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle} actions={back}>
+    <RecruiterShell title={title} subtitle={subtitle} actions={back}>
       {report ? (
         <HealthBoard sections={sections(report)} generatedAt={report.generatedAt} />
       ) : (

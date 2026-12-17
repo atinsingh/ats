@@ -45,7 +45,6 @@ export default async function ClientsPage() {
   const live = await loadClients(cfg, revenue);
   return (
     <RecruiterShell
-      hideNewJob
       title="Clients"
       subtitle="Every company you place with or are pitching. Clients that need a call come first."
     >

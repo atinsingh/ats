@@ -19,7 +19,7 @@ export default async function InterviewKitsPage({ params }: { params: Promise<{ 
 
   if (!cfg.applicationServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <MissingConfig envName="NEXT_PUBLIC_APPLICATION_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -42,7 +42,7 @@ export default async function InterviewKitsPage({ params }: { params: Promise<{ 
   ]);
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+    <RecruiterShell title={title} subtitle={subtitle}>
       <Link href={`/recruiter/jobs/${jobId}`} className="text-sm text-muted-foreground hover:underline">
         Back to the job
       </Link>

@@ -74,6 +74,7 @@ public class ApplicationController {
                         id,
                         request.to(),
                         request.rejectionReason(),
+                        request.expectedVersion(),
                         actorUserId,
                         "RECRUITER",
                         correlationId);
@@ -105,7 +106,17 @@ public class ApplicationController {
             UUID resumeIdUsed,
             String coverLetterText) {}
 
-    public record ChangeStatusRequest(@NotNull ApplicationStatus to, String rejectionReason) {}
+    /**
+     * {@code expectedVersion} (IATS-257) is the version the person was looking at; a stale value is a
+     * 409 so a move never lands on an application someone else changed in the meantime.
+     */
+    public record ChangeStatusRequest(
+            @NotNull ApplicationStatus to, String rejectionReason, Long expectedVersion) {
+        /** A move without a version check, as older clients send it. */
+        public ChangeStatusRequest(ApplicationStatus to, String rejectionReason) {
+            this(to, rejectionReason, null);
+        }
+    }
 
     public record WithdrawRequest(String reason) {}
 
@@ -118,7 +129,8 @@ public class ApplicationController {
             String source,
             String sourceDetail,
             String resumeIdUsed,
-            Instant appliedAt) {
+            Instant appliedAt,
+            long version) {
         static ApplicationResponse from(ApplicationEntity a) {
             return new ApplicationResponse(
                     a.getId().toString(),
@@ -129,7 +141,8 @@ public class ApplicationController {
                     a.getSource().name(),
                     a.getSourceDetail(),
                     a.getResumeIdUsed() == null ? null : a.getResumeIdUsed().toString(),
-                    a.getAppliedAt());
+                    a.getAppliedAt(),
+                    a.getVersion() == null ? 0 : a.getVersion());
         }
     }
 

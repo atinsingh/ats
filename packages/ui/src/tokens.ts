@@ -39,6 +39,9 @@ export const primitives = {
   'coral-700': '#b93a24',
   /** Brand kit Apricot. */
   'apricot-300': '#f6a77b',
+  /** Citation highlight grounds (IATS-257). */
+  'apricot-100': '#fde3d2',
+  'apricot-900': '#5b3122',
   'indigo-50': '#eef2ff',
   'indigo-200': '#c7d2fe',
   'indigo-300': '#a5b4fc',
@@ -48,10 +51,12 @@ export const primitives = {
   'green-50': '#f0fdf4',
   'green-400': '#4ade80',
   'green-700': '#15803d',
+  'green-800': '#166534',
   'green-925': '#1f3429',
   'amber-50': '#fffbeb',
   'amber-400': '#fbbf24',
   'amber-700': '#b45309',
+  'amber-800': '#92400e',
   'amber-925': '#382f1c',
   'red-50': '#fef2f2',
   'red-400': '#f87171',
@@ -101,6 +106,10 @@ export const semanticNames = [
   'info-soft',
   'brand',
   'brand-foreground',
+  /** IATS-257: brand accent for text and indicators (AA on surfaces), cited-passage ground, selected row. */
+  'accent-ink',
+  'highlight',
+  'selected',
 ] as const;
 
 export type SemanticName = (typeof semanticNames)[number];
@@ -132,9 +141,10 @@ export const light: Theme = {
   'agent-soft': 'indigo-50',
   'agent-foreground': 'indigo-800',
   'agent-border': 'indigo-200',
-  success: 'green-700',
+  // 800 shades keep status text at AA on the cream page background as well as on cards.
+  success: 'green-800',
   'success-soft': 'green-50',
-  warning: 'amber-700',
+  warning: 'amber-800',
   'warning-soft': 'amber-50',
   danger: 'red-700',
   'danger-soft': 'red-50',
@@ -142,6 +152,9 @@ export const light: Theme = {
   'info-soft': 'sky-50',
   brand: 'aubergine-900',
   'brand-foreground': 'cream-50',
+  'accent-ink': 'coral-700',
+  highlight: 'apricot-100',
+  selected: 'stone-200',
 };
 
 export const dark: Theme = {
@@ -180,6 +193,9 @@ export const dark: Theme = {
   'info-soft': 'sky-925',
   brand: 'cream-50',
   'brand-foreground': 'aubergine-900',
+  'accent-ink': 'coral-300',
+  highlight: 'apricot-900',
+  selected: 'stone-800',
 };
 
 /** Text pairs that must reach 4.5:1: [text, surface]. */
@@ -201,6 +217,9 @@ export const textPairs: ReadonlyArray<readonly [SemanticName, SemanticName]> = [
   ['agent', 'card'],
   ['agent-foreground', 'agent-soft'],
   ['success', 'card'],
+  ['success', 'background'],
+  ['warning', 'background'],
+  ['danger', 'background'],
   ['success', 'success-soft'],
   ['warning', 'card'],
   ['warning', 'warning-soft'],
@@ -209,6 +228,12 @@ export const textPairs: ReadonlyArray<readonly [SemanticName, SemanticName]> = [
   ['info', 'card'],
   ['info', 'info-soft'],
   ['brand-foreground', 'brand'],
+  // IATS-257: cited passages and selected rows keep body text readable; accent text on surfaces.
+  ['foreground', 'highlight'],
+  ['foreground', 'selected'],
+  ['muted-foreground', 'selected'],
+  ['accent-ink', 'card'],
+  ['accent-ink', 'background'],
 ];
 
 /** Non-text pairs (control edges, focus ring) that must reach 3:1. */
@@ -239,13 +264,27 @@ export const radius = { sm: 8, md: 10, lg: 12, xl: 16 } as const;
 /** Control heights, in px. Every target is at least 44px. */
 export const control = { sm: 36, md: 44, lg: 48, target: 44 } as const;
 
-/** Motion durations, in ms. */
-export const duration = { fast: 200, base: 250, slow: 300 } as const;
+/**
+ * Motion durations, in ms (IATS-257). Motion reports the result of an action; it never decorates.
+ *   fast     control feedback (press, toggle, focus) .......... 90-130
+ *   base     menus, row changes, status chips ................. 150-200
+ *   slow     drawers, panes, layout changes ................... 200-260
+ *   emphasis how long a cited passage stays highlighted ........ then fades
+ * Reduced motion collapses all of them (see tokens.css).
+ */
+export const duration = { fast: 110, base: 170, slow: 230, emphasis: 1600 } as const;
 
 export const easing = {
   standard: 'cubic-bezier(0.2, 0, 0, 1)',
+  /** Things arriving: decelerate. */
+  enter: 'cubic-bezier(0, 0, 0.2, 1)',
+  /** Things leaving: accelerate. */
+  exit: 'cubic-bezier(0.4, 0, 1, 1)',
   spring: 'cubic-bezier(0.34, 1.36, 0.64, 1)',
 } as const;
+
+/** List row heights, in px: compact is the default, comfortable is the density option. */
+export const density = { compact: 40, comfortable: 48 } as const;
 
 export const fonts = {
   sans: 'var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',

@@ -3,46 +3,63 @@ import type { ReactNode } from 'react';
 import { RecruiterAppShell } from './RecruiterAppShell';
 import { Alert, AlertTitle, Badge, Button, type BadgeProps } from '@jobocate/ui';
 
+/**
+ * Page frame (IATS-257): one consistent header (title, one line of context, actions on the right)
+ * and a work area. No greeting, no hero. "New job" lives on the Jobs pages and in ⌘K, not on
+ * every screen.
+ */
 export function RecruiterShell({
   title,
   subtitle,
   actions,
-  hideNewJob = false,
+  newJob = false,
+  width = 'standard',
   children,
 }: {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
-  /** Hide the New job button, e.g. on the New job page itself. */
-  hideNewJob?: boolean;
+  /** Show the New job button (Jobs pages). */
+  newJob?: boolean;
+  /** "full" for workspaces that use the whole width. */
+  width?: 'standard' | 'full';
   children: ReactNode;
 }) {
   return (
     <RecruiterAppShell>
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 md:py-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-[28px] leading-9 tracking-tight sm:text-[32px] sm:leading-10">
-              {title}
-            </h1>
-            {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
+      <main className={width === 'full' ? 'flex min-h-dvh flex-col' : ''}>
+        <header className="border-b border-border/70 px-4 py-3 sm:px-6">
+          <div
+            className={
+              'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 ' +
+              (width === 'full' ? '' : 'mx-auto max-w-6xl')
+            }
+          >
+            <div className="min-w-0">
+              <h1 className="truncate text-title">{title}</h1>
+              {subtitle ? <p className="truncate text-small text-muted-foreground">{subtitle}</p> : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {actions}
+              {newJob ? (
+                <Button asChild>
+                  <Link href="/recruiter/jobs/new">New job</Link>
+                </Button>
+              ) : null}
+              {process.env.RECRUITER_OIDC_ISSUER ? (
+                // A plain link: sign-out is a server route that clears the session and ends Keycloak's.
+                <Button asChild variant="ghost">
+                  <a href="/auth/logout">Sign out</a>
+                </Button>
+              ) : null}
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {actions}
-            {hideNewJob ? null : (
-              <Button asChild>
-                <Link href="/recruiter/jobs/new">New job</Link>
-              </Button>
-            )}
-            {process.env.RECRUITER_OIDC_ISSUER ? (
-              // A plain link: sign-out is a server route that clears the session and ends Keycloak's.
-              <Button asChild variant="outline">
-                <a href="/auth/logout">Sign out</a>
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        <div className="mt-6">{children}</div>
+        </header>
+        {width === 'full' ? (
+          <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        ) : (
+          <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">{children}</div>
+        )}
       </main>
     </RecruiterAppShell>
   );

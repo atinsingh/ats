@@ -93,6 +93,18 @@ public class SecurityConfig {
                                         Role.RECRUITER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
+                                // IATS-257: moving a stage and recording requirement decisions is the
+                                // firm's recruiters' call; hiring managers read and add notes only.
+                                .requestMatchers(HttpMethod.POST, "/api/v1/applications/*/status")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
+                                .requestMatchers(HttpMethod.PUT, "/api/v1/applications/*/requirement-checks/*")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/applications", "/api/v1/applications/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),

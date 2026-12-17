@@ -44,6 +44,13 @@ public class SecurityConfig {
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
+                                // IATS-257: requirements are recruiter-side, read and write.
+                                .requestMatchers("/api/v1/jobs/*/requirements")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.HIRING_MANAGER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/jobs/*/publish",
                                         "/api/v1/jobs/*/unpublish",
                                         "/api/v1/jobs/*/close",

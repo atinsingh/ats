@@ -116,6 +116,30 @@ export default async function JobApplicationsPage({
       // Candidate service unreachable: show the board without names, Fit or Trust.
     }
   }
+  // A score from an unreadable resume says nothing about the person (IATS-257 Fit audit): show
+  // "Resume not read" and "Trust: not checked" instead of a 0 and "no flags".
+  const unread = new Set<string>();
+  if (cfg.candidateServiceUrl && apps.length) {
+    try {
+      const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/summaries`, {
+        method: 'POST',
+        headers: { ...cfg.headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...new Set(apps.map((a) => a.candidateProfileId))].slice(0, 500) }),
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        for (const c of (await res.json()) as Array<{ id: string; parserStatus: string | null }>) {
+          if (c.parserStatus !== 'PARSED') unread.add(c.id);
+        }
+      }
+    } catch {
+      // Leave the labels as they are; the review workspace shows the unreadable state itself.
+    }
+  }
+  for (const idUnread of unread) {
+    const f = fits.get(idUnread);
+    if (f) fits.set(idUnread, { ...f, trustLevel: null, missingInformation: ['Fit not measured: the resume could not be read', ...f.missingInformation] });
+  }
   apps = sortApplicants(apps, fits, view === 'list' ? sort : 'newest');
 
   return (
@@ -123,6 +147,13 @@ export default async function JobApplicationsPage({
       title={`Applicants — ${job?.title ?? id}`}
       subtitle={`${apps.length} candidate${apps.length === 1 ? '' : 's'}`}
       actions={
+        <div className="flex items-center gap-2">
+        <Link
+          href={`/recruiter/applications?job=${id}`}
+          className="inline-flex h-control-sm items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Review applications
+        </Link>
         <div className="flex gap-1 rounded-full border border-border bg-card p-1">
           <Link
             href={`/recruiter/jobs/${id}/applications?view=kanban`}
@@ -144,6 +175,7 @@ export default async function JobApplicationsPage({
           >
             List
           </Link>
+        </div>
         </div>
       }
     >
@@ -175,6 +207,11 @@ const TONE: Record<'danger' | 'warning' | 'muted' | 'ok', string> = {
   muted: 'bg-muted text-muted-foreground',
   ok: 'bg-success-soft text-success',
 };
+
+/** Every "review" entry point opens the same workspace, on this application. */
+function reviewHref(a: ApplicationDetail): string {
+  return `/recruiter/applications?job=${a.jobId}&view=active&app=${a.id}`;
+}
 
 function applicantName(a: ApplicationDetail, f: FitResult | undefined): string {
   return f?.fullName?.trim() || `Candidate ${a.candidateProfileId.slice(0, 8)}`;
@@ -209,7 +246,7 @@ function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<stri
                 <li key={a.id}>
                   <Card asChild>
                     <Link
-                      href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
+                      href={reviewHref(a)}
                       className="block p-3 hover:shadow-md"
                     >
                       <p className="text-sm font-medium text-foreground">
@@ -284,7 +321,7 @@ function ApplicantsTable({
                 </Link>
               </TableCell>
               <TableCell className="px-4 py-3 text-foreground">
-                {fitLine(fits.get(a.candidateProfileId)) ?? '—'}
+                {fitLine(fits.get(a.candidateProfileId)) ?? (fits.get(a.candidateProfileId)?.missingInformation[0]?.startsWith('Fit not measured: the resume') ? 'Resume not read' : '—')}
               </TableCell>
               <TableCell className="px-4 py-3">
                 <TrustChip f={fits.get(a.candidateProfileId)} />
@@ -298,7 +335,7 @@ function ApplicantsTable({
               </TableCell>
               <TableCell className="px-4 py-3 text-right">
                 <Link
-                  href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
+                  href={reviewHref(a)}
                   className="text-sm font-medium text-foreground hover:underline"
                 >
                   Review →

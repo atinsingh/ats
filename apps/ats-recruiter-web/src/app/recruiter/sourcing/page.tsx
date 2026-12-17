@@ -9,7 +9,6 @@ export default function SourcingPage() {
   // so targets are labelled representative data. Swap this for the agent's output when it lands.
   return (
     <RecruiterShell
-      hideNewJob
       title="Client sourcing"
       subtitle="Companies hiring for skills your bench already has. The agent finds them and drafts the intro; you decide what goes out."
     >

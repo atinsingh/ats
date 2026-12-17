@@ -170,7 +170,7 @@ export default async function CommandCenterPage() {
   ]);
 
   return (
-    <RecruiterShell hideNewJob title="Command center" subtitle={longDate(now, FIRM_TIME_ZONE)}>
+    <RecruiterShell title="Command center" subtitle={longDate(now, FIRM_TIME_ZONE)}>
       <div className="flex flex-col gap-5">
         {note ? (
           <p role="note" className="rounded-lg bg-info-soft px-4 py-3 text-sm text-info">

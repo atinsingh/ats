@@ -75,6 +75,29 @@ export default async function CandidateDetailPage({
     }
   }
 
+  // Resume text and the job's title come from the same server-side, firm-scoped calls the review
+  // workspace uses (IATS-257). Each can fail on its own without hiding the profile.
+  type ResumeText = { fileName: string | null; parserStatus: string | null; text: string | null };
+  let resume: ResumeText | null = null;
+  let resumeProblem: string | null = null;
+  try {
+    const r = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/${encodeURIComponent(id)}/resume`, { headers: cfg.headers, cache: 'no-store' });
+    if (r.ok) resume = (await r.json()) as ResumeText;
+    else if (r.status !== 404) resumeProblem = 'The resume could not be loaded.';
+  } catch {
+    resumeProblem = 'The resume could not be loaded.';
+  }
+  let jobTitle = application?.jobTitle ?? null;
+  if (application && !jobTitle && cfg.jobServiceUrl) {
+    try {
+      const r = await fetch(`${cfg.jobServiceUrl.replace(/\/$/, '')}/api/v1/jobs/${encodeURIComponent(application.jobId)}`, { headers: cfg.headers, cache: 'no-store' });
+      if (r.ok) jobTitle = ((await r.json()) as { title?: string }).title ?? null;
+    } catch {
+      /* fall back below */
+    }
+  }
+  const reviewHref = application ? `/recruiter/applications?job=${application.jobId}&view=active&app=${application.id}` : null;
+
   if (!candidate) {
     return (
       <RecruiterShell title="Candidate not found">
@@ -92,6 +115,11 @@ export default async function CandidateDetailPage({
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {application ? <StatusPill status={application.status} /> : null}
+          {reviewHref ? (
+            <Button asChild size="sm">
+              <Link href={reviewHref}>Review application</Link>
+            </Button>
+          ) : null}
           {application && (application.status === 'OFFERED' || application.status === 'HIRED') ? (
             <Button asChild variant="outline" size="sm">
               <Link
@@ -133,11 +161,8 @@ export default async function CandidateDetailPage({
             <Card className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">Current application</h2>
-                <Link
-                  href={`/recruiter/jobs/${application.jobId}/applications`}
-                  className="text-sm text-muted-foreground hover:underline"
-                >
-                  View pipeline →
+                <Link href={reviewHref ?? '#'} className="text-sm text-muted-foreground hover:underline">
+                  Open in the review queue →
                 </Link>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -146,7 +171,7 @@ export default async function CandidateDetailPage({
                   href={`/recruiter/jobs/${application.jobId}`}
                   className="font-medium text-foreground hover:underline"
                 >
-                  {application.jobTitle ?? application.jobId}
+                  {jobTitle ?? 'This job'}
                 </Link>
               </p>
               {application.coverLetterText ? (
@@ -223,9 +248,23 @@ export default async function CandidateDetailPage({
 
           <Card className="p-5">
             <h2 className="text-base font-semibold">Resume</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Resumes load via the candidate-service detail endpoint. Wire the viewer next.
-            </p>
+            {resume?.text && resume.parserStatus === 'PARSED' ? (
+              <>
+                <p className="mt-1 text-xs text-muted-foreground">{resume.fileName}</p>
+                <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap font-sans text-sm text-foreground">{resume.text}</pre>
+                {reviewHref ? (
+                  <Link href={reviewHref} className="mt-2 inline-block text-sm font-medium text-foreground hover:underline">
+                    Check it against the job’s requirements →
+                  </Link>
+                ) : null}
+              </>
+            ) : resume ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {resume.fileName ?? 'The file'} could not be read, so its text is not shown and nothing was checked. Ask the candidate for a text-based copy.
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">{resumeProblem ?? 'No resume on file.'}</p>
+            )}
           </Card>
         </aside>
       </div>

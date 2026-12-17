@@ -50,7 +50,6 @@ export default async function ActivityPage() {
 
   return (
     <RecruiterShell
-      hideNewJob
       title="Activity log"
       subtitle="Every action by people, agents and the system, newest first. Overrides show the reason given, and agent actions show who approved them."
     >

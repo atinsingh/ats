@@ -26,9 +26,10 @@ public class JobApplicationsController {
     public List<ApplicationResponse> list(
             @PathVariable("jobId") UUID jobId,
             @RequestParam(value = "status", required = false) ApplicationStatus status,
-            @RequestParam(value = "limit", defaultValue = "100") int limit) {
+            @RequestParam(value = "limit", defaultValue = "100") int limit,
+            @RequestParam(value = "page", defaultValue = "0") int page) {
         return applications
-                .listForJob(jobId, status, Math.min(Math.max(limit, 1), MAX_LIMIT))
+                .listForJob(jobId, status, Math.min(Math.max(limit, 1), MAX_LIMIT), Math.max(page, 0))
                 .stream()
                 .map(ApplicationResponse::from)
                 .toList();

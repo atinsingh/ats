@@ -45,6 +45,18 @@ public class ApplicationNoteEntity extends AuditableEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** TEAM (the firm's recruiters) or PRIVATE (author only). IATS-257. */
+    @Column(name = "visibility", nullable = false)
+    private String visibility = "TEAM";
+
+    public String getVisibility() {
+        return visibility;
+    }
+
+    public void setVisibility(String visibility) {
+        this.visibility = visibility;
+    }
+
     public ApplicationNoteEntity() {}
 
     public UUID getId() {
