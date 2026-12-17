@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import {
   Button,
@@ -24,6 +25,7 @@ import {
 
 import {
   CAPABILITY_LABEL,
+  autonomySummary,
   capabilityState,
   formatCost,
   formatRunTime,
@@ -123,6 +125,8 @@ export function AgentsBoard({
           agents and runs are samples and changes here are not stored.
         </p>
       ) : null}
+
+      <AutonomyPanel summary={autonomySummary(agents, enabled, policy, states)} />
 
       <section aria-labelledby="employees-title" className="flex flex-col gap-3">
         <div>
@@ -489,5 +493,75 @@ export function AgentsBoard({
         </Card>
       </div>
     </div>
+  );
+}
+
+function AutonomyPanel({ summary }: { summary: ReturnType<typeof autonomySummary> }) {
+  const waits = [
+    ...summary.youApprove.map((c) => ({ cap: c, locked: false })),
+    ...summary.firmLocked.map((c) => ({ cap: c, locked: true })),
+  ];
+  return (
+    <Card asChild>
+      <section aria-labelledby="autonomy-title" className="flex flex-col gap-4 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="autonomy-title" className="font-display text-[22px] leading-7">
+              What your agents do without asking
+            </h2>
+            <p className="text-caption text-muted-foreground">
+              Across your whole desk. Everything else waits in your Review queue.
+            </p>
+          </div>
+          <Button asChild variant="outline" size="sm" className="min-h-target">
+            <Link href="/recruiter/settings#permissions-title">Change in Settings</Link>
+          </Button>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="flex flex-col gap-2 rounded-lg bg-success-soft p-4">
+            <h3 className="text-sm font-semibold text-success">
+              On its own ({summary.onItsOwn.length})
+            </h3>
+            {summary.onItsOwn.length ? (
+              <ul className="flex flex-col gap-1.5 text-sm">
+                {summary.onItsOwn.map(({ cap, agents }) => (
+                  <li key={cap}>
+                    {CAPABILITY_LABEL[cap]}
+                    <span className="block text-caption text-muted-foreground">
+                      {agents.join(', ')}, logged in the activity log
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm">Nothing. Every agent only drafts.</p>
+            )}
+          </div>
+          <div className="flex flex-col gap-2 rounded-lg bg-muted p-4">
+            <h3 className="text-sm font-semibold">Waits for your OK ({waits.length})</h3>
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {waits.map(({ cap, locked }) => (
+                <li key={cap}>
+                  {CAPABILITY_LABEL[cap]}
+                  {locked ? (
+                    <span className="block text-caption text-muted-foreground">
+                      Locked by your firm&apos;s AI policy
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex flex-col gap-2 rounded-lg border border-border p-4">
+            <h3 className="text-sm font-semibold">Never: a person decides</h3>
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {summary.never.map((cap) => (
+                <li key={cap}>{CAPABILITY_LABEL[cap]}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+    </Card>
   );
 }

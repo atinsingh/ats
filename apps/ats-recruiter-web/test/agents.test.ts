@@ -108,3 +108,51 @@ test('out of office needs both days in order, not in the past, and a cover', () 
   );
   assert.match(outOfOfficeError({ ...ok, coverId: '' }, today)!, /covers/);
 });
+
+test('autonomySummary puts every capability in exactly one group', async () => {
+  const { autonomySummary } = await import('../src/lib/agents/agents.ts');
+  const agents = [
+    {
+      id: 'a',
+      name: 'Sourcing agent',
+      job: '',
+      schedule: '',
+      lastRun: '',
+      capability: 'shortlist' as const,
+      state: 'running' as const,
+    },
+    {
+      id: 'b',
+      name: 'Coordinator agent',
+      job: '',
+      schedule: '',
+      lastRun: '',
+      capability: 'interview-reminders' as const,
+      state: 'running' as const,
+    },
+    {
+      id: 'c',
+      name: 'Outreach agent',
+      job: '',
+      schedule: '',
+      lastRun: '',
+      capability: 'first-outreach' as const,
+      state: 'running' as const,
+    },
+  ];
+  const policy = {
+    shortlist: 'allowed',
+    'interview-reminders': 'allowed',
+    'timesheet-reminders': 'allowed',
+  } as const;
+  const s = autonomySummary(
+    agents,
+    ['shortlist', 'interview-reminders', 'decline-applicants'],
+    policy,
+    { b: 'paused' },
+  );
+  assert.deepEqual(s.onItsOwn, [{ cap: 'shortlist', agents: ['Sourcing agent'] }]);
+  assert.deepEqual(s.youApprove.sort(), ['interview-reminders', 'timesheet-reminders']);
+  assert.deepEqual(s.firmLocked, ['first-outreach']);
+  assert.deepEqual(s.never, ['decline-applicants', 'advance-candidates']);
+});
