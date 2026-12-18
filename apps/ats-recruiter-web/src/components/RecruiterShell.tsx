@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { RecruiterAppShell } from './RecruiterAppShell';
+import { Alert, AlertTitle, Badge, Button, type BadgeProps } from '@jobocate/ui';
 
 export function RecruiterShell({
   title,
@@ -29,21 +30,15 @@ export function RecruiterShell({
           <div className="flex flex-wrap gap-2">
             {actions}
             {hideNewJob ? null : (
-              <Link
-                href="/recruiter/jobs/new"
-                className="inline-flex h-control items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors duration-fast hover:bg-primary-hover"
-              >
-                New job
-              </Link>
+              <Button asChild>
+                <Link href="/recruiter/jobs/new">New job</Link>
+              </Button>
             )}
             {process.env.RECRUITER_OIDC_ISSUER ? (
               // A plain link: sign-out is a server route that clears the session and ends Keycloak's.
-              <a
-                href="/auth/logout"
-                className="inline-flex h-control items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors duration-fast hover:bg-muted"
-              >
-                Sign out
-              </a>
+              <Button asChild variant="outline">
+                <a href="/auth/logout">Sign out</a>
+              </Button>
             ) : null}
           </div>
         </div>
@@ -55,12 +50,9 @@ export function RecruiterShell({
 
 export function MissingConfig({ envName, example }: { envName: string; example?: string }) {
   return (
-    <div
-      role="status"
-      className="rounded-xl border border-warning/40 bg-warning-soft p-4 text-sm text-warning"
-    >
-      <p className="font-semibold">Backend not connected</p>
-      <p className="mt-1">
+    <Alert variant="warning" className="rounded-xl border border-warning/40 p-4">
+      <AlertTitle>Backend not connected</AlertTitle>
+      <p>
         Set <code className="rounded bg-card px-1">{envName}</code>
         {example ? (
           <>
@@ -70,18 +62,15 @@ export function MissingConfig({ envName, example }: { envName: string; example?:
         ) : null}{' '}
         and reload to use this screen.
       </p>
-    </div>
+    </Alert>
   );
 }
 
 export function ErrorBanner({ message }: { message: string }) {
   return (
-    <div
-      role="alert"
-      className="rounded-xl border border-danger/30 bg-danger-soft p-4 text-sm text-danger"
-    >
+    <Alert variant="destructive" className="rounded-xl p-4">
       {message}
-    </div>
+    </Alert>
   );
 }
 
@@ -103,30 +92,23 @@ export function EmptyState({
   );
 }
 
+const STATUS_TONE: Record<string, BadgeProps['variant']> = {
+  PUBLISHED: 'success',
+  APPLIED: 'info',
+  INTERVIEW_SCHEDULED: 'warning',
+  INTERVIEWED: 'warning',
+  OFFERED: 'success',
+  HIRED: 'success',
+  REJECTED: 'danger',
+};
+
 export function StatusPill({ status }: { status: string }) {
-  const palette: Record<string, string> = {
-    DRAFT: 'bg-muted text-foreground',
-    PUBLISHED: 'bg-success-soft text-success',
-    CLOSED: 'bg-muted text-foreground',
-    ARCHIVED: 'bg-muted text-foreground',
-    APPLIED: 'bg-info-soft text-info',
-    SCREENING: 'bg-muted text-foreground',
-    SHORTLISTED: 'bg-muted text-foreground',
-    INTERVIEW_SCHEDULED: 'bg-warning-soft text-warning',
-    INTERVIEWED: 'bg-warning-soft text-warning',
-    OFFERED: 'bg-success-soft text-success',
-    HIRED: 'bg-success-soft text-success',
-    REJECTED: 'bg-danger-soft text-danger',
-    WITHDRAWN: 'bg-muted text-foreground',
-    EXPIRED: 'bg-muted text-foreground',
-  };
   return (
-    <span
-      className={`rounded-sm px-2 py-0.5 text-xs font-semibold capitalize ${
-        palette[status] ?? 'bg-muted text-foreground'
-      }`}
+    <Badge
+      variant={STATUS_TONE[status] ?? 'secondary'}
+      className="rounded-sm font-semibold capitalize"
     >
       {status.replace('_', ' ').toLowerCase()}
-    </span>
+    </Badge>
   );
 }

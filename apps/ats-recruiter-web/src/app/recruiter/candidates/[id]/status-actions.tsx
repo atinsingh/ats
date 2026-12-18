@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { JobocateHttpError, createJobocateClient } from '@jobocate/api-sdk';
 
 import { ALLOWED_NEXT } from '../../../../lib/candidates/transitions';
+import { Alert, Button, Input } from '@jobocate/ui';
 
 export function ApplicationStatusActions({
   apiBase,
@@ -57,37 +58,31 @@ export function ApplicationStatusActions({
       <p className="text-xs uppercase tracking-wide text-muted-foreground">Move to</p>
       <div className="flex flex-wrap gap-2">
         {next.map((n) => (
-          <button
+          <Button
             key={n}
-            type="button"
+            size="sm"
+            variant="outline"
             disabled={busy}
             onClick={() => transition(n)}
             className={
               n === 'REJECTED'
-                ? 'rounded-md border border-danger/30 bg-danger-soft px-3 py-1.5 text-sm font-semibold text-danger hover:bg-danger-soft disabled:opacity-60'
-                : 'rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-60'
+                ? 'border-danger/30 bg-danger-soft text-danger hover:bg-danger-soft/80'
+                : undefined
             }
           >
             {n.replace('_', ' ').toLowerCase()}
-          </button>
+          </Button>
         ))}
       </div>
       {next.includes('REJECTED') ? (
-        <input
+        <Input
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder="Optional rejection reason"
-          className="w-full rounded-md border border-input px-3 py-1.5 text-sm shadow-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+          className="w-full"
         />
       ) : null}
-      {error ? (
-        <p
-          className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger"
-          role="alert"
-        >
-          {error}
-        </p>
-      ) : null}
+      {error ? <Alert variant="destructive">{error}</Alert> : null}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   StatusPill,
 } from '../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,18 +55,15 @@ export default async function DashboardPage() {
       </section>
 
       <section className="mt-8 grid gap-6 lg:grid-cols-2">
-        <Card title="Recent jobs">
+        <TitledCard title="Recent jobs">
           {recent.length === 0 ? (
             <EmptyState
               title="No jobs yet"
               hint="Create your first job to start receiving applications."
               cta={
-                <Link
-                  href="/recruiter/jobs/new"
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
-                >
-                  + New job
-                </Link>
+                <Button asChild>
+                  <Link href="/recruiter/jobs/new">+ New job</Link>
+                </Button>
               }
             />
           ) : (
@@ -89,9 +87,9 @@ export default async function DashboardPage() {
               ))}
             </ul>
           )}
-        </Card>
+        </TitledCard>
 
-        <Card title="Tips">
+        <TitledCard title="Tips">
           <ul className="space-y-3 text-sm text-foreground">
             <li>
               <span className="font-medium">Publish thoughtfully:</span> jobs need a title,
@@ -106,7 +104,7 @@ export default async function DashboardPage() {
               while removing the role from public search.
             </li>
           </ul>
-        </Card>
+        </TitledCard>
       </section>
     </RecruiterShell>
   );
@@ -121,19 +119,21 @@ function countByStatus(jobs: Job[]): Record<string, number> {
 
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+    <Card className="p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
       <p className="mt-2 text-3xl font-semibold">{value}</p>
-    </div>
+    </Card>
   );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function TitledCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-      <h2 className="text-base font-semibold text-foreground">{title}</h2>
-      <div className="mt-4">{children}</div>
-    </div>
+    <Card>
+      <CardHeader className="p-5 sm:p-5">
+        <CardTitle className="text-base font-semibold">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="p-5 pt-0 sm:p-5 sm:pt-0">{children}</CardContent>
+    </Card>
   );
 }
 

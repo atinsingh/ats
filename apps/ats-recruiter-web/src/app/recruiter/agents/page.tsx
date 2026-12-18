@@ -1,5 +1,8 @@
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { AgentsBoard } from '../../../components/agents/AgentsBoard';
+import { DigestCard } from '../../../components/agents/DigestCard';
+import { DEFAULT_DIGEST } from '../../../lib/digest/digest';
+import { representativeDigestInputs } from '../../../lib/digest/representative';
 import { localDay, zonedToIso } from '../../../lib/interviews/interviews';
 import {
   representativeAgents,
@@ -29,8 +32,8 @@ export default function AgentsPage() {
   return (
     <RecruiterShell
       hideNewJob
-      title="Agents"
-      subtitle="Eight agents work your desk. Each drafts and proposes; you approve. They can only go as far as your firm's AI policy allows."
+      title="AI Employees"
+      subtitle="An AI Recruiter and an AI BD Rep work your desk through eight agents. They draft and propose; you approve. They can only go as far as your firm's AI policy allows."
     >
       <AgentsBoard
         agents={representativeAgents()}
@@ -41,6 +44,14 @@ export default function AgentsPage() {
         timeZone={FIRM_TIME_ZONE}
         representative
       />
+      <div className="mt-5">
+        <DigestCard
+          initial={{ ...DEFAULT_DIGEST, timeZone: FIRM_TIME_ZONE }}
+          inputs={representativeDigestInputs()}
+          firstName="Sam"
+          now={now.toISOString()}
+        />
+      </div>
     </RecruiterShell>
   );
 }

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { cn } from '@jobocate/ui';
+import { Button, Card, cn } from '@jobocate/ui';
 
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { disconnected, formatCost, formatRunTime } from '../../../lib/agents/agents';
@@ -59,15 +59,17 @@ function Tile({
   href: string;
 }) {
   return (
-    <Link
-      href={href}
-      prefetch={false}
-      className="rounded-xl bg-card p-4 shadow-card outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <p className="text-caption text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
-      <p className="text-caption text-muted-foreground">{note}</p>
-    </Link>
+    <Card asChild>
+      <Link
+        href={href}
+        prefetch={false}
+        className="p-4 outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <p className="text-caption text-muted-foreground">{label}</p>
+        <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
+        <p className="text-caption text-muted-foreground">{note}</p>
+      </Link>
+    </Card>
   );
 }
 
@@ -176,61 +178,59 @@ export default async function CommandCenterPage() {
           </p>
         ) : null}
 
-        <section
-          aria-labelledby="decisions-title"
-          className="grid gap-5 rounded-xl bg-card p-5 shadow-card sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
-        >
-          <div className="flex flex-col gap-3">
-            <h2 id="decisions-title" className="font-display text-[28px] leading-9">
-              {greeting(now, FIRM_TIME_ZONE)}. {decisionsHeadline(decisions.total)}
-            </h2>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <li>
-                <span className="font-semibold text-foreground tabular-nums">
-                  {decisions.urgent}
-                </span>{' '}
-                due within 3 hours
-              </li>
-              <li>
-                <span className="font-semibold text-foreground tabular-nums">
-                  {decisions.blocked}
-                </span>{' '}
-                blocked by a check
-              </li>
-              <li>All prepared by agents, decided by you</li>
-            </ul>
-            <div className="mt-1 flex flex-wrap gap-2">
-              <Link
-                href="/recruiter/review"
-                prefetch={false}
-                className="inline-flex min-h-target items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Start review
-              </Link>
-              <Link
-                href="/recruiter/inbox"
-                prefetch={false}
-                className="inline-flex min-h-target items-center rounded-lg px-4 text-sm font-semibold shadow-card hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Open inbox
-              </Link>
+        <Card asChild>
+          <section
+            aria-labelledby="decisions-title"
+            className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+          >
+            <div className="flex flex-col gap-3">
+              <h2 id="decisions-title" className="font-display text-[28px] leading-9">
+                {greeting(now, FIRM_TIME_ZONE)}. {decisionsHeadline(decisions.total)}
+              </h2>
+              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                <li>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {decisions.urgent}
+                  </span>{' '}
+                  due within 3 hours
+                </li>
+                <li>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {decisions.blocked}
+                  </span>{' '}
+                  blocked by a check
+                </li>
+                <li>All prepared by agents, decided by you</li>
+              </ul>
+              <div className="mt-1 flex flex-wrap gap-2">
+                <Button asChild className="min-h-target">
+                  <Link href="/recruiter/review" prefetch={false}>
+                    Start review
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="min-h-target">
+                  <Link href="/recruiter/inbox" prefetch={false}>
+                    Open inbox
+                  </Link>
+                </Button>
+              </div>
             </div>
-          </div>
-          {next ? (
-            <div className="flex flex-col gap-2 rounded-lg bg-muted p-4">
-              <p className="text-caption font-semibold text-muted-foreground">
-                Up next · {next.dueLabel}
-              </p>
-              <p className="font-medium">{next.title}</p>
-              <p className="text-sm text-muted-foreground">{next.summary}</p>
-              <p className="text-caption text-muted-foreground">
-                Drafted by the {next.agent} agent. Goes {next.destination} once you approve.
-              </p>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Your Review queue is clear.</p>
-          )}
-        </section>
+            {next ? (
+              <div className="flex flex-col gap-2 rounded-lg bg-muted p-4">
+                <p className="text-caption font-semibold text-muted-foreground">
+                  Up next · {next.dueLabel}
+                </p>
+                <p className="font-medium">{next.title}</p>
+                <p className="text-sm text-muted-foreground">{next.summary}</p>
+                <p className="text-caption text-muted-foreground">
+                  Drafted by the {next.agent} agent. Goes {next.destination} once you approve.
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">Your Review queue is clear.</p>
+            )}
+          </section>
+        </Card>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Tile
@@ -258,110 +258,116 @@ export default async function CommandCenterPage() {
         </div>
 
         <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <section
-            aria-labelledby="attention-title"
-            className="flex min-w-0 flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
-          >
-            <h2 id="attention-title" className="font-display text-[22px] leading-7">
-              Needs your attention
-            </h2>
-            {attention.length ? (
-              <ul className="divide-y divide-border">
-                {attention.map((a) => (
-                  <li key={a.id}>
-                    <Link
-                      href={a.href}
-                      prefetch={false}
-                      className="flex items-start gap-3 rounded-md py-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={cn('mt-1.5 size-2 shrink-0 rounded-full', TONE[a.tone])}
-                      />
-                      <span className="min-w-0">
-                        <span className="block font-medium">
-                          <span className="sr-only">
-                            {a.tone === 'danger' ? 'Urgent: ' : 'Soon: '}
-                          </span>
-                          {a.title}
-                        </span>
-                        <span className="block text-caption text-muted-foreground">{a.detail}</span>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">Nothing needs you outside the queue.</p>
-            )}
-          </section>
-
-          <div className="flex min-w-0 flex-col gap-5">
+          <Card asChild>
             <section
-              aria-labelledby="schedule-title"
-              className="flex flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
+              aria-labelledby="attention-title"
+              className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
             >
-              <h2 id="schedule-title" className="font-display text-[22px] leading-7">
-                Today&apos;s interviews
+              <h2 id="attention-title" className="font-display text-[22px] leading-7">
+                Needs your attention
               </h2>
-              {interviews.list.length ? (
-                <ol className="flex flex-col gap-2">
-                  {interviews.list.map((i) => (
-                    <li key={i.id} className="flex gap-3 text-sm">
-                      <span className="w-16 shrink-0 tabular-nums text-muted-foreground">
-                        {clock(i.startsAt, FIRM_TIME_ZONE)}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block font-medium">{i.title}</span>
-                        <span className="block text-caption text-muted-foreground">
-                          {i.detail} · {i.medium}
+              {attention.length ? (
+                <ul className="divide-y divide-border">
+                  {attention.map((a) => (
+                    <li key={a.id}>
+                      <Link
+                        href={a.href}
+                        prefetch={false}
+                        className="flex items-start gap-3 rounded-md py-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn('mt-1.5 size-2 shrink-0 rounded-full', TONE[a.tone])}
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-medium">
+                            <span className="sr-only">
+                              {a.tone === 'danger' ? 'Urgent: ' : 'Soon: '}
+                            </span>
+                            {a.title}
+                          </span>
+                          <span className="block text-caption text-muted-foreground">
+                            {a.detail}
+                          </span>
                         </span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="text-sm text-muted-foreground">No interviews today.</p>
-              )}
-            </section>
-
-            <section
-              aria-labelledby="overnight-title"
-              className="flex flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <h2 id="overnight-title" className="font-display text-[22px] leading-7">
-                  Agents in the last 24 hours
-                </h2>
-                <Link
-                  href="/recruiter/agents"
-                  prefetch={false}
-                  className="text-sm font-semibold underline-offset-4 hover:underline"
-                >
-                  All agents
-                </Link>
-              </div>
-              {overnight.length ? (
-                <ul className="flex flex-col gap-2">
-                  {overnight.map((r) => (
-                    <li key={r.id} className="text-sm">
-                      <span className="block">
-                        <span className="font-medium">{agentName.get(r.agentId) ?? 'Agent'}: </span>
-                        <span className={cn(r.failed && 'font-semibold text-danger')}>
-                          {r.output}
-                        </span>
-                      </span>
-                      <span className="block text-caption text-muted-foreground">
-                        {formatRunTime(r.at, now, FIRM_TIME_ZONE)} · {r.result} ·{' '}
-                        {formatCost(r.costCents)}
-                      </span>
+                      </Link>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-muted-foreground">No agent runs in the last day.</p>
+                <p className="text-sm text-muted-foreground">
+                  Nothing needs you outside the queue.
+                </p>
               )}
             </section>
+          </Card>
+
+          <div className="flex min-w-0 flex-col gap-5">
+            <Card asChild>
+              <section aria-labelledby="schedule-title" className="flex flex-col gap-3 p-5 sm:p-6">
+                <h2 id="schedule-title" className="font-display text-[22px] leading-7">
+                  Today&apos;s interviews
+                </h2>
+                {interviews.list.length ? (
+                  <ol className="flex flex-col gap-2">
+                    {interviews.list.map((i) => (
+                      <li key={i.id} className="flex gap-3 text-sm">
+                        <span className="w-16 shrink-0 tabular-nums text-muted-foreground">
+                          {clock(i.startsAt, FIRM_TIME_ZONE)}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-medium">{i.title}</span>
+                          <span className="block text-caption text-muted-foreground">
+                            {i.detail} · {i.medium}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No interviews today.</p>
+                )}
+              </section>
+            </Card>
+
+            <Card asChild>
+              <section aria-labelledby="overnight-title" className="flex flex-col gap-3 p-5 sm:p-6">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 id="overnight-title" className="font-display text-[22px] leading-7">
+                    Agents in the last 24 hours
+                  </h2>
+                  <Link
+                    href="/recruiter/agents"
+                    prefetch={false}
+                    className="text-sm font-semibold underline-offset-4 hover:underline"
+                  >
+                    All agents
+                  </Link>
+                </div>
+                {overnight.length ? (
+                  <ul className="flex flex-col gap-2">
+                    {overnight.map((r) => (
+                      <li key={r.id} className="text-sm">
+                        <span className="block">
+                          <span className="font-medium">
+                            {agentName.get(r.agentId) ?? 'Agent'}:{' '}
+                          </span>
+                          <span className={cn(r.failed && 'font-semibold text-danger')}>
+                            {r.output}
+                          </span>
+                        </span>
+                        <span className="block text-caption text-muted-foreground">
+                          {formatRunTime(r.at, now, FIRM_TIME_ZONE)} · {r.result} ·{' '}
+                          {formatCost(r.costCents)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No agent runs in the last day.</p>
+                )}
+              </section>
+            </Card>
           </div>
         </div>
       </div>

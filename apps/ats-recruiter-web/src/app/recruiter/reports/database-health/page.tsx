@@ -3,16 +3,14 @@ import { ErrorBanner, MissingConfig, RecruiterShell } from '../../../../componen
 import { HealthBoard } from '../../../../components/health/HealthBoard';
 import { healthFailureMessage, sections, type HealthReport } from '../../../../lib/health/health';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
+import { Button } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
 const back = (
-  <Link
-    href="/recruiter/reports"
-    className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
-  >
-    All reports
-  </Link>
+  <Button asChild variant="outline">
+    <Link href="/recruiter/reports">All reports</Link>
+  </Button>
 );
 
 /** How healthy the firm's own candidate database is: size, readability, duplicates, contact gaps, privacy. */
@@ -32,10 +30,13 @@ export default async function DatabaseHealthPage() {
   let report: HealthReport | null = null;
   let problem = '';
   try {
-    const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/reports/database-health`, {
-      headers: cfg.headers,
-      cache: 'no-store',
-    });
+    const res = await fetch(
+      `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/reports/database-health`,
+      {
+        headers: cfg.headers,
+        cache: 'no-store',
+      },
+    );
     if (res.ok) report = (await res.json()) as HealthReport;
     else problem = healthFailureMessage(res.status);
   } catch {

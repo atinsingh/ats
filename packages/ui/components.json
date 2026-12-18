@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "tailwind-preset.ts",
+    "css": "src/styles/tokens.css",
+    "baseColor": "stone",
+    "cssVariables": true,
+    "prefix": ""
+  },
+  "aliases": {
+    "components": "@jobocate/ui/components",
+    "ui": "@jobocate/ui/components/ui",
+    "utils": "@jobocate/ui/lib/utils",
+    "lib": "@jobocate/ui/lib",
+    "hooks": "@jobocate/ui/hooks"
+  },
+  "iconLibrary": "lucide"
+}
