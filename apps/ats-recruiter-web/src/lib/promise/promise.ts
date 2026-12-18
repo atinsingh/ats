@@ -158,7 +158,8 @@ export function timeLeft(dueIso: string, now: Date): string {
   const abs = Math.abs(ms);
   const h = Math.floor(abs / 3_600_000);
   const m = Math.floor((abs % 3_600_000) / 60_000);
-  const span = h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+  const span =
+    h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
   return ms >= 0 ? `${span} left` : `overdue by ${span}`;
 }
 
