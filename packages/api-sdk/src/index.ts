@@ -230,6 +230,51 @@ export type ClientInput = {
   msaEndsOn?: string;
 };
 
+export type ContactRole = 'HIRING_MANAGER' | 'PROCUREMENT' | 'HR' | 'EXECUTIVE' | 'MSP' | 'OTHER';
+
+/** A job order a client contact gave (job-service, IATS-259). */
+export type ContactRequisition = {
+  jobId: string;
+  title: string;
+  status: string;
+  receivedAt: string;
+};
+
+/** A person at a client. The one who gave a job order is its PIC (person in charge). */
+export type ClientContact = {
+  id: string;
+  clientId: string;
+  fullName: string;
+  title?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  role: ContactRole;
+  primary: boolean;
+  active: boolean;
+  lastContactAt?: string | null;
+  notes?: string | null;
+  requisitions: ContactRequisition[];
+};
+
+export type ClientContactInput = {
+  fullName?: string;
+  title?: string;
+  email?: string;
+  phone?: string;
+  role?: ContactRole;
+  primary?: boolean;
+  active?: boolean;
+  lastContactAt?: string;
+  notes?: string;
+};
+
+/** Who gave a job order. contact is null until someone records it. */
+export type RequestedBy = {
+  jobId: string;
+  contact: ClientContact | null;
+  receivedAt: string | null;
+};
+
 export type SubmittalStatus =
   | 'AWAITING_APPROVAL'
   | 'CLIENT_REVIEWING'
@@ -355,7 +400,12 @@ export type VmsOrder = {
 };
 
 /** The signed-in recruiter's Microsoft 365 connection (IATS-249). */
-export type M365Status = { available: boolean; connected: boolean; mailbox?: string | null; connectedAt?: string | null };
+export type M365Status = {
+  available: boolean;
+  connected: boolean;
+  mailbox?: string | null;
+  connectedAt?: string | null;
+};
 export type M365Busy = { email: string; start: string; end: string; status: string };
 
 export type UpsertVmsOrderInput = {
@@ -895,7 +945,9 @@ export function createJobocateClient(options: JobocateClientOptions) {
       },
       /** Drafts waiting for a person to review, oldest first. Recruiter roles only. */
       reviewQueue: (limit = 50) =>
-        request<AiArtifact[]>(`/api/v1/ai-artifacts/review-queue?limit=${encodeURIComponent(limit)}`),
+        request<AiArtifact[]>(
+          `/api/v1/ai-artifacts/review-queue?limit=${encodeURIComponent(limit)}`,
+        ),
       approve: (id: string) =>
         request<AiArtifact>(`/api/v1/ai-artifacts/${encodeURIComponent(id)}/approve`, {
           method: 'POST',
@@ -926,6 +978,28 @@ export function createJobocateClient(options: JobocateClientOptions) {
         request<ClientRecord>(`/api/v1/clients/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           body: JSON.stringify(input),
+        }),
+      /** People at a client, primary first, each with the job orders they gave (IATS-259). */
+      contacts: (clientId: string) =>
+        request<ClientContact[]>(`/api/v1/clients/${encodeURIComponent(clientId)}/contacts`),
+      addContact: (clientId: string, input: ClientContactInput & { fullName: string }) =>
+        request<ClientContact>(`/api/v1/clients/${encodeURIComponent(clientId)}/contacts`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      updateContact: (clientId: string, contactId: string, input: ClientContactInput) =>
+        request<ClientContact>(
+          `/api/v1/clients/${encodeURIComponent(clientId)}/contacts/${encodeURIComponent(contactId)}`,
+          { method: 'PATCH', body: JSON.stringify(input) },
+        ),
+      /** Who gave a job order (its PIC). */
+      requestedBy: (jobId: string) =>
+        request<RequestedBy>(`/api/v1/jobs/${encodeURIComponent(jobId)}/requested-by`),
+      /** Record or clear (contactId null) who gave a job order. */
+      setRequestedBy: (jobId: string, contactId: string | null, receivedAt?: string) =>
+        request<RequestedBy>(`/api/v1/jobs/${encodeURIComponent(jobId)}/requested-by`, {
+          method: 'PUT',
+          body: JSON.stringify({ contactId, receivedAt: receivedAt ?? null }),
         }),
     },
     colleagues: {
@@ -961,15 +1035,26 @@ export function createJobocateClient(options: JobocateClientOptions) {
       /** Microsoft's sign-in address for this recruiter. */
       connect: () => request<{ url: string }>(`/api/v1/m365/connect`, { method: 'POST' }),
       complete: (code: string, state: string) =>
-        request<M365Status>(`/api/v1/m365/connect/complete`, { method: 'POST', body: JSON.stringify({ code, state }) }),
+        request<M365Status>(`/api/v1/m365/connect/complete`, {
+          method: 'POST',
+          body: JSON.stringify({ code, state }),
+        }),
       disconnect: () => request<void>(`/api/v1/m365/connection`, { method: 'DELETE' }),
       /** Sends an approved candidate email from the recruiter's own mailbox, once. */
       send: (artifactId: string, to: string, subject: string) =>
-        request<void>(`/api/v1/m365/send`, { method: 'POST', body: JSON.stringify({ artifactId, to, subject }) }),
+        request<void>(`/api/v1/m365/send`, {
+          method: 'POST',
+          body: JSON.stringify({ artifactId, to, subject }),
+        }),
       sent: (artifactIds: string[]) =>
-        request<string[]>(`/api/v1/m365/sent?${artifactIds.map((id) => `artifactId=${encodeURIComponent(id)}`).join('&')}`),
+        request<string[]>(
+          `/api/v1/m365/sent?${artifactIds.map((id) => `artifactId=${encodeURIComponent(id)}`).join('&')}`,
+        ),
       freeBusy: (emails: string[], start: string, end: string) =>
-        request<M365Busy[]>(`/api/v1/m365/free-busy`, { method: 'POST', body: JSON.stringify({ emails, start, end }) }),
+        request<M365Busy[]>(`/api/v1/m365/free-busy`, {
+          method: 'POST',
+          body: JSON.stringify({ emails, start, end }),
+        }),
     },
     vmsOrders: {
       /** Open requisitions, due soonest first. */
@@ -987,8 +1072,7 @@ export function createJobocateClient(options: JobocateClientOptions) {
         request<PlacementRecord[]>(
           `/api/v1/placements${limit != null ? `?limit=${encodeURIComponent(String(limit))}` : ''}`,
         ),
-      get: (id: string) =>
-        request<PlacementRecord>(`/api/v1/placements/${encodeURIComponent(id)}`),
+      get: (id: string) => request<PlacementRecord>(`/api/v1/placements/${encodeURIComponent(id)}`),
       /** Only for an application a person has already moved to HIRED. */
       create: (input: CreatePlacementInput) =>
         request<PlacementRecord>(`/api/v1/placements`, {
@@ -1018,8 +1102,7 @@ export function createJobocateClient(options: JobocateClientOptions) {
         const suffix = qs.toString() ? `?${qs.toString()}` : '';
         return request<SubmittalRecord[]>(`/api/v1/submittals${suffix}`);
       },
-      get: (id: string) =>
-        request<SubmittalRecord>(`/api/v1/submittals/${encodeURIComponent(id)}`),
+      get: (id: string) => request<SubmittalRecord>(`/api/v1/submittals/${encodeURIComponent(id)}`),
       /** Creates it waiting for approval. Nothing goes to the client. */
       create: (input: CreateSubmittalInput) =>
         request<SubmittalRecord>(`/api/v1/submittals`, {
@@ -1069,8 +1152,7 @@ export function createJobocateClient(options: JobocateClientOptions) {
           method: 'POST',
           body: JSON.stringify(input),
         }),
-      get: (id: string) =>
-        request<InterviewRecord>(`/api/v1/interviews/${encodeURIComponent(id)}`),
+      get: (id: string) => request<InterviewRecord>(`/api/v1/interviews/${encodeURIComponent(id)}`),
       cancel: (id: string, reason: string) =>
         request<InterviewRecord>(`/api/v1/interviews/${encodeURIComponent(id)}/cancel`, {
           method: 'POST',

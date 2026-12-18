@@ -11,6 +11,8 @@ import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { applyLink, employmentLabel, jobDate, remoteLabel } from '../../../../lib/jobs/display';
 import { ApplyLinkPanel } from './apply-link';
 import { JobActions } from './job-actions';
+import { RequestedByPanel, type PicOption } from './pic';
+import { ROLE_LABEL } from '../../../../lib/accounts/account';
 import { Button, Card } from '@jobocate/ui';
 
 const FIRM_TIME_ZONE = 'America/Toronto';
@@ -68,6 +70,33 @@ export default async function JobDetailPage({
   }
 
   const check = checkJobOrder(job);
+
+  // Who gave this requisition (its PIC) and the client's contacts to choose from (IATS-259).
+  // Extra: the page still shows when either call fails.
+  let picOptions: PicOption[] = [];
+  let pic: { id: string; name: string; detail: string } | null = null;
+  let picReceivedAt: string | null = null;
+  try {
+    const [by, contacts] = await Promise.all([
+      client.clients.requestedBy(job.id).catch(() => null),
+      job.organizationId
+        ? client.clients.contacts(job.organizationId).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    picOptions = contacts
+      .filter((c) => c.active)
+      .map((c) => ({ id: c.id, label: `${c.fullName}${c.title ? `, ${c.title}` : ''}` }));
+    if (by?.contact) {
+      pic = {
+        id: by.contact.id,
+        name: by.contact.fullName,
+        detail: [by.contact.title, ROLE_LABEL[by.contact.role]].filter(Boolean).join(' · '),
+      };
+      picReceivedAt = by.receivedAt;
+    }
+  } catch {
+    picOptions = [];
+  }
   const link = applyLink(cfg.jobPortalUrl, job.id, job.status);
 
   return (
@@ -119,6 +148,15 @@ export default async function JobDetailPage({
         </div>
 
         <aside className="space-y-6">
+          <RequestedByPanel
+            apiBase={cfg.browser.job}
+            tenantId={cfg.tenantId}
+            jobId={job.id}
+            clientId={job.organizationId ?? null}
+            options={picOptions}
+            current={pic}
+            receivedAt={picReceivedAt}
+          />
           <Card asChild>
             <section aria-label="Job order check" className="p-5">
               <h2 className="text-base font-semibold">Job order check</h2>
