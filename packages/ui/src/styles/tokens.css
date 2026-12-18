@@ -25,9 +25,9 @@
   --agent-soft: 238 242 255;
   --agent-foreground: 55 48 163;
   --agent-border: 199 210 254;
-  --success: 21 128 61;
+  --success: 22 101 52;
   --success-soft: 240 253 244;
-  --warning: 180 83 9;
+  --warning: 146 64 14;
   --warning-soft: 255 251 235;
   --danger: 185 28 28;
   --danger-soft: 254 242 242;
@@ -35,6 +35,9 @@
   --info-soft: 240 249 255;
   --brand: 43 27 46;
   --brand-foreground: 251 243 233;
+  --accent-ink: 185 58 36;
+  --highlight: 253 227 210;
+  --selected: 231 223 216;
   --shadow-card: 0 1px 2px rgba(43, 27, 46, 0.05), 0 0 0 1px rgba(43, 27, 46, 0.06);
   --shadow-raised: 0 1px 2px rgba(43, 27, 46, 0.04), 0 8px 24px -8px rgba(43, 27, 46, 0.16), 0 0 0 1px rgba(43, 27, 46, 0.06);
   color-scheme: light;
@@ -49,7 +52,7 @@
   --muted: 58 42 61;
   --muted-foreground: 171 157 164;
   --border: 58 42 61;
-  --input: 122 108 116;
+  --input: 171 157 164;
   --ring: 245 138 108;
   --primary: 251 243 233;
   --primary-foreground: 43 27 46;
@@ -75,6 +78,9 @@
   --info-soft: 28 47 58;
   --brand: 251 243 233;
   --brand-foreground: 43 27 46;
+  --accent-ink: 245 138 108;
+  --highlight: 91 49 34;
+  --selected: 58 42 61;
   --shadow-card: 0 0 0 1px #3a2a3d;
   --shadow-raised: 0 0 0 1px #3a2a3d, 0 16px 40px -16px rgba(0, 0, 0, 0.56);
   color-scheme: dark;
@@ -98,10 +104,13 @@
   --control-md: 44px;
   --control-lg: 48px;
   --control-target: 44px;
-  --duration-fast: 200ms;
-  --duration-base: 250ms;
-  --duration-slow: 300ms;
+  --duration-fast: 110ms;
+  --duration-base: 170ms;
+  --duration-slow: 230ms;
+  --duration-emphasis: 1600ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
   --font-family-sans: var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-family-display: var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;

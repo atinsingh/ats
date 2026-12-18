@@ -9,7 +9,6 @@ export default function ScreensPage() {
   // and summary first), so the screens are representative and labelled on the page.
   return (
     <RecruiterShell
-      hideNewJob
       title="AI screens"
       subtitle="First-round screens your AI Recruiter runs"
     >

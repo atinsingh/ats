@@ -12,7 +12,7 @@ import {
   attentionList,
   clock,
   decisionSummary,
-  decisionsHeadline,
+  homeHeadline,
   greeting,
   interviewsToday,
   longDate,
@@ -30,6 +30,13 @@ import {
   loadPlacements,
   loadSubmittals,
 } from '../../../lib/live/loaders';
+import {
+  promiseState,
+  representativeOrders,
+  scorecard,
+  shortlistDueBy,
+  timeLeft,
+} from '../../../lib/promise/promise';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 import { isBlocked } from '../../../lib/review/queue';
 import { representativeProposals } from '../../../lib/review/representative';
@@ -40,6 +47,13 @@ export const dynamic = 'force-dynamic';
 
 /** Representative firm setting until firm settings exist. */
 const FIRM_TIME_ZONE = 'America/Toronto';
+
+const TONE_WORD: Record<Tone, string> = { danger: 'Urgent', warning: 'Soon', info: 'FYI' };
+const TONE_TEXT: Record<Tone, string> = {
+  danger: 'text-danger',
+  warning: 'text-warning',
+  info: 'text-info',
+};
 
 const TONE: Record<Tone, string> = {
   danger: 'bg-danger',
@@ -111,17 +125,45 @@ export default async function CommandCenterPage() {
     .filter((r) => now.getTime() - Date.parse(r.at) <= 24 * 3_600_000)
     .sort((a, b) => b.at.localeCompare(a.at));
 
+  // The "Shortlist for every order" promise. Orders are samples until a job-order service records
+  // when each order's first shortlist went out.
+  const orders = representativeOrders(now, FIRM_TIME_ZONE);
+  const promise = scorecard(orders, FIRM_TIME_ZONE, now);
+  const openOrders = orders
+    .map((o) => ({
+      ...o,
+      state: promiseState(o, FIRM_TIME_ZONE, now),
+      dueAt: shortlistDueBy(o.openedAt, FIRM_TIME_ZONE),
+    }))
+    .filter((o) => o.state !== 'met')
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+
   const agentName = new Map(representativeAgents().map((a) => [a.id, a.name]));
 
   const attention = attentionList(
+    openOrders
+      .filter((o) => o.state === 'missed' || o.state === 'at-risk')
+      .map(
+        (o): Attention => ({
+          id: `promise-${o.id}`,
+          tone: 'danger',
+          title: `Shortlist ${o.state === 'missed' ? 'missed' : 'due soon'}: ${o.title} for ${o.client}`,
+          detail: `${timeLeft(o.dueAt, now)} on the one-business-day promise. Due ${clock(o.dueAt, FIRM_TIME_ZONE)}.`,
+          href: o.href,
+          at: o.dueAt,
+          sample: true,
+        }),
+      ),
     disconnected(representativeConnections(ago)).map(
       (c): Attention => ({
         id: `conn-${c.id}`,
         tone: 'danger',
         title: `${c.name} is disconnected`,
         detail: c.held ?? c.use,
-        href: '/recruiter/settings',
+        href: `/recruiter/settings#conn-${c.id}`,
         at: c.since,
+        // Connections have no live service yet (see the Settings banner).
+        sample: true,
       }),
     ),
     proposals.filter(isBlocked).map(
@@ -132,6 +174,7 @@ export default async function CommandCenterPage() {
         detail: `Blocked by a failed check. ${p.dueLabel}.`,
         href: '/recruiter/review',
         at: p.dueAt,
+        sample: liveProposals === null,
       }),
     ),
     submittals
@@ -143,6 +186,7 @@ export default async function CommandCenterPage() {
           title: `Follow up with ${s.client}`,
           detail: `${s.candidate} for ${s.job}: no client reply in over 3 business days`,
           href: '/recruiter/submittals',
+          sample: liveSubmittals === null,
         }),
       ),
     placements.flatMap((p) =>
@@ -155,22 +199,26 @@ export default async function CommandCenterPage() {
             title: `${p.contractor} at ${p.client}`,
             detail: f.label,
             href: '/recruiter/placements',
+            sample: livePlacements === null,
           }),
         ),
     ),
   );
 
   const next = decisions.next;
+  /** An empty queue with something else waiting: that thing becomes the main action. */
+  const queueClearButAttention = decisions.total === 0 && attention.length > 0;
   const note = sampleNote([
     { label: 'the Review queue', live: liveProposals !== null },
     { label: 'interviews', live: liveAgenda !== null },
     { label: 'submittals', live: liveSubmittals !== null },
     { label: 'placements', live: livePlacements !== null },
     { label: 'agent activity', live: false },
+    { label: 'order promise', live: false },
   ]);
 
   return (
-    <RecruiterShell hideNewJob title="Command center" subtitle={longDate(now, FIRM_TIME_ZONE)}>
+    <RecruiterShell title="Command center" subtitle={longDate(now, FIRM_TIME_ZONE)}>
       <div className="flex flex-col gap-5">
         {note ? (
           <p role="note" className="rounded-lg bg-info-soft px-4 py-3 text-sm text-info">
@@ -185,7 +233,7 @@ export default async function CommandCenterPage() {
           >
             <div className="flex flex-col gap-3">
               <h2 id="decisions-title" className="font-display text-[28px] leading-9">
-                {greeting(now, FIRM_TIME_ZONE)}. {decisionsHeadline(decisions.total)}
+                {greeting(now, FIRM_TIME_ZONE)}. {homeHeadline(decisions.total, attention.length)}
               </h2>
               <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 <li>
@@ -203,7 +251,19 @@ export default async function CommandCenterPage() {
                 <li>All prepared by agents, decided by you</li>
               </ul>
               <div className="mt-1 flex flex-wrap gap-2">
-                <Button asChild className="min-h-target">
+                {queueClearButAttention ? (
+                  <Button asChild className="min-h-target">
+                    <Link href={attention[0]!.href} prefetch={false}>
+                      {attention.length === 1 ? 'Open it' : 'Open the most urgent'}
+                      <span className="sr-only">: {attention[0]!.title}</span>
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button
+                  asChild
+                  variant={queueClearButAttention ? 'outline' : 'default'}
+                  className="min-h-target"
+                >
                   <Link href="/recruiter/review" prefetch={false}>
                     Start review
                   </Link>
@@ -226,9 +286,15 @@ export default async function CommandCenterPage() {
                   Drafted by the {next.agent} agent. Goes {next.destination} once you approve.
                 </p>
               </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">Your Review queue is clear.</p>
-            )}
+            ) : attention[0] ? (
+              <div className="flex flex-col gap-2 rounded-lg bg-muted p-4">
+                <p className="text-caption font-semibold text-muted-foreground">
+                  Most urgent{attention[0].sample ? ' · Sample' : ''}
+                </p>
+                <p className="font-medium">{attention[0].title}</p>
+                <p className="text-sm text-muted-foreground">{attention[0].detail}</p>
+              </div>
+            ) : null}
           </section>
         </Card>
 
@@ -257,6 +323,85 @@ export default async function CommandCenterPage() {
           />
         </div>
 
+        <Card asChild>
+          <section aria-labelledby="promise-title" className="flex flex-col gap-3 p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="promise-title" className="font-display text-[22px] leading-7">
+                Shortlist promise this month
+                <span className="ml-2 rounded bg-info-soft px-1.5 py-0.5 align-middle text-caption font-medium text-info">
+                  Sample
+                </span>
+              </h2>
+              <p className="text-caption text-muted-foreground">
+                A ranked shortlist from your own vault within one business day of every new order.
+              </p>
+            </div>
+            <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+              <li>
+                <span className="font-semibold text-foreground tabular-nums">{promise.orders}</span>{' '}
+                new orders
+              </li>
+              <li>
+                <span className="font-semibold text-foreground tabular-nums">{promise.met}</span>{' '}
+                shortlisted in time
+              </li>
+              <li>
+                <span className="font-semibold text-foreground tabular-nums">{promise.open}</span>{' '}
+                on the clock
+              </li>
+              <li>
+                <span
+                  className={cn(
+                    'font-semibold tabular-nums',
+                    promise.missed ? 'text-danger' : 'text-foreground',
+                  )}
+                >
+                  {promise.missed}
+                </span>{' '}
+                missed
+              </li>
+            </ul>
+            {promise.nextMonthFree ? (
+              <p role="status" className="text-sm font-medium text-danger">
+                An order missed the promise, so next month is free for your firm.
+              </p>
+            ) : null}
+            {openOrders.length ? (
+              <ul className="divide-y divide-border">
+                {openOrders.map((o) => (
+                  <li key={o.id}>
+                    <Link
+                      href={o.href}
+                      prefetch={false}
+                      className="flex flex-wrap items-baseline justify-between gap-2 rounded-md py-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="min-w-0 text-sm">
+                        <span className="font-medium">{o.title}</span>
+                        <span className="text-muted-foreground"> · {o.client}</span>
+                      </span>
+                      <span
+                        className={cn(
+                          'text-caption font-semibold tabular-nums',
+                          o.state === 'on-track' ? 'text-muted-foreground' : 'text-danger',
+                        )}
+                      >
+                        {o.state === 'missed'
+                          ? 'Missed · '
+                          : o.state === 'at-risk'
+                            ? 'At risk · '
+                            : ''}
+                        {timeLeft(o.dueAt, now)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Every new order has its shortlist.</p>
+            )}
+          </section>
+        </Card>
+
         <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card asChild>
             <section
@@ -281,10 +426,18 @@ export default async function CommandCenterPage() {
                         />
                         <span className="min-w-0">
                           <span className="block font-medium">
-                            <span className="sr-only">
-                              {a.tone === 'danger' ? 'Urgent: ' : 'Soon: '}
+                            {/* Words, not only the dot colour, carry the urgency (WCAG 1.4.1). */}
+                            <span
+                              className={cn('mr-1.5 text-caption font-semibold', TONE_TEXT[a.tone])}
+                            >
+                              {TONE_WORD[a.tone]}
                             </span>
                             {a.title}
+                            {a.sample ? (
+                              <span className="ml-2 rounded bg-info-soft px-1.5 py-0.5 text-caption font-medium text-info">
+                                Sample
+                              </span>
+                            ) : null}
                           </span>
                           <span className="block text-caption text-muted-foreground">
                             {a.detail}

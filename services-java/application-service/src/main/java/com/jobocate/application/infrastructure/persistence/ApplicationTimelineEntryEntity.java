@@ -180,6 +180,7 @@ public class ApplicationTimelineEntryEntity {
         HIRED,
         EXPIRED,
         APPLIED,
-        AI_ARTIFACT_LINKED
+        AI_ARTIFACT_LINKED,
+        REQUIREMENT_CHECKED
     }
 }

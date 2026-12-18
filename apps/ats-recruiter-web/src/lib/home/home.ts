@@ -52,6 +52,19 @@ export function decisionsHeadline(count: number): string {
   return count === 1 ? `${n} decision waits.` : `${n} decisions wait.`;
 }
 
+/**
+ * The Command center headline. An empty Review queue is not an all-clear when something else needs
+ * the recruiter, so the headline says so (outside review, packet 3).
+ */
+export function homeHeadline(decisions: number, attention: number): string {
+  if (decisions > 0) return decisionsHeadline(decisions);
+  if (attention <= 0) return 'Nothing waits for you.';
+  const n = attention < WORDS.length ? WORDS[attention]! : String(attention);
+  return attention === 1
+    ? 'Your Review queue is clear. One thing needs your attention.'
+    : `Your Review queue is clear. ${n} things need your attention.`;
+}
+
 export interface DecisionSummary {
   total: number;
   /** Due within URGENT_HOURS, or overdue. */
@@ -92,6 +105,8 @@ export interface Attention {
   href: string;
   /** ISO time it is due or happened, when there is one. */
   at?: string;
+  /** True when the item comes from sample data, not a connected service. */
+  sample?: boolean;
 }
 
 const TONE_RANK: Record<Tone, number> = { danger: 0, warning: 1, info: 2 };
@@ -141,4 +156,3 @@ export function sampleNote(sources: readonly Source[]): string | null {
   const live = sources.filter((s) => s.live).map((s) => s.label);
   return `Live: ${listWords(live)}. Representative samples until their services are connected: ${listWords(samples)}.`;
 }
-

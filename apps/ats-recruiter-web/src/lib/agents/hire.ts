@@ -1,4 +1,5 @@
 import type { EmployeeId } from './employees';
+import { shortlistDueBy } from '../promise/promise.ts';
 
 /**
  * Hiring an AI Employee: the recruiter answers three questions in one message and gets a draft
@@ -279,7 +280,7 @@ export function draftPlaybook(
     routine = [
       {
         time: '7:00 AM',
-        task: 'Re-ranks your vault for new and changed orders, with the evidence behind each rank',
+        task: 'Finds people you already have for new and changed orders, with the evidence behind each match',
       },
       { time: '8:00 AM', task: 'Sends your morning digest' },
       { time: '9:00 AM', task: 'Drafts first outreach to the top matches for your approval' },
@@ -514,20 +515,8 @@ export function coverageSummary(employee: EmployeeId) {
 export const GUARANTEE =
   'A ranked shortlist from your own vault for every new order within one business day, or next month is free.';
 
-const weekday = (at: Date, timeZone: string) =>
-  new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(at);
-
-/**
- * When the guarantee's shortlist is due: one day after the order opened, moved past Saturday and
- * Sunday in the firm's time zone. Public holidays are not skipped yet.
- */
-export function shortlistDueBy(openedAt: string, timeZone: string): string {
-  let due = new Date(Date.parse(openedAt) + 86_400_000);
-  while (['Sat', 'Sun'].includes(weekday(due, timeZone)))
-    due = new Date(due.getTime() + 86_400_000);
-  return due.toISOString();
-}
-
+/** The clock lives with the promise scorecard; re-exported for the hire flow. */
+export { shortlistDueBy } from '../promise/promise.ts';
 export type GuaranteeState = 'met' | 'missed' | 'pending';
 
 /** Whether one order's shortlist met the guarantee, as of `now`. */

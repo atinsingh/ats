@@ -27,7 +27,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
 
   if (!cfg.applicationServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title}>
+      <RecruiterShell title={title}>
         <MissingConfig envName="NEXT_PUBLIC_APPLICATION_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -54,7 +54,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
   ]);
   if (!interview.data || !panel.data) {
     return (
-      <RecruiterShell hideNewJob title={title}>
+      <RecruiterShell title={title}>
         <ErrorBanner message={interviewFailureMessage(interview.data ? panel.status : interview.status)} />
       </RecruiterShell>
     );
@@ -75,7 +75,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
   const subtitle = `${kit?.name ?? TYPE_TEXT[i.type]} · ${when}${i.status === 'CANCELLED' ? ' · Cancelled' : ''}`;
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+    <RecruiterShell title={title} subtitle={subtitle}>
       <div className="flex flex-wrap gap-4 text-sm">
         <Link href="/recruiter/interviews" className="text-muted-foreground hover:underline">
           All interviews

@@ -189,7 +189,12 @@ export function InboxBoard({
                               />
                             ) : null}
                             {c.who}
-                            {isUnread ? <span className="sr-only">, unread</span> : null}
+                            {/* A word, not only the dot, marks unread (WCAG 1.4.1). */}
+                            {isUnread ? (
+                              <span className="text-caption font-semibold text-agent-foreground">
+                                <span className="sr-only">, </span>Unread
+                              </span>
+                            ) : null}
                           </span>
                           <span className="text-caption text-muted-foreground">
                             {last ? formatWhen(last.at, at, timeZone) : 'Draft'}

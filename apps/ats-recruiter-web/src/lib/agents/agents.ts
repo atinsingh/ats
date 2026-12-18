@@ -146,6 +146,12 @@ export interface Connection {
   since: string;
   /** What is waiting because of a disconnection, e.g. "2 approved timesheets". */
   held?: string;
+  /** The held items themselves, so the recruiter can see what is waiting. */
+  heldItems?: { label: string; detail: string }[];
+  /** Who can reconnect it, e.g. "A firm admin with a Fieldglass supplier login". */
+  reconnectBy?: string;
+  /** Recent events, newest first. */
+  history?: { at: string; text: string }[];
 }
 
 const STATUS_ORDER: Record<ConnectionStatus, number> = {
@@ -191,4 +197,42 @@ export function formatSync(iso: string, now: Date, timeZone: string): string {
   if (minutes < 1) return 'Just now';
   if (minutes < 60) return `${minutes} min ago`;
   return formatRunTime(iso, now, timeZone);
+}
+
+export interface AutonomySummary {
+  /** Switched on and allowed: the agents that do it without asking. */
+  onItsOwn: { cap: Capability; agents: string[] }[];
+  /** Could be switched on, but you haven't. */
+  youApprove: Capability[];
+  /** Your firm's policy keeps these behind approval. */
+  firmLocked: Capability[];
+  /** The platform never lets AI do these. */
+  never: Capability[];
+}
+
+/**
+ * One answer to "what can my agents do without asking?" across the whole desk. Every capability
+ * lands in exactly one group; agents that are paused don't count as doing anything on their own.
+ */
+export function autonomySummary(
+  agents: readonly Agent[],
+  enabled: readonly Capability[],
+  policy: FirmPolicy,
+  states: Readonly<Record<string, AgentState>> = {},
+): AutonomySummary {
+  const all = Object.keys(CAPABILITY_LABEL) as Capability[];
+  const out: AutonomySummary = { onItsOwn: [], youApprove: [], firmLocked: [], never: [] };
+  for (const cap of all) {
+    const st = capabilityState(cap, policy);
+    if (st.kind === 'never') out.never.push(cap);
+    else if (st.kind === 'firm-locked') out.firmLocked.push(cap);
+    else {
+      const doers = agents
+        .filter((a) => a.capability === cap && (states[a.id] ?? a.state) === 'running')
+        .map((a) => a.name);
+      if (enabled.includes(cap) && doers.length) out.onItsOwn.push({ cap, agents: doers });
+      else out.youApprove.push(cap);
+    }
+  }
+  return out;
 }

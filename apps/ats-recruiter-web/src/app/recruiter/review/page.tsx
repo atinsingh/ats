@@ -12,8 +12,7 @@ export default async function ReviewPage() {
   const live = await loadLiveProposals(cfg);
   return (
     <RecruiterShell
-      hideNewJob
-      title="Review queue"
+      title="Approvals"
       subtitle="Nothing reaches a candidate, client or portal until you approve it."
     >
       {live && cfg.applicationServiceUrl ? (

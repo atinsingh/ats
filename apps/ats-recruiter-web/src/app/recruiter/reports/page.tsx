@@ -36,14 +36,13 @@ export default async function ReportsPage() {
   };
   return (
     <RecruiterShell
-      hideNewJob
       title="Reports"
       actions={
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
             <Link href="/recruiter/reports/ranking-proof">Ranking proof</Link>
           </Button>
-          <Button asChild>
+          <Button asChild variant="outline">
             <Link href="/recruiter/reports/database-health">Database health</Link>
           </Button>
         </div>

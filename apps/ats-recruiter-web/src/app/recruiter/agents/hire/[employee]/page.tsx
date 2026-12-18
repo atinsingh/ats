@@ -14,7 +14,7 @@ export default async function HirePage({ params }: { params: Promise<{ employee:
   // No playbook store, vault count or calendar status API is wired here yet (IATS-255 is the
   // setup flow first), so the context is representative and labelled on the page.
   return (
-    <RecruiterShell hideNewJob title={`Set up your ${employee.name}`} subtitle={employee.role}>
+    <RecruiterShell title={`Set up your ${employee.name}`} subtitle={employee.role}>
       <HireBoard
         employee={employee}
         context={{ calendarConnected: false, vaultSize: 48_210 }}

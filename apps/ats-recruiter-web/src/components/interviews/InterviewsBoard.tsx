@@ -52,6 +52,15 @@ interface Meeting {
   panel: string[];
 }
 
+/** "Toronto time (EST)" style label, so nobody proposes a time in the wrong zone. */
+function zoneLabel(timeZone: string, at: Date): string {
+  const short =
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' })
+      .formatToParts(at)
+      .find((p) => p.type === 'timeZoneName')?.value ?? timeZone;
+  return `${(timeZone.split('/').pop() ?? timeZone).replace(/_/g, ' ')} time (${short})`;
+}
+
 export function InterviewsBoard({
   days,
   attendees,
@@ -106,16 +115,68 @@ export function InterviewsBoard({
         {announce}
       </p>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
+      {/* The booked week comes first; the time finder helps with the next one (outside review, packet 3). */}
+      <Card asChild>
+        <section aria-labelledby="week-title" className="flex flex-col gap-3 p-5 sm:p-6">
+          <h2 id="week-title" className="font-display text-[22px] leading-7">
+            This week
+          </h2>
+          {agenda.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nothing booked in the next 7 days.</p>
+          ) : (
+            <ol className="divide-y divide-border">
+              {agenda.map((i) => (
+                <li key={i.id} className="flex flex-col gap-1 py-3 first:pt-0">
+                  <div className="flex items-start justify-between gap-2">
+                    {liveAgenda ? (
+                      <Link
+                        href={`/recruiter/interviews/${i.id}`}
+                        className="text-sm font-medium hover:underline"
+                      >
+                        {i.title}
+                      </Link>
+                    ) : (
+                      <span className="text-sm font-medium">{i.title}</span>
+                    )}
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-sm px-2 py-0.5 text-caption font-semibold',
+                        STATUS[i.status].tone,
+                      )}
+                    >
+                      {STATUS[i.status].label}
+                    </span>
+                  </div>
+                  <span className="text-caption text-muted-foreground">
+                    {i.detail}. {i.dayLabel}, {i.timeLabel}, {i.medium}.
+                  </span>
+                  {i.note ? <span className="text-caption">{i.note}</span> : null}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </Card>
+      <div className="flex flex-col gap-5">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card asChild>
             <section aria-labelledby="finder-title" className="flex flex-col gap-4 p-5 sm:p-6">
-              <Badge variant="agent" className="self-start rounded-sm text-caption font-semibold">
-                Times found by the Scheduling agent
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="agent" className="rounded-sm text-caption font-semibold">
+                  Times found by the Scheduling agent
+                </Badge>
+                {representative ? (
+                  <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-caption font-medium text-info">
+                    Sample: calendars not connected
+                  </span>
+                ) : null}
+              </div>
               <h2 id="finder-title" className="font-display text-[22px] leading-7">
                 Find a time: {meeting.title}
               </h2>
+              <p className="-mt-2 text-caption text-muted-foreground">
+                Times in {zoneLabel(timeZone, at)}
+              </p>
               <div className="overflow-x-auto">
                 <Table className="min-w-[520px]">
                   <TableCaption className="sr-only">
@@ -154,7 +215,7 @@ export function InterviewsBoard({
                                 <button
                                   type="button"
                                   aria-pressed={isPicked}
-                                  aria-label={`${formatSlot(c)}, everyone free`}
+                                  aria-label={`${isPicked ? 'Chosen' : 'Free'}: ${formatSlot(c)}, everyone free`}
                                   disabled={Boolean(proposed)}
                                   onClick={() => setPicked(c)}
                                   className={cn(
@@ -258,51 +319,6 @@ export function InterviewsBoard({
             </section>
           </Card>
         </div>
-
-        <Card asChild>
-          <section
-            aria-labelledby="week-title"
-            className="flex flex-col gap-3 self-start p-5 sm:p-6"
-          >
-            <h2 id="week-title" className="font-display text-[22px] leading-7">
-              This week
-            </h2>
-            {agenda.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing booked in the next 7 days.</p>
-            ) : (
-              <ol className="divide-y divide-border">
-                {agenda.map((i) => (
-                  <li key={i.id} className="flex flex-col gap-1 py-3 first:pt-0">
-                    <div className="flex items-start justify-between gap-2">
-                      {liveAgenda ? (
-                        <Link
-                          href={`/recruiter/interviews/${i.id}`}
-                          className="text-sm font-medium hover:underline"
-                        >
-                          {i.title}
-                        </Link>
-                      ) : (
-                        <span className="text-sm font-medium">{i.title}</span>
-                      )}
-                      <span
-                        className={cn(
-                          'shrink-0 rounded-sm px-2 py-0.5 text-caption font-semibold',
-                          STATUS[i.status].tone,
-                        )}
-                      >
-                        {STATUS[i.status].label}
-                      </span>
-                    </div>
-                    <span className="text-caption text-muted-foreground">
-                      {i.detail}. {i.dayLabel}, {i.timeLabel}, {i.medium}.
-                    </span>
-                    {i.note ? <span className="text-caption">{i.note}</span> : null}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-        </Card>
       </div>
     </div>
   );

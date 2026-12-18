@@ -70,7 +70,6 @@ export default async function PlacementsPage() {
 
   return (
     <RecruiterShell
-      hideNewJob
       title="Placements"
       subtitle="People on assignment from your desk. Pay, bill and timesheets run in your back office; this shows them so you can act on extensions and redeployment."
     >

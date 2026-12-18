@@ -418,6 +418,7 @@ export function CheckRow({ check }: { check: Check }) {
   return (
     <li className="flex items-start gap-2 text-sm">
       <span
+        role="img"
         className={cn('mt-0.5', tone)}
         aria-label={
           check.status === 'fail' ? 'Failed' : check.status === 'warn' ? 'Warning' : 'Passed'

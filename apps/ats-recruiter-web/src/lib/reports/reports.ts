@@ -112,3 +112,22 @@ export function toCsv(header: readonly string[], rows: readonly (readonly unknow
   };
   return [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
+
+/** Where the funnel stops: the last stage with people in it, when a later stage has none. */
+export interface FunnelStall {
+  /** The last stage that has anyone in it. */
+  last: string;
+  count: number;
+  /** The stage nobody has reached yet. */
+  next: string;
+}
+
+export function funnelStall(steps: readonly FunnelCount[]): FunnelStall | null {
+  let lastIndex = -1;
+  steps.forEach((s, i) => {
+    if (s.count > 0) lastIndex = i;
+  });
+  if (lastIndex < 0 || lastIndex === steps.length - 1) return null;
+  const last = steps[lastIndex]!;
+  return { last: last.stage, count: last.count, next: steps[lastIndex + 1]!.stage };
+}

@@ -26,7 +26,7 @@ export const AI_EMPLOYEES: readonly AiEmployee[] = [
     name: 'AI Recruiter',
     role: 'Fills your open orders, starting with people you already have',
     promise:
-      'Re-ranks your vault for every new order, drafts outreach, screening summaries and submittal packs, and offers interview times.',
+      'Finds people you already have who match each new order, with the evidence for each match, and drafts outreach, screening summaries and submittal packs, and offers interview times.',
     agentIds: ['sourcing', 'outreach', 'screening', 'submittal', 'coordinator'],
   },
   {

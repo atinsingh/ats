@@ -78,8 +78,13 @@ test('touch targets are at least 44px', () => {
   assert.ok(control.md >= 44 && control.lg >= 44 && control.target >= 44);
 });
 
-test('motion lasts 200 to 300ms', () => {
-  for (const v of Object.values(duration)) assert.ok(v >= 200 && v <= 300, `${v}ms`);
+// IATS-257 motion rules: control feedback 90-130ms, menus and rows 150-200ms, panes 200-260ms.
+test('motion durations stay inside their bands', () => {
+  assert.ok(duration.fast >= 90 && duration.fast <= 130, `fast ${duration.fast}ms`);
+  assert.ok(duration.base >= 150 && duration.base <= 200, `base ${duration.base}ms`);
+  assert.ok(duration.slow >= 200 && duration.slow <= 260, `slow ${duration.slow}ms`);
+  // The citation highlight is a hold-then-fade, not a movement; keep it brief.
+  assert.ok(duration.emphasis >= 800 && duration.emphasis <= 2000, `emphasis ${duration.emphasis}ms`);
 });
 
 test('type uses weights 400 to 600, 700 only for display headings, nothing under 12px', () => {

@@ -169,6 +169,15 @@ export const representativeConnections = (ago: (minutes: number) => string): Con
     status: 'disconnected',
     since: ago(6 * 60 + 12),
     held: '2 approved timesheets are held until you reconnect. Nothing was sent twice.',
+    heldItems: [
+      { label: 'Timesheet: Lena M., Woodgrove, week of Dec 7', detail: '38.5 h, approved Dec 14' },
+      { label: 'Timesheet: Jordan P., Contoso, week of Dec 7', detail: '40 h, approved Dec 15' },
+    ],
+    reconnectBy: 'A firm admin with a SAP Fieldglass supplier login',
+    history: [
+      { at: ago(6 * 60 + 12), text: 'Sign-in expired. Sync stopped and sending was held.' },
+      { at: ago(6 * 60 + 40), text: 'Last successful sync: 14 requisitions, 3 timesheets.' },
+    ],
   },
   {
     id: 'beeline',

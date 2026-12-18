@@ -31,7 +31,6 @@ export default function AgentsPage() {
 
   return (
     <RecruiterShell
-      hideNewJob
       title="AI Employees"
       subtitle="An AI Recruiter and an AI BD Rep work your desk through eight agents. They draft and propose; you approve. They can only go as far as your firm's AI policy allows."
     >

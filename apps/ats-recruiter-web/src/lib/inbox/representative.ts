@@ -36,11 +36,21 @@ export function representativeInbox(now: Date = new Date()): Conversation[] {
       suggestion: {
         draftedAt: ago(0.78),
         draft:
-          "Hi Marcus, it's hybrid: 2 days a week at Contoso's Mississauga office, the rest remote. The rate is $70 to $78/hr on a 12-month contract. Would a 15-minute call today at 2:00 PM or 4:30 PM work?",
+          "Hi Marcus, it's hybrid: 2 days a week at Contoso's Mississauga office, the rest remote. The rate is $70 to $78/hr on a 12-month contract. Would a 15-minute call tomorrow at 10:00 AM or 2:30 PM work?",
         basis: 'Remote policy and rate from the job intake, Nov 18.',
         checks: [
           { status: 'pass', title: 'Answer comes from the job intake', detail: 'Hybrid, 2 days' },
           { status: 'pass', title: 'Rate inside the published range', detail: '$70 to $78/hr' },
+          {
+            status: 'pass',
+            title: 'Office and contract length from the job intake',
+            detail: 'Mississauga, 12 months',
+          },
+          {
+            status: 'warn',
+            title: 'Call times are from your calendar sample',
+            detail: 'Check your calendar before sending',
+          },
         ],
       },
     },

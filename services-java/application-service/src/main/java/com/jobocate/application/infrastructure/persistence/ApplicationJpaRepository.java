@@ -37,4 +37,7 @@ public interface ApplicationJpaRepository extends JpaRepository<ApplicationEntit
             @Param("tenantId") UUID tenantId,
             @Param("jobId") UUID jobId,
             @Param("candidateProfileId") UUID candidateProfileId);
+
+    java.util.List<ApplicationEntity> findByTenantIdAndCandidateProfileIdIn(
+            UUID tenantId, java.util.Collection<UUID> candidateProfileIds);
 }

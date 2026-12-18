@@ -29,7 +29,6 @@ export default function SequencesPage() {
 
   return (
     <RecruiterShell
-      hideNewJob
       title="Sequences and templates"
       subtitle="Follow-ups that stop themselves. Agents personalise each message; you approve the first one, and your firm's consent and sending rules apply to all of them."
     >

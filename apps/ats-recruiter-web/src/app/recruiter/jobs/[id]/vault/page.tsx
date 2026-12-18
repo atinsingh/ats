@@ -68,7 +68,6 @@ export default async function JobVaultPage({ params }: { params: Promise<{ id: s
 
   return (
     <RecruiterShell
-      hideNewJob
       title="Find in your database"
       subtitle={`People you already have who fit ${job.title}, with the reasons for each.`}
       actions={

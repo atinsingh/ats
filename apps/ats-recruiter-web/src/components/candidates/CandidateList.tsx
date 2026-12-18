@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import type { CandidateSummary } from '@jobocate/api-sdk';
-import { Button, Card, Icon, Input } from '@jobocate/ui';
+import { Badge, Button, Card, Icon, Input } from '@jobocate/ui';
 
-import { searchCandidates } from '../../lib/candidates/search';
+import { sameNameOthers, searchCandidates } from '../../lib/candidates/search';
 
 const initials = (name: string) =>
   name
@@ -17,12 +17,17 @@ const initials = (name: string) =>
 
 export function CandidateList({ candidates }: { candidates: CandidateSummary[] }) {
   const [query, setQuery] = useState('');
-  const results = useMemo(() => searchCandidates(candidates, query), [candidates, query]);
+  const [onlySame, setOnlySame] = useState(false);
+  const same = useMemo(() => sameNameOthers(candidates), [candidates]);
+  const results = useMemo(() => {
+    const found = searchCandidates(candidates, query);
+    return onlySame ? found.filter((c) => same.has(c.id)) : found;
+  }, [candidates, query, onlySame, same]);
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full max-w-md">
+        <div className="relative w-full sm:max-w-md">
           <Icon
             name="search"
             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
@@ -36,7 +41,16 @@ export function CandidateList({ candidates }: { candidates: CandidateSummary[] }
             className="pl-9"
           />
         </div>
-        <p className="text-sm text-muted-foreground" aria-live="polite">
+        {same.size ? (
+          <Button
+            variant={onlySame ? 'default' : 'outline'}
+            aria-pressed={onlySame}
+            onClick={() => setOnlySame((v) => !v)}
+          >
+            Same names ({same.size})
+          </Button>
+        ) : null}
+        <p className="text-sm text-muted-foreground sm:ml-auto" aria-live="polite">
           <span className="font-semibold tabular-nums text-foreground">{results.length}</span> of{' '}
           <span className="tabular-nums">{candidates.length}</span>
         </p>
@@ -46,8 +60,14 @@ export function CandidateList({ candidates }: { candidates: CandidateSummary[] }
         <section aria-label="Candidates" className="overflow-hidden">
           {results.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
-              No one matches “{query.trim()}”.{' '}
-              <Button variant="link" onClick={() => setQuery('')}>
+              {query.trim() ? `No one matches “${query.trim()}”.` : 'No one matches.'}{' '}
+              <Button
+                variant="link"
+                onClick={() => {
+                  setQuery('');
+                  setOnlySame(false);
+                }}
+              >
                 Clear search
               </Button>
             </div>
@@ -66,12 +86,22 @@ export function CandidateList({ candidates }: { candidates: CandidateSummary[] }
                       {initials(c.fullName)}
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-sm font-medium">{c.fullName}</span>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                        <span className="truncate text-sm font-medium">{c.fullName}</span>
+                        {same.has(c.id) ? (
+                          <Badge variant="warning" className="shrink-0">
+                            Same name as {same.get(c.id)} other{same.get(c.id) === 1 ? '' : 's'}
+                          </Badge>
+                        ) : null}
+                      </span>
                       <span className="truncate text-caption text-muted-foreground">
                         {c.headline || 'No headline yet'}
                       </span>
+                      <span className="truncate text-caption text-muted-foreground sm:hidden">
+                        {c.email}
+                      </span>
                     </span>
-                    <span className="hidden truncate text-caption text-muted-foreground sm:block">
+                    <span className="hidden truncate text-caption text-foreground sm:block">
                       {c.email}
                     </span>
                   </Link>
