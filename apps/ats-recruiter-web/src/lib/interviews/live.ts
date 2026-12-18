@@ -24,17 +24,28 @@ export function mediumOf(i: Pick<InterviewRecord, 'type' | 'location' | 'meeting
 export function toAgendaRows(
   rows: readonly InterviewRecord[],
   jobTitles: ReadonlyMap<string, string>,
+  /** Candidate names by application id; a row without one keeps the interview type alone. */
+  candidateNames: ReadonlyMap<string, string> = new Map(),
 ): Interview[] {
   return rows
     .filter((i) => i.status === 'SCHEDULED' || i.status === 'RESCHEDULED')
     .map((i) => ({
       id: i.id,
-      title: TYPE_LABEL[i.type] ?? 'Interview',
+      title: withName(TYPE_LABEL[i.type] ?? 'Interview', candidateNames.get(i.applicationId)),
       detail: jobTitles.get(i.jobId) ?? 'Job not found',
       startsAt: i.scheduledStart,
       medium: mediumOf(i),
       status: i.status === 'RESCHEDULED' ? 'rescheduled' : 'scheduled',
     }));
+}
+
+function withName(label: string, name: string | undefined): string {
+  return name ? `${label}: ${name}` : label;
+}
+
+/** Unique application ids in first-seen order, capped like the job lookups. */
+export function applicationIdsToLookUp(rows: readonly InterviewRecord[], cap = 25): string[] {
+  return [...new Set(rows.map((r) => r.applicationId))].slice(0, cap);
 }
 
 /** Unique job ids in first-seen order, capped so the page makes a bounded number of lookups. */

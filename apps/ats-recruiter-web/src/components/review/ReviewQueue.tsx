@@ -75,7 +75,16 @@ export function ReviewQueue({
   const sendsRef = useRef<DeferredSends | null>(null);
   if (send && !sendsRef.current) sendsRef.current = new DeferredSends();
 
-  useEffect(() => () => sendsRef.current?.flush(), []);
+  useEffect(() => {
+    // Leaving the page (link, reload, closing the tab) saves decisions still in the undo window,
+    // instead of silently dropping them.
+    const flush = () => sendsRef.current?.flush();
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, []);
 
   const selected = visible.find((p) => p.id === selectedId) ?? visible[0] ?? null;
   const decision = selected ? queue.decisions[selected.id] : undefined;

@@ -23,7 +23,9 @@ import {
 import { approvedEmails, type ApprovedEmail } from '../../../../lib/m365/m365';
 import { CallNotes } from './call-notes';
 import { ApprovedEmails } from './send-email';
+import { canSubmit } from '../../../../lib/submittals/form';
 import { ApplicationStatusActions } from './status-actions';
+import { SubmitToClient } from './submit-to-client';
 import { Button, Card } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
@@ -168,6 +170,25 @@ export default async function CandidateDetailPage({
     ? `/recruiter/applications?job=${application.jobId}&view=active&app=${application.id}`
     : null;
 
+  // Clients for "Submit to a client". A failure only hides the client list, never the page.
+  let clients: { id: string; name: string; channel: string }[] = [];
+  if (application && canSubmit(application.status) && cfg.jobServiceUrl) {
+    try {
+      const jobs = createJobocateClient({
+        baseUrl: cfg.jobServiceUrl,
+        getTenantId: () => cfg.tenantId,
+        getAccessToken: () => cfg.accessToken,
+      });
+      clients = (await jobs.clients.list()).map((c) => ({
+        id: c.id,
+        name: c.name,
+        channel: c.channel,
+      }));
+    } catch {
+      clients = [];
+    }
+  }
+
   if (!candidate) {
     return (
       <RecruiterShell title="Candidate not found">
@@ -283,6 +304,16 @@ export default async function CandidateDetailPage({
                   current={application.status}
                 />
               </div>
+              {canSubmit(application.status) ? (
+                <div className="mt-5 border-t border-border pt-4">
+                  <SubmitToClient
+                    apiBase={cfg.browser.application}
+                    tenantId={cfg.tenantId}
+                    applicationId={application.id}
+                    clients={clients}
+                  />
+                </div>
+              ) : null}
             </Card>
           ) : null}
 

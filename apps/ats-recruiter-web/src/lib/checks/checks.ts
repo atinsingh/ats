@@ -118,6 +118,17 @@ export function resultText(r: CheckResult | null): { text: string; tone: Tone } 
   }
 }
 
+/** Statuses that block a new order for the same application (CheckStatus.OPEN in the service). */
+const OPEN: ReadonlySet<CheckStatus> = new Set(['ORDERING', 'INVITED', 'IN_PROGRESS', 'ACTION_REQUIRED']);
+
+/** The check already under way for an application, if any: the page shows it instead of an order form. */
+export function openCheckFor<C extends Pick<Check, 'applicationId' | 'status'>>(
+  checks: readonly C[],
+  applicationId: string,
+): C | null {
+  return checks.find((c) => c.applicationId === applicationId && OPEN.has(c.status)) ?? null;
+}
+
 export type Bucket = 'decide' | 'waiting' | 'done';
 
 /** Which list a check belongs in. "decide" means a person has something to do now or soon. */

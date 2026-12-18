@@ -140,6 +140,9 @@ export default async function CommandCenterPage() {
 
   const agentName = new Map(representativeAgents().map((a) => [a.id, a.name]));
 
+  // IATS-246: connections have no service yet, so their alerts are samples. Once any module is
+  // live, a made-up "disconnected" alarm would read as real, so samples only show in demo mode.
+  const allSample = !liveProposals && !liveAgenda && !liveSubmittals && !livePlacements;
   const attention = attentionList(
     openOrders
       .filter((o) => o.state === 'missed' || o.state === 'at-risk')
@@ -154,7 +157,7 @@ export default async function CommandCenterPage() {
           sample: true,
         }),
       ),
-    disconnected(representativeConnections(ago)).map(
+    (allSample ? disconnected(representativeConnections(ago)) : []).map(
       (c): Attention => ({
         id: `conn-${c.id}`,
         tone: 'danger',

@@ -2,6 +2,7 @@ import { ErrorBanner, MissingConfig, RecruiterShell } from '../../../components/
 import { PrivacyDesk } from '../../../components/privacy/PrivacyDesk';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 import {
+  canDecidePrivacy,
   privacyFailureMessage,
   type DueCandidate,
   type PrivacyRequest,
@@ -65,6 +66,7 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
         initialRule={rule.data}
         initialDue={due.data ?? []}
         prefill={person?.data ? { id: person.data.id, name: person.data.fullName || 'this person' } : null}
+        canDecide={canDecidePrivacy(cfg.session?.roles)}
       />
     </RecruiterShell>
   );

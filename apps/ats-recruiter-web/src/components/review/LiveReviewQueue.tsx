@@ -28,6 +28,8 @@ export function LiveReviewQueue({
         baseUrl: apiBase,
         getTenantId: () => tenantId,
         getUserId: () => userId,
+        // A decision made just before the tab is closed still reaches the service.
+        keepalive: true,
       }),
     [apiBase, tenantId, userId],
   );

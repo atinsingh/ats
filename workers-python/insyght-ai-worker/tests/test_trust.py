@@ -68,6 +68,18 @@ def test_keyword_stuffing():
     assert codes(long_list) == ["KEYWORD_STUFFING"]
 
 
+def test_keyword_stuffing_by_duplicated_list_and_runs():
+    # The seeded stuffed resume: every skill listed twice, and "expert expert expert".
+    dup = "Java, Spring Boot, Kafka, PostgreSQL, AWS, Java, Spring Boot, Kafka, PostgreSQL, AWS, Leadership"
+    sig = trust_signals(dup, today=TODAY)
+    assert [s["code"] for s in sig] == ["KEYWORD_STUFFING"]
+    assert sig[0]["reason"].startswith("5 terms")
+    assert codes("Java Spring Boot Kafka PostgreSQL AWS expert expert expert.") == ["KEYWORD_STUFFING"]
+    # A list that mentions one tool twice, or a short list, stays quiet.
+    assert codes("Skills: Java, Java EE, Spring, Kafka, Java, SQL, Docker") == []
+    assert codes("Go, Go, Go") == []
+
+
 def test_contact_signals():
     assert codes("jo@mailinator.com") == ["DISPOSABLE_EMAIL"]
     sig = trust_signals("a@example.com\nb@example.com\nc@example.com", today=TODAY)

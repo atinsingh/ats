@@ -150,6 +150,30 @@ class NotificationServiceTest {
         assertThat(email.sent).isEmpty();
     }
 
+    // IATS-246: a person in two firms sees only the firm they are signed in to.
+    @Test
+    void listAndMarkReadAreScopedToTheSignedInFirm() {
+        NotificationJpaRepository notifs = mock(NotificationJpaRepository.class);
+        NotificationService svc = new NotificationService(
+                notifs,
+                mock(NotificationPreferenceJpaRepository.class),
+                mock(NotificationProcessedEventJpaRepository.class),
+                new AlwaysAllowLimiter(notifs),
+                new StubEmail(),
+                new SimpleMeterRegistry());
+        UUID user = UUID.randomUUID();
+        UUID firmA = UUID.randomUUID();
+        UUID note = UUID.randomUUID();
+        when(notifs.findForUserInTenant(any(), any(), any())).thenReturn(List.of());
+        when(notifs.findOneForUserInTenant(note, user, firmA)).thenReturn(Optional.empty());
+
+        assertThat(svc.listForUser(user, firmA, 10)).isEmpty();
+        verify(notifs).findForUserInTenant(org.mockito.ArgumentMatchers.eq(user), org.mockito.ArgumentMatchers.eq(firmA), any());
+        assertThat(svc.listForUser(user, null, 10)).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> svc.markRead(user, firmA, note))
+                .isInstanceOf(NotificationService.NotificationNotFoundException.class);
+    }
+
     static class AlwaysAllowLimiter extends NotificationRateLimiter {
         AlwaysAllowLimiter(NotificationJpaRepository repo) { super(repo); }
         @Override public boolean allow(UUID userId, NotificationType type) { return true; }

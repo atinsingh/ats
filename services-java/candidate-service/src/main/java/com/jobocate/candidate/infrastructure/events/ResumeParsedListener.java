@@ -114,15 +114,12 @@ public class ResumeParsedListener {
         return out;
     }
 
-    private static Map<String, Object> toMap(JsonNode node) {
-        Map<String, Object> out = new HashMap<>();
-        node.fields().forEachRemaining(e -> {
-            JsonNode v = e.getValue();
-            if (v.isTextual()) out.put(e.getKey(), v.asText());
-            else if (v.isNumber()) out.put(e.getKey(), v.numberValue());
-            else if (v.isBoolean()) out.put(e.getKey(), v.asBoolean());
-            else out.put(e.getKey(), v.toString());
-        });
-        return out;
+    /**
+     * Keeps nested values as JSON (lists and objects), not as their text. Trust signals and work
+     * history are arrays; stored as strings they were invisible to the Trust checks.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> toMap(JsonNode node) {
+        return new HashMap<>(json.convertValue(node, Map.class));
     }
 }

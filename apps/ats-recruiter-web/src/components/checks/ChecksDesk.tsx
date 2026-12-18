@@ -32,6 +32,7 @@ import {
   statusText,
   stepsFor,
   waitText,
+  openCheckFor,
   type Bucket,
   type Check,
   type CheckKind,
@@ -150,7 +151,14 @@ export function ChecksDesk({
         {notice ? <Alert variant="success">{notice}</Alert> : null}
       </div>
 
-      {prefill ? (
+      {prefill && openCheckFor(checks, prefill.applicationId) ? (
+        notice ? null : (
+          <p className="rounded-lg bg-info-soft px-4 py-3 text-sm text-foreground">
+            {prefill.name} already has a check in progress for this offer. Follow it below under With
+            the partner or Needs a person.
+          </p>
+        )
+      ) : prefill ? (
         <OrderForm
           prefill={prefill}
           busy={busy === 'order'}
