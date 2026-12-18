@@ -77,7 +77,7 @@ export default async function PublicApplyPage({
             />
           </>
         )}
-        <p className="mt-10 text-center text-xs text-slate-400">Powered by Insyght</p>
+        <p className="mt-10 text-center text-xs text-slate-600">Powered by Insyght</p>
       </main>
     </div>
   );

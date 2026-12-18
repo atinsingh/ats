@@ -50,3 +50,11 @@ test('failure messages explain admin-only steps', () => {
   assert.match(privacyFailureMessage(409), /no longer open/);
   assert.match(privacyFailureMessage(0), /reached/);
 });
+
+test('only firm admins see export, erase and decline (IATS-246)', async () => {
+  const { canDecidePrivacy } = await import('../src/lib/privacy/privacy.ts');
+  assert.equal(canDecidePrivacy(['RECRUITER', 'INTERVIEWER']), false);
+  assert.equal(canDecidePrivacy(['RECRUITER', 'TENANT_ADMIN']), true);
+  assert.equal(canDecidePrivacy(['COMPLIANCE_ADMIN']), true);
+  assert.equal(canDecidePrivacy(undefined), true);
+});

@@ -13,6 +13,7 @@ import {
   StatusPill,
 } from '../../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../../lib/recruiter-config';
+import { jobDate, sourceLabel } from '../../../../../lib/jobs/display';
 import {
   applicantsFitRequest,
   fitLine,
@@ -30,6 +31,9 @@ import {
   TableHeader,
   TableRow,
 } from '@jobocate/ui';
+
+/** Representative firm setting until firm settings exist. */
+const FIRM_TIME_ZONE = 'America/Toronto';
 
 export const dynamic = 'force-dynamic';
 
@@ -121,12 +125,17 @@ export default async function JobApplicationsPage({
   const unread = new Set<string>();
   if (cfg.candidateServiceUrl && apps.length) {
     try {
-      const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/summaries`, {
-        method: 'POST',
-        headers: { ...cfg.headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: [...new Set(apps.map((a) => a.candidateProfileId))].slice(0, 500) }),
-        cache: 'no-store',
-      });
+      const res = await fetch(
+        `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/summaries`,
+        {
+          method: 'POST',
+          headers: { ...cfg.headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ids: [...new Set(apps.map((a) => a.candidateProfileId))].slice(0, 500),
+          }),
+          cache: 'no-store',
+        },
+      );
       if (res.ok) {
         for (const c of (await res.json()) as Array<{ id: string; parserStatus: string | null }>) {
           if (c.parserStatus !== 'PARSED') unread.add(c.id);
@@ -138,7 +147,15 @@ export default async function JobApplicationsPage({
   }
   for (const idUnread of unread) {
     const f = fits.get(idUnread);
-    if (f) fits.set(idUnread, { ...f, trustLevel: null, missingInformation: ['Fit not measured: the resume could not be read', ...f.missingInformation] });
+    if (f)
+      fits.set(idUnread, {
+        ...f,
+        trustLevel: null,
+        missingInformation: [
+          'Fit not measured: the resume could not be read',
+          ...f.missingInformation,
+        ],
+      });
   }
   apps = sortApplicants(apps, fits, view === 'list' ? sort : 'newest');
 
@@ -148,34 +165,34 @@ export default async function JobApplicationsPage({
       subtitle={`${apps.length} candidate${apps.length === 1 ? '' : 's'}`}
       actions={
         <div className="flex items-center gap-2">
-        <Link
-          href={`/recruiter/applications?job=${id}`}
-          className="inline-flex h-control-sm items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Review applications
-        </Link>
-        <div className="flex gap-1 rounded-full border border-border bg-card p-1">
           <Link
-            href={`/recruiter/jobs/${id}/applications?view=kanban`}
-            className={
-              view === 'kanban'
-                ? 'rounded-full bg-primary px-4 py-1 text-sm font-medium text-primary-foreground'
-                : 'rounded-full px-4 py-1 text-sm font-medium text-foreground hover:bg-muted'
-            }
+            href={`/recruiter/applications?job=${id}`}
+            className="inline-flex h-control-sm items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Kanban
+            Review applications
           </Link>
-          <Link
-            href={`/recruiter/jobs/${id}/applications?view=list`}
-            className={
-              view === 'list'
-                ? 'rounded-full bg-primary px-4 py-1 text-sm font-medium text-primary-foreground'
-                : 'rounded-full px-4 py-1 text-sm font-medium text-foreground hover:bg-muted'
-            }
-          >
-            List
-          </Link>
-        </div>
+          <div className="flex gap-1 rounded-full border border-border bg-card p-1">
+            <Link
+              href={`/recruiter/jobs/${id}/applications?view=kanban`}
+              className={
+                view === 'kanban'
+                  ? 'rounded-full bg-primary px-4 py-1 text-sm font-medium text-primary-foreground'
+                  : 'rounded-full px-4 py-1 text-sm font-medium text-foreground hover:bg-muted'
+              }
+            >
+              Kanban
+            </Link>
+            <Link
+              href={`/recruiter/jobs/${id}/applications?view=list`}
+              className={
+                view === 'list'
+                  ? 'rounded-full bg-primary px-4 py-1 text-sm font-medium text-primary-foreground'
+                  : 'rounded-full px-4 py-1 text-sm font-medium text-foreground hover:bg-muted'
+              }
+            >
+              List
+            </Link>
+          </div>
         </div>
       }
     >
@@ -245,15 +262,12 @@ function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<stri
               {stageApps.map((a) => (
                 <li key={a.id}>
                   <Card asChild>
-                    <Link
-                      href={reviewHref(a)}
-                      className="block p-3 hover:shadow-md"
-                    >
+                    <Link href={reviewHref(a)} className="block p-3 hover:shadow-md">
                       <p className="text-sm font-medium text-foreground">
                         {applicantName(a, fits.get(a.candidateProfileId))}
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Applied {new Date(a.appliedAt).toLocaleDateString()}
+                        Applied {jobDate(a.appliedAt, FIRM_TIME_ZONE)}
                       </p>
                       {fitLine(fits.get(a.candidateProfileId)) ? (
                         <p className="mt-1 text-xs text-foreground">
@@ -321,14 +335,19 @@ function ApplicantsTable({
                 </Link>
               </TableCell>
               <TableCell className="px-4 py-3 text-foreground">
-                {fitLine(fits.get(a.candidateProfileId)) ?? (fits.get(a.candidateProfileId)?.missingInformation[0]?.startsWith('Fit not measured: the resume') ? 'Resume not read' : '—')}
+                {fitLine(fits.get(a.candidateProfileId)) ??
+                  (fits
+                    .get(a.candidateProfileId)
+                    ?.missingInformation[0]?.startsWith('Fit not measured: the resume')
+                    ? 'Resume not read'
+                    : '—')}
               </TableCell>
               <TableCell className="px-4 py-3">
                 <TrustChip f={fits.get(a.candidateProfileId)} />
               </TableCell>
-              <TableCell className="px-4 py-3 text-foreground">{a.source ?? '—'}</TableCell>
+              <TableCell className="px-4 py-3 text-foreground">{sourceLabel(a.source)}</TableCell>
               <TableCell className="px-4 py-3 text-foreground">
-                {new Date(a.appliedAt).toLocaleDateString()}
+                {jobDate(a.appliedAt, FIRM_TIME_ZONE)}
               </TableCell>
               <TableCell className="px-4 py-3">
                 <StatusPill status={a.status} />

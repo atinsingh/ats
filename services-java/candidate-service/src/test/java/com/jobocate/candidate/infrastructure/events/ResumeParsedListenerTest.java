@@ -15,6 +15,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import com.jobocate.candidate.application.TrustService;
 
 /** IATS-201: parser events land only on the event tenant's resume, and replays are dropped. */
 class ResumeParsedListenerTest extends IntegrationTestBase {
@@ -25,6 +27,8 @@ class ResumeParsedListenerTest extends IntegrationTestBase {
     @Autowired ResumeService service;
     @Autowired CandidateJpaRepository candidates;
     @Autowired ResumeJpaRepository resumes;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired TrustService trust;
 
     private ResumeParsedListener listener;
 
@@ -87,5 +91,25 @@ class ResumeParsedListenerTest extends IntegrationTestBase {
         listener.onMessage(event(eventId, TENANT, r.getId(), true, "late duplicate"));
         assertThat(resumes.findById(r.getId()).orElseThrow().getParserStatus())
                 .isEqualTo(ResumeParserStatus.PARSED);
+    }
+
+    @Test
+    void trustSignalsFromTheParserStayAListAndReachTheTrustReport() {
+        ResumeEntity r = resume();
+        String body = """
+                {"type":"RESUME_PARSED","event_id":"%s","tenant_id":"%s","resume_id":"%s","failed":false,
+                 "full_name":"Sample Person","parser_version":"0.4.0",
+                 "structured":{"text_status":"OK","trust_signals":[{"code":"KEYWORD_STUFFING","severity":"low",
+                   "reason":"5 terms are listed more than once on one line.","lines":[7],"excerpt":"Java, Java"}],
+                   "work_history":[{"employer":"Acme","months":12}]}}
+                """.formatted(UUID.randomUUID(), TENANT, r.getId());
+        listener.onMessage(body);
+
+        assertThat(jdbc.queryForObject(
+                "SELECT jsonb_typeof(structured->'trust_signals') FROM resume_parsed_fields WHERE resume_id = ?",
+                String.class, r.getId())).isEqualTo("array");
+        TrustService.TrustReport report = trust.report(TENANT, r.getCandidateProfileId());
+        assertThat(report.level()).isEqualTo("LOW");
+        assertThat(report.signals()).extracting(TrustService.Signal::code).contains("KEYWORD_STUFFING");
     }
 }

@@ -9,7 +9,11 @@ export interface FunnelCount {
 }
 
 export interface FunnelStep extends FunnelCount {
-  /** Share of the previous stage, 0 to 1; null for the first stage or a zero previous count. */
+  /**
+   * Share of the previous stage, 0 to 1. Null for the first stage, a zero previous count, or a
+   * stage larger than the one before it: people can skip a step (an in-house interview with no
+   * client submittal), so the ratio would read as more than 100%.
+   */
   ofPrevious: number | null;
   /** Share of the first stage, 0 to 1. */
   ofTop: number;
@@ -21,7 +25,7 @@ export function funnelSteps(counts: readonly FunnelCount[]): FunnelStep[] {
     const prev = i === 0 ? null : counts[i - 1]!.count;
     return {
       ...c,
-      ofPrevious: prev ? c.count / prev : null,
+      ofPrevious: prev && c.count <= prev ? c.count / prev : null,
       ofTop: top ? c.count / top : 0,
     };
   });

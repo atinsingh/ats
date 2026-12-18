@@ -59,16 +59,16 @@ public class NotificationService {
     }
 
     @Transactional(readOnly = true)
-    public List<NotificationEntity> listForUser(UUID userId, int limit) {
-        if (userId == null) return List.of();
+    public List<NotificationEntity> listForUser(UUID userId, UUID tenantId, int limit) {
+        if (userId == null || tenantId == null) return List.of();
         Pageable page = Pageable.ofSize(Math.min(Math.max(limit, 1), 100));
-        return notifications.findByRecipientUserIdOrderByCreatedAtDesc(userId, page);
+        return notifications.findForUserInTenant(userId, tenantId, page);
     }
 
     @Transactional
-    public NotificationEntity markRead(UUID userId, UUID notificationId) {
+    public NotificationEntity markRead(UUID userId, UUID tenantId, UUID notificationId) {
         NotificationEntity row = notifications
-                .findByIdAndRecipientUserId(notificationId, userId)
+                .findOneForUserInTenant(notificationId, userId, tenantId)
                 .orElseThrow(() -> new NotificationNotFoundException(notificationId));
         row.markRead(Instant.now());
         return row;

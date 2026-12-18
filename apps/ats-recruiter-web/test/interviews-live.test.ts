@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import type { InterviewRecord } from '@jobocate/api-sdk';
 
-import { jobIdsToLookUp, mediumOf, toAgendaRows } from '../src/lib/interviews/live.ts';
+import { applicationIdsToLookUp, jobIdsToLookUp, mediumOf, toAgendaRows } from '../src/lib/interviews/live.ts';
 import { weekAgenda } from '../src/lib/interviews/interviews.ts';
 
 const row = (over: Partial<InterviewRecord>): InterviewRecord => ({
@@ -59,4 +59,14 @@ test('mapped rows flow through the week agenda with firm-local labels', () => {
   assert.equal(agenda.length, 1);
   assert.equal(agenda[0]!.dayLabel, 'Today');
   assert.equal(agenda[0]!.timeLabel, '10:00 AM');
+});
+
+test('agenda rows name the candidate when the name was found', () => {
+  const rows = toAgendaRows(
+    [row({}), row({ id: 'i2', applicationId: 'a-unknown' })],
+    new Map([['j1', 'Senior Java Developer']]),
+    new Map([[row({}).applicationId, 'Morgan Chen']]),
+  );
+  assert.deepEqual(rows.map((r) => r.title), ['Video interview: Morgan Chen', 'Video interview']);
+  assert.deepEqual(applicationIdsToLookUp([row({}), row({ id: 'i3' })]), [row({}).applicationId]);
 });

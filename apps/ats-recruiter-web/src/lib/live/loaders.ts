@@ -1,7 +1,7 @@
 import type { PlacementRecord, SubmittalRecord } from '@jobocate/api-sdk';
 
 import type { Interview } from '../interviews/interviews';
-import { jobIdsToLookUp, toAgendaRows } from '../interviews/live';
+import { applicationIdsToLookUp, jobIdsToLookUp, toAgendaRows } from '../interviews/live';
 import { toPlacementRows } from '../placements/live';
 import type { Placement } from '../placements/placements';
 import type { RecruiterConfig } from '../recruiter-config';
@@ -62,7 +62,22 @@ export async function loadAgenda(cfg: RecruiterConfig): Promise<Interview[] | nu
         }),
       );
     }
-    return toAgendaRows(rows, titles);
+    const names = new Map<string, string>();
+    if (cfg.candidateServiceUrl) {
+      const apps = recruiterClient(cfg, cfg.applicationServiceUrl);
+      const people = recruiterClient(cfg, cfg.candidateServiceUrl);
+      await Promise.all(
+        applicationIdsToLookUp(rows).map(async (id) => {
+          try {
+            const app = await apps.recruiterApplications.get(id);
+            names.set(id, (await people.recruiterCandidates.get(app.candidateProfileId)).fullName);
+          } catch {
+            // The row still shows the interview type and job.
+          }
+        }),
+      );
+    }
+    return toAgendaRows(rows, titles, names);
   } catch {
     return null;
   }

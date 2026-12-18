@@ -153,7 +153,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <header className="border-b border-rose-100/60 bg-white/80 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
           <Link href="/" className="text-lg font-bold text-jobocate-coral">
-            JOBOCATE
+            Insyght
           </Link>
           <Link href="/jobs" className="text-sm font-medium text-jobocate-coral hover:underline">
             ← All jobs

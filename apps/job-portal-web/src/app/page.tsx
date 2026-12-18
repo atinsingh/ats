@@ -36,7 +36,7 @@ export default function HomePage() {
       <header className="border-b border-rose-100/60 bg-white/70 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <Link href="/" className="text-lg font-bold tracking-tight text-jobocate-coral sm:text-xl">
-            JOBOCATE
+            Insyght
           </Link>
           <nav className="hidden items-center gap-1 text-sm font-medium text-slate-700 md:flex" aria-label="Main">
             <details className="relative">
@@ -162,7 +162,7 @@ export default function HomePage() {
             <div className="relative aspect-[16/10] w-full bg-slate-50/50">
               <Image
                 src="/landing-dashboard-preview.png"
-                alt="Screenshot of the Jobocate dashboard: applications sent, interviews, match score, and saved jobs"
+                alt="Screenshot of the Insyght dashboard: applications sent, interviews, match score, and saved jobs"
                 fill
                 className="object-cover object-top"
                 sizes="(max-width: 1024px) 100vw, 1024px"
@@ -177,7 +177,7 @@ export default function HomePage() {
       </main>
 
       <footer className="border-t border-rose-100/80 bg-white/60 py-8 text-center text-sm text-slate-500 backdrop-blur-sm">
-        <p>© {new Date().getFullYear()} Jobocate. Tenant-isolated search; ATS workflows in PostgreSQL.</p>
+        <p>© {new Date().getFullYear()} Insyght. Tenant-isolated search; ATS workflows in PostgreSQL.</p>
       </footer>
     </div>
   );

@@ -11,6 +11,7 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import com.jobocate.platform.tenant.TenantContext;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,13 +39,13 @@ public class MeNotificationsController {
     public List<NotificationResponse> list(
             @RequestHeader("X-Jobocate-User-Id") UUID userId,
             @RequestParam(value = "limit", defaultValue = "25") int limit) {
-        return service.listForUser(userId, limit).stream().map(NotificationResponse::from).toList();
+        return service.listForUser(userId, TenantContext.requireTenant(), limit).stream().map(NotificationResponse::from).toList();
     }
 
     @PostMapping("/notifications/{id}/read")
     public NotificationResponse markRead(
             @RequestHeader("X-Jobocate-User-Id") UUID userId, @PathVariable("id") UUID id) {
-        return NotificationResponse.from(service.markRead(userId, id));
+        return NotificationResponse.from(service.markRead(userId, TenantContext.requireTenant(), id));
     }
 
     @GetMapping("/notification-preferences")
@@ -55,11 +56,11 @@ public class MeNotificationsController {
     @PutMapping("/notification-preferences")
     public ResponseEntity<PreferenceResponse> upsertPref(
             @RequestHeader("X-Jobocate-User-Id") UUID userId,
-            @RequestHeader(value = "X-Jobocate-Tenant-Id", required = false) UUID tenantId,
             @Valid @RequestBody PreferenceUpsertRequest body) {
+        // IATS-246: the firm comes from the signed-in token, never from a header the client sets.
         NotificationPreferenceEntity row = service.upsertPreference(
                 userId,
-                tenantId,
+                TenantContext.requireTenant(),
                 body.type(),
                 body.channel(),
                 body.enabled(),
@@ -72,9 +73,8 @@ public class MeNotificationsController {
     @PatchMapping("/notification-preferences")
     public ResponseEntity<PreferenceResponse> patchPref(
             @RequestHeader("X-Jobocate-User-Id") UUID userId,
-            @RequestHeader(value = "X-Jobocate-Tenant-Id", required = false) UUID tenantId,
             @Valid @RequestBody PreferenceUpsertRequest body) {
-        return upsertPref(userId, tenantId, body);
+        return upsertPref(userId, body);
     }
 
     public record PreferenceUpsertRequest(
