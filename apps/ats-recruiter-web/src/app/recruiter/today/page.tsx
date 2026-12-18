@@ -30,6 +30,13 @@ import {
   loadPlacements,
   loadSubmittals,
 } from '../../../lib/live/loaders';
+import {
+  promiseState,
+  representativeOrders,
+  scorecard,
+  shortlistDueBy,
+  timeLeft,
+} from '../../../lib/promise/promise';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 import { isBlocked } from '../../../lib/review/queue';
 import { representativeProposals } from '../../../lib/review/representative';
@@ -118,9 +125,35 @@ export default async function CommandCenterPage() {
     .filter((r) => now.getTime() - Date.parse(r.at) <= 24 * 3_600_000)
     .sort((a, b) => b.at.localeCompare(a.at));
 
+  // The "Shortlist for every order" promise. Orders are samples until a job-order service records
+  // when each order's first shortlist went out.
+  const orders = representativeOrders(now, FIRM_TIME_ZONE);
+  const promise = scorecard(orders, FIRM_TIME_ZONE, now);
+  const openOrders = orders
+    .map((o) => ({
+      ...o,
+      state: promiseState(o, FIRM_TIME_ZONE, now),
+      dueAt: shortlistDueBy(o.openedAt, FIRM_TIME_ZONE),
+    }))
+    .filter((o) => o.state !== 'met')
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+
   const agentName = new Map(representativeAgents().map((a) => [a.id, a.name]));
 
   const attention = attentionList(
+    openOrders
+      .filter((o) => o.state === 'missed' || o.state === 'at-risk')
+      .map(
+        (o): Attention => ({
+          id: `promise-${o.id}`,
+          tone: 'danger',
+          title: `Shortlist ${o.state === 'missed' ? 'missed' : 'due soon'}: ${o.title} for ${o.client}`,
+          detail: `${timeLeft(o.dueAt, now)} on the one-business-day promise. Due ${clock(o.dueAt, FIRM_TIME_ZONE)}.`,
+          href: o.href,
+          at: o.dueAt,
+          sample: true,
+        }),
+      ),
     disconnected(representativeConnections(ago)).map(
       (c): Attention => ({
         id: `conn-${c.id}`,
@@ -181,6 +214,7 @@ export default async function CommandCenterPage() {
     { label: 'submittals', live: liveSubmittals !== null },
     { label: 'placements', live: livePlacements !== null },
     { label: 'agent activity', live: false },
+    { label: 'order promise', live: false },
   ]);
 
   return (
@@ -288,6 +322,85 @@ export default async function CommandCenterPage() {
             href="/recruiter/placements"
           />
         </div>
+
+        <Card asChild>
+          <section aria-labelledby="promise-title" className="flex flex-col gap-3 p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="promise-title" className="font-display text-[22px] leading-7">
+                Shortlist promise this month
+                <span className="ml-2 rounded bg-info-soft px-1.5 py-0.5 align-middle text-caption font-medium text-info">
+                  Sample
+                </span>
+              </h2>
+              <p className="text-caption text-muted-foreground">
+                A ranked shortlist from your own vault within one business day of every new order.
+              </p>
+            </div>
+            <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+              <li>
+                <span className="font-semibold text-foreground tabular-nums">{promise.orders}</span>{' '}
+                new orders
+              </li>
+              <li>
+                <span className="font-semibold text-foreground tabular-nums">{promise.met}</span>{' '}
+                shortlisted in time
+              </li>
+              <li>
+                <span className="font-semibold text-foreground tabular-nums">{promise.open}</span>{' '}
+                on the clock
+              </li>
+              <li>
+                <span
+                  className={cn(
+                    'font-semibold tabular-nums',
+                    promise.missed ? 'text-danger' : 'text-foreground',
+                  )}
+                >
+                  {promise.missed}
+                </span>{' '}
+                missed
+              </li>
+            </ul>
+            {promise.nextMonthFree ? (
+              <p role="status" className="text-sm font-medium text-danger">
+                An order missed the promise, so next month is free for your firm.
+              </p>
+            ) : null}
+            {openOrders.length ? (
+              <ul className="divide-y divide-border">
+                {openOrders.map((o) => (
+                  <li key={o.id}>
+                    <Link
+                      href={o.href}
+                      prefetch={false}
+                      className="flex flex-wrap items-baseline justify-between gap-2 rounded-md py-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="min-w-0 text-sm">
+                        <span className="font-medium">{o.title}</span>
+                        <span className="text-muted-foreground"> · {o.client}</span>
+                      </span>
+                      <span
+                        className={cn(
+                          'text-caption font-semibold tabular-nums',
+                          o.state === 'on-track' ? 'text-muted-foreground' : 'text-danger',
+                        )}
+                      >
+                        {o.state === 'missed'
+                          ? 'Missed · '
+                          : o.state === 'at-risk'
+                            ? 'At risk · '
+                            : ''}
+                        {timeLeft(o.dueAt, now)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Every new order has its shortlist.</p>
+            )}
+          </section>
+        </Card>
 
         <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card asChild>
