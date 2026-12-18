@@ -36,6 +36,27 @@ import {
   type Capability,
   type FirmPolicy,
 } from '../../lib/agents/agents';
+import {
+  AI_EMPLOYEES,
+  EMPLOYEE_LIMIT,
+  EMPLOYEE_STATUS_LABEL,
+  employeeAgents,
+  employeeAutonomy,
+  employeeStatus,
+  employeeWeek,
+  setEmployeeState,
+  type EmployeeStatus,
+} from '../../lib/agents/employees';
+
+const STATUS_CLASS: Record<EmployeeStatus, string> = {
+  working: 'bg-success-soft text-success',
+  'partly-paused': 'bg-warning-soft text-warning',
+  paused: 'bg-warning-soft text-warning',
+  'not-set-up': 'bg-muted text-muted-foreground',
+};
+
+const isOpen = (cap: Capability, policy: FirmPolicy) =>
+  capabilityState(cap, policy).kind === 'open';
 
 const SCHEDULES = [
   'Nightly 2:00 AM',
@@ -102,6 +123,124 @@ export function AgentsBoard({
           agents and runs are samples and changes here are not stored.
         </p>
       ) : null}
+
+      <section aria-labelledby="employees-title" className="flex flex-col gap-3">
+        <div>
+          <h2 id="employees-title" className="font-display text-[22px] leading-7">
+            Your AI Employees
+          </h2>
+          <p className="text-caption text-muted-foreground">{EMPLOYEE_LIMIT}</p>
+        </div>
+        <div className="grid gap-5 lg:grid-cols-2">
+          {AI_EMPLOYEES.map((e) => {
+            const own = employeeAgents(e, agents);
+            const status = employeeStatus(e, agents, states);
+            const week = employeeWeek(e, runs, at);
+            const auto = employeeAutonomy(e, agents, enabled, policy, isOpen);
+            const allPaused = status === 'paused';
+            return (
+              <Card asChild key={e.id}>
+                <article
+                  aria-labelledby={`${e.id}-name`}
+                  className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 id={`${e.id}-name`} className="text-lg font-semibold">
+                        {e.name}
+                      </h3>
+                      <p className="text-sm text-muted-foreground">{e.role}</p>
+                    </div>
+                    <span
+                      className={cn(
+                        'rounded-sm px-2 py-0.5 text-caption font-semibold',
+                        STATUS_CLASS[status],
+                      )}
+                    >
+                      {EMPLOYEE_STATUS_LABEL[status]}
+                    </span>
+                  </div>
+                  <p className="text-sm">{e.promise}</p>
+                  <dl className="grid grid-cols-3 gap-3 text-sm">
+                    <div>
+                      <dt className="text-caption text-muted-foreground">Runs this week</dt>
+                      <dd className="font-display text-xl tabular-nums">{week.runs}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-caption text-muted-foreground">Failed</dt>
+                      <dd
+                        className={cn(
+                          'font-display text-xl tabular-nums',
+                          week.failed > 0 && 'text-danger',
+                        )}
+                      >
+                        {week.failed}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-caption text-muted-foreground">AI cost</dt>
+                      <dd className="font-display text-xl tabular-nums">
+                        {formatCost(week.costCents)}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-sm">
+                    <span className="font-semibold">Without asking: </span>
+                    {auto.length
+                      ? auto.map((c) => CAPABILITY_LABEL[c].toLowerCase()).join(', ')
+                      : 'nothing, it only drafts'}
+                  </p>
+                  <div>
+                    <p className="mb-1 text-caption text-muted-foreground">Runs these agents</p>
+                    <ul className="flex flex-wrap gap-2">
+                      {own.map((a) => (
+                        <li key={a.id}>
+                          <button
+                            type="button"
+                            aria-pressed={a.id === agent.id}
+                            onClick={() => {
+                              setSelectedId(a.id);
+                              setAnnounce('');
+                            }}
+                            className={cn(
+                              'min-h-target rounded-md border border-border px-3 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              a.id === agent.id && 'bg-muted font-semibold',
+                              (states[a.id] ?? a.state) === 'paused' && 'text-muted-foreground',
+                            )}
+                          >
+                            {a.name.replace(/ agent$/, '')}
+                            {(states[a.id] ?? a.state) === 'paused' ? ' (paused)' : ''}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button asChild variant="outline" className="min-h-target">
+                      <a href={`/recruiter/agents/hire/${e.id}`}>Set up {e.name}</a>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className="min-h-target"
+                      disabled={!own.length}
+                      onClick={() => {
+                        setStates((s) => setEmployeeState(e, s, allPaused ? 'running' : 'paused'));
+                        setAnnounce(
+                          allPaused
+                            ? `${e.name} resumed.`
+                            : `${e.name} paused. None of its agents will run until you resume it.`,
+                        );
+                      }}
+                    >
+                      {allPaused ? `Resume ${e.name}` : `Pause ${e.name}`}
+                    </Button>
+                  </div>
+                </article>
+              </Card>
+            );
+          })}
+        </div>
+      </section>
 
       <Card asChild>
         <section aria-label="Your agents" className="overflow-x-auto">
