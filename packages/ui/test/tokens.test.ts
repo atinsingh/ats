@@ -55,9 +55,9 @@ for (const [name, theme] of Object.entries(themes)) {
   });
 }
 
-test('ink is the human decision and indigo is the agent', () => {
+test('brand ink is the human decision and indigo is the agent', () => {
   for (const theme of [light, dark]) {
-    assert.match(theme.primary, /^zinc-/);
+    assert.match(theme.primary, /^(aubergine|cream)-/);
     assert.match(theme.agent, /^indigo-/);
     assert.doesNotMatch(theme['primary-foreground'], /^indigo-/);
   }
@@ -78,13 +78,19 @@ test('touch targets are at least 44px', () => {
   assert.ok(control.md >= 44 && control.lg >= 44 && control.target >= 44);
 });
 
-test('motion lasts 200 to 300ms', () => {
-  for (const v of Object.values(duration)) assert.ok(v >= 200 && v <= 300, `${v}ms`);
+// IATS-257 motion rules: control feedback 90-130ms, menus and rows 150-200ms, panes 200-260ms.
+test('motion durations stay inside their bands', () => {
+  assert.ok(duration.fast >= 90 && duration.fast <= 130, `fast ${duration.fast}ms`);
+  assert.ok(duration.base >= 150 && duration.base <= 200, `base ${duration.base}ms`);
+  assert.ok(duration.slow >= 200 && duration.slow <= 260, `slow ${duration.slow}ms`);
+  // The citation highlight is a hold-then-fade, not a movement; keep it brief.
+  assert.ok(duration.emphasis >= 800 && duration.emphasis <= 2000, `emphasis ${duration.emphasis}ms`);
 });
 
-test('type uses weights 400, 500 and 600 and nothing under 12px', () => {
-  for (const [name, [size, , weight]] of Object.entries(typeScale)) {
-    assert.ok([400, 500, 600].includes(weight), `${name} weight ${weight}`);
+test('type uses weights 400 to 600, 700 only for display headings, nothing under 12px', () => {
+  for (const [name, [size, , weight, , family]] of Object.entries(typeScale)) {
+    const allowed = family === 'display' ? [400, 500, 600, 700] : [400, 500, 600];
+    assert.ok(allowed.includes(weight), `${name} weight ${weight}`);
     assert.ok(size >= 12, `${name} size ${size}`);
   }
 });

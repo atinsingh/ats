@@ -20,6 +20,16 @@ import {
   sortApplicants,
 } from '../../../../../lib/applicants/applicants';
 import { trustText, type FitResult } from '../../../../../lib/vault/vault';
+import {
+  Badge,
+  Card,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,19 +97,48 @@ export default async function JobApplicationsPage({
   // Names, Fit and Trust for every applicant in one call (IATS-221). Advice only: a failure leaves
   // the board as it was, and nobody is hidden or moved out of their stage.
   let fits = new Map<string, FitResult>();
-  const fitReq = job ? applicantsFitRequest(job.skills, job.experienceMinYears ?? null, apps) : null;
+  const fitReq = job
+    ? applicantsFitRequest(job.skills, job.experienceMinYears ?? null, apps)
+    : null;
   if (fitReq && cfg.candidateServiceUrl) {
     try {
-      const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/fit/candidates`, {
-        method: 'POST',
-        headers: { ...cfg.headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify(fitReq),
-        cache: 'no-store',
-      });
+      const res = await fetch(
+        `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/fit/candidates`,
+        {
+          method: 'POST',
+          headers: { ...cfg.headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(fitReq),
+          cache: 'no-store',
+        },
+      );
       if (res.ok) fits = fitsById((await res.json()) as FitResult[]);
     } catch {
       // Candidate service unreachable: show the board without names, Fit or Trust.
     }
+  }
+  // A score from an unreadable resume says nothing about the person (IATS-257 Fit audit): show
+  // "Resume not read" and "Trust: not checked" instead of a 0 and "no flags".
+  const unread = new Set<string>();
+  if (cfg.candidateServiceUrl && apps.length) {
+    try {
+      const res = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/summaries`, {
+        method: 'POST',
+        headers: { ...cfg.headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...new Set(apps.map((a) => a.candidateProfileId))].slice(0, 500) }),
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        for (const c of (await res.json()) as Array<{ id: string; parserStatus: string | null }>) {
+          if (c.parserStatus !== 'PARSED') unread.add(c.id);
+        }
+      }
+    } catch {
+      // Leave the labels as they are; the review workspace shows the unreadable state itself.
+    }
+  }
+  for (const idUnread of unread) {
+    const f = fits.get(idUnread);
+    if (f) fits.set(idUnread, { ...f, trustLevel: null, missingInformation: ['Fit not measured: the resume could not be read', ...f.missingInformation] });
   }
   apps = sortApplicants(apps, fits, view === 'list' ? sort : 'newest');
 
@@ -108,6 +147,13 @@ export default async function JobApplicationsPage({
       title={`Applicants — ${job?.title ?? id}`}
       subtitle={`${apps.length} candidate${apps.length === 1 ? '' : 's'}`}
       actions={
+        <div className="flex items-center gap-2">
+        <Link
+          href={`/recruiter/applications?job=${id}`}
+          className="inline-flex h-control-sm items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Review applications
+        </Link>
         <div className="flex gap-1 rounded-full border border-border bg-card p-1">
           <Link
             href={`/recruiter/jobs/${id}/applications?view=kanban`}
@@ -130,6 +176,7 @@ export default async function JobApplicationsPage({
             List
           </Link>
         </div>
+        </div>
       }
     >
       {error ? <ErrorBanner message={error} /> : null}
@@ -146,7 +193,8 @@ export default async function JobApplicationsPage({
       )}
       {fits.size > 0 ? (
         <p className="mt-3 text-xs text-muted-foreground">
-          Fit and Trust are suggestions from the resume text, not decisions. A person decides who moves forward.
+          Fit and Trust are suggestions from the resume text, not decisions. A person decides who
+          moves forward.
         </p>
       ) : null}
     </RecruiterShell>
@@ -160,6 +208,11 @@ const TONE: Record<'danger' | 'warning' | 'muted' | 'ok', string> = {
   ok: 'bg-success-soft text-success',
 };
 
+/** Every "review" entry point opens the same workspace, on this application. */
+function reviewHref(a: ApplicationDetail): string {
+  return `/recruiter/applications?job=${a.jobId}&view=active&app=${a.id}`;
+}
+
 function applicantName(a: ApplicationDetail, f: FitResult | undefined): string {
   return f?.fullName?.trim() || `Candidate ${a.candidateProfileId.slice(0, 8)}`;
 }
@@ -167,7 +220,7 @@ function applicantName(a: ApplicationDetail, f: FitResult | undefined): string {
 function TrustChip({ f }: { f: FitResult | undefined }) {
   if (!f) return null;
   const t = trustText(f.trustLevel);
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[t.tone]}`}>{t.label}</span>;
+  return <Badge className={TONE[t.tone]}>{t.label}</Badge>;
 }
 
 function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<string, FitResult> }) {
@@ -186,31 +239,33 @@ function KanbanBoard({ apps, fits }: { apps: ApplicationDetail[]; fits: Map<stri
               <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {stage.replace('_', ' ').toLowerCase()}
               </h2>
-              <span className="rounded-full bg-card px-2 py-0.5 text-xs font-medium text-foreground">
-                {stageApps.length}
-              </span>
+              <Badge variant="outline">{stageApps.length}</Badge>
             </header>
             <ul className="space-y-2 overflow-y-auto pr-1" role="list">
               {stageApps.map((a) => (
                 <li key={a.id}>
-                  <Link
-                    href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
-                    className="block rounded-xl border border-border bg-card p-3 shadow-sm hover:shadow-md"
-                  >
-                    <p className="text-sm font-medium text-foreground">
-                      {applicantName(a, fits.get(a.candidateProfileId))}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Applied {new Date(a.appliedAt).toLocaleDateString()}
-                    </p>
-                    {fitLine(fits.get(a.candidateProfileId)) ? (
-                      <p className="mt-1 text-xs text-foreground">{fitLine(fits.get(a.candidateProfileId))}</p>
-                    ) : null}
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      <StatusPill status={a.status} />
-                      <TrustChip f={fits.get(a.candidateProfileId)} />
-                    </div>
-                  </Link>
+                  <Card asChild>
+                    <Link
+                      href={reviewHref(a)}
+                      className="block p-3 hover:shadow-md"
+                    >
+                      <p className="text-sm font-medium text-foreground">
+                        {applicantName(a, fits.get(a.candidateProfileId))}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Applied {new Date(a.appliedAt).toLocaleDateString()}
+                      </p>
+                      {fitLine(fits.get(a.candidateProfileId)) ? (
+                        <p className="mt-1 text-xs text-foreground">
+                          {fitLine(fits.get(a.candidateProfileId))}
+                        </p>
+                      ) : null}
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        <StatusPill status={a.status} />
+                        <TrustChip f={fits.get(a.candidateProfileId)} />
+                      </div>
+                    </Link>
+                  </Card>
                 </li>
               ))}
             </ul>
@@ -233,12 +288,12 @@ function ApplicantsTable({
   sort: 'fit' | 'newest';
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-      <table className="min-w-full divide-y divide-slate-200 text-sm">
-        <thead className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          <tr>
-            <th className="px-4 py-3">Candidate</th>
-            <th className="px-4 py-3">
+    <Card className="overflow-hidden">
+      <Table className="min-w-full">
+        <TableHeader className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <TableRow>
+            <TableHead className="px-4 py-3">Candidate</TableHead>
+            <TableHead className="px-4 py-3">
               <Link
                 href={`/recruiter/jobs/${jobId}/applications?view=list&sort=${sort === 'fit' ? 'newest' : 'fit'}`}
                 className="hover:underline"
@@ -246,49 +301,51 @@ function ApplicantsTable({
               >
                 Fit {sort === 'fit' ? '↓' : ''}
               </Link>
-            </th>
-            <th className="px-4 py-3">Trust</th>
-            <th className="px-4 py-3">Source</th>
-            <th className="px-4 py-3">Applied</th>
-            <th className="px-4 py-3">Status</th>
-            <th className="px-4 py-3" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
+            </TableHead>
+            <TableHead className="px-4 py-3">Trust</TableHead>
+            <TableHead className="px-4 py-3">Source</TableHead>
+            <TableHead className="px-4 py-3">Applied</TableHead>
+            <TableHead className="px-4 py-3">Status</TableHead>
+            <TableHead className="px-4 py-3" />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {apps.map((a) => (
-            <tr key={a.id} className="hover:bg-muted">
-              <td className="px-4 py-3">
+            <TableRow key={a.id} className="hover:bg-muted">
+              <TableCell className="px-4 py-3">
                 <Link
                   href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
                   className="font-medium text-foreground hover:underline"
                 >
                   {applicantName(a, fits.get(a.candidateProfileId))}
                 </Link>
-              </td>
-              <td className="px-4 py-3 text-foreground">{fitLine(fits.get(a.candidateProfileId)) ?? '—'}</td>
-              <td className="px-4 py-3">
+              </TableCell>
+              <TableCell className="px-4 py-3 text-foreground">
+                {fitLine(fits.get(a.candidateProfileId)) ?? (fits.get(a.candidateProfileId)?.missingInformation[0]?.startsWith('Fit not measured: the resume') ? 'Resume not read' : '—')}
+              </TableCell>
+              <TableCell className="px-4 py-3">
                 <TrustChip f={fits.get(a.candidateProfileId)} />
-              </td>
-              <td className="px-4 py-3 text-foreground">{a.source ?? '—'}</td>
-              <td className="px-4 py-3 text-foreground">
+              </TableCell>
+              <TableCell className="px-4 py-3 text-foreground">{a.source ?? '—'}</TableCell>
+              <TableCell className="px-4 py-3 text-foreground">
                 {new Date(a.appliedAt).toLocaleDateString()}
-              </td>
-              <td className="px-4 py-3">
+              </TableCell>
+              <TableCell className="px-4 py-3">
                 <StatusPill status={a.status} />
-              </td>
-              <td className="px-4 py-3 text-right">
+              </TableCell>
+              <TableCell className="px-4 py-3 text-right">
                 <Link
-                  href={`/recruiter/candidates/${a.candidateProfileId}?app=${a.id}`}
+                  href={reviewHref(a)}
                   className="text-sm font-medium text-foreground hover:underline"
                 >
                   Review →
                 </Link>
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+    </Card>
   );
 }
 

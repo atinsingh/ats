@@ -66,3 +66,18 @@ test('name matches rank before headline or email matches', () => {
     ['b', 'a'],
   );
 });
+
+test('sameNameOthers flags people who share a name, ignoring case and accents', async () => {
+  const { sameNameOthers } = await import('../src/lib/candidates/search.ts');
+  const m = sameNameOthers([
+    { id: '1', fullName: 'Alex Chen', email: 'a@x.test' },
+    { id: '2', fullName: 'alex  chen', email: 'b@x.test' },
+    { id: '3', fullName: 'Zoë Roy', email: 'c@x.test' },
+    { id: '4', fullName: 'Zoe Roy', email: 'd@x.test' },
+    { id: '5', fullName: 'Sam Li', email: 'e@x.test' },
+  ]);
+  assert.equal(m.get('1'), 1);
+  assert.equal(m.get('2'), 1);
+  assert.equal(m.get('3'), 1);
+  assert.equal(m.has('5'), false);
+});

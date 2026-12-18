@@ -26,7 +26,6 @@ export default function SettingsPage() {
 
   return (
     <RecruiterShell
-      hideNewJob
       title="Settings and connections"
       subtitle="Where agents can work on your behalf, and what still needs your approval."
     >

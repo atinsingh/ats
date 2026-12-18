@@ -1,4 +1,4 @@
-import { control, duration, easing, fonts, radius, semanticNames } from './src/tokens.ts';
+import { control, density, duration, easing, fonts, radius, semanticNames } from './src/tokens.ts';
 
 /**
  * Tailwind preset for every Insyght app. Use it with the stylesheet:
@@ -38,9 +38,15 @@ const preset = {
         control: `${control.md}px`,
         'control-sm': `${control.sm}px`,
         'control-lg': `${control.lg}px`,
+        row: `${density.compact}px`,
+        'row-comfortable': `${density.comfortable}px`,
       },
-      width: { control: `${control.md}px` },
-      minHeight: { target: `${control.target}px` },
+      width: { control: `${control.md}px`, 'control-sm': `${control.sm}px` },
+      minHeight: {
+        target: `${control.target}px`,
+        control: `${control.md}px`,
+        'control-sm': `${control.sm}px`,
+      },
       minWidth: { target: `${control.target}px` },
       boxShadow: { card: 'var(--shadow-card)', raised: 'var(--shadow-raised)' },
       transitionDuration: {
@@ -48,10 +54,13 @@ const preset = {
         fast: `${duration.fast}ms`,
         base: `${duration.base}ms`,
         slow: `${duration.slow}ms`,
+        emphasis: `${duration.emphasis}ms`,
       },
       transitionTimingFunction: {
         DEFAULT: easing.standard,
         standard: easing.standard,
+        enter: easing.enter,
+        exit: easing.exit,
         spring: easing.spring,
       },
       scale: { press: '0.98' },

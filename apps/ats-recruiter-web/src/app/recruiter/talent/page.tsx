@@ -70,7 +70,6 @@ export default async function TalentSearchPage() {
   const live = await loadTalent(cfg, localDay(new Date(), FIRM_TIME_ZONE));
   return (
     <RecruiterShell
-      hideNewJob
       title="Talent search"
       subtitle="Search strings written from the job's must-haves, one per source. Your own database runs first: most placements come from people a firm already knows."
     >

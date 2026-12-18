@@ -24,6 +24,7 @@ import { approvedEmails, type ApprovedEmail } from '../../../../lib/m365/m365';
 import { CallNotes } from './call-notes';
 import { ApprovedEmails } from './send-email';
 import { ApplicationStatusActions } from './status-actions';
+import { Button, Card } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -136,6 +137,36 @@ export default async function CandidateDetailPage({
       identity = null;
     }
   }
+  // Resume text and the job's title come from the same server-side, firm-scoped calls the review
+  // workspace uses (IATS-257). Each can fail on its own without hiding the profile.
+  type ResumeText = { fileName: string | null; parserStatus: string | null; text: string | null };
+  let resume: ResumeText | null = null;
+  let resumeProblem: string | null = null;
+  try {
+    const r = await fetch(
+      `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/${encodeURIComponent(id)}/resume`,
+      { headers: cfg.headers, cache: 'no-store' },
+    );
+    if (r.ok) resume = (await r.json()) as ResumeText;
+    else if (r.status !== 404) resumeProblem = 'The resume could not be loaded.';
+  } catch {
+    resumeProblem = 'The resume could not be loaded.';
+  }
+  let jobTitle = application?.jobTitle ?? null;
+  if (application && !jobTitle && cfg.jobServiceUrl) {
+    try {
+      const r = await fetch(
+        `${cfg.jobServiceUrl.replace(/\/$/, '')}/api/v1/jobs/${encodeURIComponent(application.jobId)}`,
+        { headers: cfg.headers, cache: 'no-store' },
+      );
+      if (r.ok) jobTitle = ((await r.json()) as { title?: string }).title ?? null;
+    } catch {
+      /* fall back below */
+    }
+  }
+  const reviewHref = application
+    ? `/recruiter/applications?job=${application.jobId}&view=active&app=${application.id}`
+    : null;
 
   if (!candidate) {
     return (
@@ -154,13 +185,19 @@ export default async function CandidateDetailPage({
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {application ? <StatusPill status={application.status} /> : null}
+          {reviewHref ? (
+            <Button asChild size="sm">
+              <Link href={reviewHref}>Review application</Link>
+            </Button>
+          ) : null}
           {application && (application.status === 'OFFERED' || application.status === 'HIRED') ? (
-            <Link
-              href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}`}
-              className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
-            >
-              Background check
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link
+                href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}`}
+              >
+                Background check
+              </Link>
+            </Button>
           ) : null}
           {application && canOfferIdentityCheck(application.status) && !identity?.active ? (
             <Link
@@ -172,26 +209,25 @@ export default async function CandidateDetailPage({
           ) : null}
           {application ? (
             <>
-              <Link
-                href={`/recruiter/interviews/offer?application=${application.id}&candidate=${candidate.id}`}
-                className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
-              >
-                Offer interview times
-              </Link>
-              <Link
-                href={`/recruiter/interviews/debrief?application=${application.id}&candidate=${candidate.id}`}
-                className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
-              >
-                Interview debrief
-              </Link>
+              <Button asChild variant="outline" size="sm">
+                <Link
+                  href={`/recruiter/interviews/offer?application=${application.id}&candidate=${candidate.id}`}
+                >
+                  Offer interview times
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link
+                  href={`/recruiter/interviews/debrief?application=${application.id}&candidate=${candidate.id}`}
+                >
+                  Interview debrief
+                </Link>
+              </Button>
             </>
           ) : null}
-          <Link
-            href={`/recruiter/privacy?candidate=${candidate.id}`}
-            className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
-          >
-            Privacy request
-          </Link>
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/recruiter/privacy?candidate=${candidate.id}`}>Privacy request</Link>
+          </Button>
         </div>
       }
     >
@@ -200,14 +236,14 @@ export default async function CandidateDetailPage({
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
         <div className="space-y-6">
           {application && cfg.applicationServiceUrl ? (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+            <Card className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">Current application</h2>
                 <Link
-                  href={`/recruiter/jobs/${application.jobId}/applications`}
+                  href={reviewHref ?? '#'}
                   className="text-sm text-muted-foreground hover:underline"
                 >
-                  View pipeline →
+                  Open in the review queue →
                 </Link>
               </div>
               {identity ? (
@@ -228,7 +264,7 @@ export default async function CandidateDetailPage({
                   href={`/recruiter/jobs/${application.jobId}`}
                   className="font-medium text-foreground hover:underline"
                 >
-                  {application.jobTitle ?? application.jobId}
+                  {jobTitle ?? 'This job'}
                 </Link>
               </p>
               {application.coverLetterText ? (
@@ -247,7 +283,7 @@ export default async function CandidateDetailPage({
                   current={application.status}
                 />
               </div>
-            </div>
+            </Card>
           ) : null}
 
           {cfg.applicationServiceUrl ? (
@@ -300,7 +336,7 @@ export default async function CandidateDetailPage({
         </div>
 
         <aside className="space-y-6">
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <Card className="p-5">
             <h2 className="text-base font-semibold">Profile</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <Row label="Email" value={candidate.email} />
@@ -322,14 +358,36 @@ export default async function CandidateDetailPage({
               />
               <Row label="Searchable" value={candidate.consentSearchable ? 'Yes' : 'No'} />
             </dl>
-          </div>
+          </Card>
 
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <Card className="p-5">
             <h2 className="text-base font-semibold">Resume</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Resumes load via the candidate-service detail endpoint. Wire the viewer next.
-            </p>
-          </div>
+            {resume?.text && resume.parserStatus === 'PARSED' ? (
+              <>
+                <p className="mt-1 text-xs text-muted-foreground">{resume.fileName}</p>
+                <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap font-sans text-sm text-foreground">
+                  {resume.text}
+                </pre>
+                {reviewHref ? (
+                  <Link
+                    href={reviewHref}
+                    className="mt-2 inline-block text-sm font-medium text-foreground hover:underline"
+                  >
+                    Check it against the job’s requirements →
+                  </Link>
+                ) : null}
+              </>
+            ) : resume ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {resume.fileName ?? 'The file'} could not be read, so its text is not shown and
+                nothing was checked. Ask the candidate for a text-based copy.
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {resumeProblem ?? 'No resume on file.'}
+              </p>
+            )}
+          </Card>
         </aside>
       </div>
     </RecruiterShell>
@@ -338,10 +396,10 @@ export default async function CandidateDetailPage({
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+    <Card className="p-5">
       <h2 className="text-base font-semibold">{title}</h2>
       <div className="mt-3">{children}</div>
-    </div>
+    </Card>
   );
 }
 

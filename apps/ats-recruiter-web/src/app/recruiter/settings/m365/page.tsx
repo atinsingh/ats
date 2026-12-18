@@ -60,7 +60,6 @@ export default async function M365Page({
 
   return (
     <RecruiterShell
-      hideNewJob
       title="Microsoft 365 mailbox"
       subtitle="Send approved candidate emails from your own Outlook mailbox, and see interviewers' free and busy times when scheduling."
     >

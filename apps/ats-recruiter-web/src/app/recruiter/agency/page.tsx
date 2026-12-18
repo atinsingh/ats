@@ -63,7 +63,6 @@ export default async function AgencyPage() {
 
   return (
     <RecruiterShell
-      hideNewJob
       title="Agency view"
       subtitle="The firm's view across desks this week: how each desk is doing, the AI policy every desk works inside, and what needs a manager."
     >

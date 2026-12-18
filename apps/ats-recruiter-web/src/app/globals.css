@@ -12,3 +12,25 @@ body {
 body {
   @apply bg-background font-sans text-foreground antialiased;
 }
+
+/* IATS-257 motion. Durations and easing come from the tokens; reduced motion collapses them. */
+@keyframes shell-in {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: none; }
+}
+/* A cited passage keeps a static highlight; the brief emphasis is an overlay that only fades. */
+@keyframes cite-pulse {
+  0%, 35% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.cite-pulse { animation: cite-pulse var(--duration-emphasis) var(--ease-standard) both; }
+@keyframes status-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+.status-in { animation: status-in var(--duration-base) var(--ease-enter) both; }
+@keyframes pane-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.pane-in { animation: pane-in var(--duration-base) var(--ease-enter) both; }

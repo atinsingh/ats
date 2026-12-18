@@ -3,7 +3,20 @@
 import Link from 'next/link';
 
 import { useMemo, useState } from 'react';
-import { Button, Icon, cn } from '@jobocate/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  cn,
+  Icon,
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
 import {
   commonFree,
@@ -37,6 +50,15 @@ interface Meeting {
   minutes: number;
   medium: string;
   panel: string[];
+}
+
+/** "Toronto time (EST)" style label, so nobody proposes a time in the wrong zone. */
+function zoneLabel(timeZone: string, at: Date): string {
+  const short =
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' })
+      .formatToParts(at)
+      .find((p) => p.type === 'timeZoneName')?.value ?? timeZone;
+  return `${(timeZone.split('/').pop() ?? timeZone).replace(/_/g, ' ')} time (${short})`;
 }
 
 export function InterviewsBoard({
@@ -93,161 +115,9 @@ export function InterviewsBoard({
         {announce}
       </p>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
-          <section
-            aria-labelledby="finder-title"
-            className="flex flex-col gap-4 rounded-xl bg-card p-5 shadow-card sm:p-6"
-          >
-            <span className="self-start rounded-sm bg-agent-soft px-2 py-0.5 text-caption font-semibold text-agent-foreground">
-              Times found by the Scheduling agent
-            </span>
-            <h2 id="finder-title" className="font-display text-[22px] leading-7">
-              Find a time: {meeting.title}
-            </h2>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] text-sm">
-                <caption className="sr-only">
-                  Times everyone can make are buttons; other cells name who is busy.
-                </caption>
-                <thead>
-                  <tr className="text-caption text-muted-foreground">
-                    <td />
-                    {days.map((d) => (
-                      <th key={d} scope="col" className="px-1 pb-2 text-left font-semibold">
-                        {formatDay(d)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {grid.map((row) => (
-                    <tr key={row[0]!.time}>
-                      <th
-                        scope="row"
-                        className="whitespace-nowrap pr-2 text-left text-caption font-semibold text-muted-foreground"
-                      >
-                        {formatTime(row[0]!.time)}
-                      </th>
-                      {row.map((c) => {
-                        const key = slotKey(c);
-                        const isPicked = picked !== null && slotKey(picked) === key;
-                        const open = !c.past && c.busy.length === 0;
-                        return (
-                          <td key={key} className="p-1">
-                            {open ? (
-                              <button
-                                type="button"
-                                aria-pressed={isPicked}
-                                aria-label={`${formatSlot(c)}, everyone free`}
-                                disabled={Boolean(proposed)}
-                                onClick={() => setPicked(c)}
-                                className={cn(
-                                  'min-h-target w-full rounded-md px-2 text-caption font-semibold transition-colors duration-fast',
-                                  isPicked
-                                    ? 'bg-primary text-primary-foreground'
-                                    : 'bg-success-soft text-success hover:bg-success-soft/70',
-                                )}
-                              >
-                                {isPicked ? 'Chosen' : 'Free'}
-                              </button>
-                            ) : (
-                              <span className="flex min-h-target items-center px-2 text-caption text-muted-foreground">
-                                {c.past ? 'Past' : `Busy: ${c.busy.join(', ')}`}
-                              </span>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="text-caption text-muted-foreground">
-              {attendees.map((a) => `${a.name} (${a.source})`).join(', ')}. {meeting.minutes}{' '}
-              minutes, {meeting.medium}. {free.length} times work for everyone.
-            </p>
-
-            {proposed ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted px-4 py-3 text-sm">
-                <Icon name="check" />
-                <span className="flex-1">
-                  Proposed {picked ? formatSlot(picked) : ''}. The invite goes from your calendar
-                  once connected.
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-target"
-                  onClick={() => {
-                    setQueue(undo(queue));
-                    setAnnounce('Undone. Pick a time again.');
-                  }}
-                >
-                  Undo
-                </Button>
-              </div>
-            ) : proposal ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  className="min-h-target"
-                  onClick={() => {
-                    setQueue(decide(queue, proposal, { outcome: 'approved' }));
-                    setAnnounce(`Proposed ${formatSlot(picked!)}.`);
-                  }}
-                >
-                  {proposal.approveLabel}
-                </Button>
-              </div>
-            ) : (
-              <p className="text-sm text-danger">
-                No time works for everyone this week. Ask the panel for more availability.
-              </p>
-            )}
-          </section>
-
-          <section
-            aria-labelledby="feedback-title"
-            className="flex flex-col gap-3 rounded-xl bg-card p-5 shadow-card sm:p-6"
-          >
-            <h2 id="feedback-title" className="font-display text-[22px] leading-7">
-              Feedback: Tom B., round 1
-            </h2>
-            <p className="text-caption text-muted-foreground">
-              From {scorecard.by}, {scorecard.channel}. Shown as the client wrote it.
-            </p>
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">Overall</dt>
-              <dd className="font-semibold">{scorecard.overall}</dd>
-              {scorecard.scores.map((s) => (
-                <div key={s.area} className="contents">
-                  <dt className="text-muted-foreground">{s.area}</dt>
-                  <dd>
-                    <span
-                      className={cn('tabular-nums', s.score <= 2 && 'font-semibold text-warning')}
-                    >
-                      {s.score} of 5
-                    </span>
-                    {s.note ? <span className="text-muted-foreground"> · “{s.note}”</span> : null}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <blockquote className="border-l-2 border-border pl-4 text-sm">
-              {scorecard.comment}
-            </blockquote>
-            <p className="text-caption text-muted-foreground">
-              Average {summary.average} of 5.
-              {summary.gaps.length ? ` Probe next round: ${summary.gaps.join(', ')}.` : ''}
-            </p>
-          </section>
-        </div>
-
-        <section
-          aria-labelledby="week-title"
-          className="flex flex-col gap-3 self-start rounded-xl bg-card p-5 shadow-card sm:p-6"
-        >
+      {/* The booked week comes first; the time finder helps with the next one (outside review, packet 3). */}
+      <Card asChild>
+        <section aria-labelledby="week-title" className="flex flex-col gap-3 p-5 sm:p-6">
           <h2 id="week-title" className="font-display text-[22px] leading-7">
             This week
           </h2>
@@ -259,7 +129,10 @@ export function InterviewsBoard({
                 <li key={i.id} className="flex flex-col gap-1 py-3 first:pt-0">
                   <div className="flex items-start justify-between gap-2">
                     {liveAgenda ? (
-                      <Link href={`/recruiter/interviews/${i.id}`} className="text-sm font-medium hover:underline">
+                      <Link
+                        href={`/recruiter/interviews/${i.id}`}
+                        className="text-sm font-medium hover:underline"
+                      >
                         {i.title}
                       </Link>
                     ) : (
@@ -283,6 +156,169 @@ export function InterviewsBoard({
             </ol>
           )}
         </section>
+      </Card>
+      <div className="flex flex-col gap-5">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <Card asChild>
+            <section aria-labelledby="finder-title" className="flex flex-col gap-4 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="agent" className="rounded-sm text-caption font-semibold">
+                  Times found by the Scheduling agent
+                </Badge>
+                {representative ? (
+                  <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-caption font-medium text-info">
+                    Sample: calendars not connected
+                  </span>
+                ) : null}
+              </div>
+              <h2 id="finder-title" className="font-display text-[22px] leading-7">
+                Find a time: {meeting.title}
+              </h2>
+              <p className="-mt-2 text-caption text-muted-foreground">
+                Times in {zoneLabel(timeZone, at)}
+              </p>
+              <div className="overflow-x-auto">
+                <Table className="min-w-[520px]">
+                  <TableCaption className="sr-only">
+                    Times everyone can make are buttons; other cells name who is busy.
+                  </TableCaption>
+                  <TableHeader>
+                    <TableRow className="border-0 text-caption text-muted-foreground hover:bg-transparent">
+                      <TableCell />
+                      {days.map((d) => (
+                        <TableHead
+                          key={d}
+                          scope="col"
+                          className="px-1 pb-2 text-left font-semibold"
+                        >
+                          {formatDay(d)}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {grid.map((row) => (
+                      <TableRow key={row[0]!.time} className="border-0 hover:bg-transparent">
+                        <th
+                          scope="row"
+                          className="whitespace-nowrap pr-2 text-left text-caption font-semibold text-muted-foreground"
+                        >
+                          {formatTime(row[0]!.time)}
+                        </th>
+                        {row.map((c) => {
+                          const key = slotKey(c);
+                          const isPicked = picked !== null && slotKey(picked) === key;
+                          const open = !c.past && c.busy.length === 0;
+                          return (
+                            <TableCell key={key} className="p-1">
+                              {open ? (
+                                <button
+                                  type="button"
+                                  aria-pressed={isPicked}
+                                  aria-label={`${isPicked ? 'Chosen' : 'Free'}: ${formatSlot(c)}, everyone free`}
+                                  disabled={Boolean(proposed)}
+                                  onClick={() => setPicked(c)}
+                                  className={cn(
+                                    'min-h-target w-full rounded-md px-2 text-caption font-semibold transition-colors duration-fast',
+                                    isPicked
+                                      ? 'bg-primary text-primary-foreground'
+                                      : 'bg-success-soft text-success hover:bg-success-soft/70',
+                                  )}
+                                >
+                                  {isPicked ? 'Chosen' : 'Free'}
+                                </button>
+                              ) : (
+                                <span className="flex min-h-target items-center px-2 text-caption text-muted-foreground">
+                                  {c.past ? 'Past' : `Busy: ${c.busy.join(', ')}`}
+                                </span>
+                              )}
+                            </TableCell>
+                          );
+                        })}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <p className="text-caption text-muted-foreground">
+                {attendees.map((a) => `${a.name} (${a.source})`).join(', ')}. {meeting.minutes}{' '}
+                minutes, {meeting.medium}. {free.length} times work for everyone.
+              </p>
+
+              {proposed ? (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted px-4 py-3 text-sm">
+                  <Icon name="check" />
+                  <span className="flex-1">
+                    Proposed {picked ? formatSlot(picked) : ''}. The invite goes from your calendar
+                    once connected.
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-h-target"
+                    onClick={() => {
+                      setQueue(undo(queue));
+                      setAnnounce('Undone. Pick a time again.');
+                    }}
+                  >
+                    Undo
+                  </Button>
+                </div>
+              ) : proposal ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    className="min-h-target"
+                    onClick={() => {
+                      setQueue(decide(queue, proposal, { outcome: 'approved' }));
+                      setAnnounce(`Proposed ${formatSlot(picked!)}.`);
+                    }}
+                  >
+                    {proposal.approveLabel}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm text-danger">
+                  No time works for everyone this week. Ask the panel for more availability.
+                </p>
+              )}
+            </section>
+          </Card>
+
+          <Card asChild>
+            <section aria-labelledby="feedback-title" className="flex flex-col gap-3 p-5 sm:p-6">
+              <h2 id="feedback-title" className="font-display text-[22px] leading-7">
+                Feedback: Tom B., round 1
+              </h2>
+              <p className="text-caption text-muted-foreground">
+                From {scorecard.by}, {scorecard.channel}. Shown as the client wrote it.
+              </p>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                <dt className="text-muted-foreground">Overall</dt>
+                <dd className="font-semibold">{scorecard.overall}</dd>
+                {scorecard.scores.map((s) => (
+                  <div key={s.area} className="contents">
+                    <dt className="text-muted-foreground">{s.area}</dt>
+                    <dd>
+                      <span
+                        className={cn('tabular-nums', s.score <= 2 && 'font-semibold text-warning')}
+                      >
+                        {s.score} of 5
+                      </span>
+                      {s.note ? <span className="text-muted-foreground"> · “{s.note}”</span> : null}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <blockquote className="border-l-2 border-border pl-4 text-sm">
+                {scorecard.comment}
+              </blockquote>
+              <p className="text-caption text-muted-foreground">
+                Average {summary.average} of 5.
+                {summary.gaps.length ? ` Probe next round: ${summary.gaps.join(', ')}.` : ''}
+              </p>
+            </section>
+          </Card>
+        </div>
       </div>
     </div>
   );

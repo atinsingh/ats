@@ -44,7 +44,6 @@ export default async function VmsOrdersPage() {
 
   return (
     <RecruiterShell
-      hideNewJob
       title="VMS orders"
       subtitle="Requisitions from Beeline, SAP Fieldglass and VectorVMS, with the program's submit-by time, rate cap and submittal limit. A submittal that breaks a program rule is stopped before it reaches the client."
     >

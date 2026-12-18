@@ -21,7 +21,7 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
 
   if (!cfg.candidateServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <MissingConfig envName="NEXT_PUBLIC_CANDIDATE_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -48,14 +48,14 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
 
   if (!requests.data) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <ErrorBanner message={privacyFailureMessage(requests.status)} />
       </RecruiterShell>
     );
   }
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+    <RecruiterShell title={title} subtitle={subtitle}>
       {wanted && !person?.data ? <ErrorBanner message="That person was not found, so no request form is shown." /> : null}
       <PrivacyDesk
         baseUrl={cfg.browser.candidate}

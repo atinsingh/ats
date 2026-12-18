@@ -33,7 +33,6 @@ export default async function SubmittalsPage() {
   }
   return (
     <RecruiterShell
-      hideNewJob
       title="Submittals"
       subtitle="Everyone you have put forward, by client and status. A client silent for more than 3 business days is flagged for a follow-up."
     >

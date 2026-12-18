@@ -105,3 +105,18 @@ test('toCsv quotes, doubles quotes, and neutralises spreadsheet formulas', () =>
   assert.equal(formatDollars(1400), '$1,400');
   assert.equal(formatDollars(null), '–');
 });
+
+test('funnelStall names the last stage with people and the next empty one', async () => {
+  const { funnelStall } = await import('../src/lib/reports/reports.ts');
+  const s = (stage: string, count: number) => ({ stage, count });
+  assert.deepEqual(
+    funnelStall([s('Applied', 65), s('Reviewed', 33), s('Submitted', 0), s('Started', 0)]),
+    {
+      last: 'Reviewed',
+      count: 33,
+      next: 'Submitted',
+    },
+  );
+  assert.equal(funnelStall([s('Applied', 5), s('Started', 1)]), null);
+  assert.equal(funnelStall([s('Applied', 0), s('Started', 0)]), null);
+});

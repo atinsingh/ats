@@ -9,6 +9,7 @@ import {
 import { checkJobOrder, orderCheckSummary } from '../../../../lib/jobs/order-quality';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { JobActions } from './job-actions';
+import { Button, Card } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,24 +71,15 @@ export default async function JobDetailPage({
       subtitle={[job.department, composeLocation(job)].filter(Boolean).join(' · ')}
       actions={
         <>
-          <Link
-            href={`/recruiter/jobs/${job.id}/vault`}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
-          >
-            Find in your database
-          </Link>
-          <Link
-            href={`/recruiter/jobs/${job.id}/applications`}
-            className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
-          >
-            View applicants
-          </Link>
-          <Link
-            href={`/recruiter/jobs/${job.id}/interview-kits`}
-            className="rounded-md border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
-          >
-            Interview rounds
-          </Link>
+          <Button asChild>
+            <Link href={`/recruiter/jobs/${job.id}/vault`}>Find in your database</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href={`/recruiter/jobs/${job.id}/applications`}>View applicants</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href={`/recruiter/jobs/${job.id}/interview-kits`}>Interview rounds</Link>
+          </Button>
           <StatusPill status={job.status} />
         </>
       }
@@ -105,7 +97,7 @@ export default async function JobDetailPage({
           <Section title="Responsibilities">{job.responsibilities ?? <Empty />}</Section>
           <Section title="Qualifications">{job.qualifications ?? <Empty />}</Section>
           {job.skills && job.skills.length > 0 ? (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+            <Card className="p-5">
               <h2 className="text-base font-semibold">Skills</h2>
               <ul className="mt-3 flex flex-wrap gap-2">
                 {job.skills.map((s) => (
@@ -117,37 +109,36 @@ export default async function JobDetailPage({
                   </li>
                 ))}
               </ul>
-            </div>
+            </Card>
           ) : null}
         </div>
 
         <aside className="space-y-6">
-          <section
-            aria-label="Job order check"
-            className="rounded-xl border border-border bg-card p-5 shadow-sm"
-          >
-            <h2 className="text-base font-semibold">Job order check</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{orderCheckSummary(check)}</p>
-            {check.gaps.length ? (
-              <ul className="mt-3 space-y-3 text-sm">
-                {check.gaps.map((g) => (
-                  <li key={g.label}>
-                    <span
-                      className={
-                        g.tone === 'fix'
-                          ? 'rounded-sm bg-warning-soft px-2 py-0.5 text-caption font-semibold text-warning'
-                          : 'rounded-sm bg-info-soft px-2 py-0.5 text-caption font-semibold text-info'
-                      }
-                    >
-                      {g.label}
-                    </span>
-                    <p className="mt-1 text-foreground">{g.ask}</p>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </section>
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <Card asChild>
+            <section aria-label="Job order check" className="p-5">
+              <h2 className="text-base font-semibold">Job order check</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{orderCheckSummary(check)}</p>
+              {check.gaps.length ? (
+                <ul className="mt-3 space-y-3 text-sm">
+                  {check.gaps.map((g) => (
+                    <li key={g.label}>
+                      <span
+                        className={
+                          g.tone === 'fix'
+                            ? 'rounded-sm bg-warning-soft px-2 py-0.5 text-caption font-semibold text-warning'
+                            : 'rounded-sm bg-info-soft px-2 py-0.5 text-caption font-semibold text-info'
+                        }
+                      >
+                        {g.label}
+                      </span>
+                      <p className="mt-1 text-foreground">{g.ask}</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          </Card>
+          <Card className="p-5">
             <h2 className="text-base font-semibold">Details</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <Row label="Status" value={<StatusPill status={job.status} />} />
@@ -175,7 +166,7 @@ export default async function JobDetailPage({
                 value={job.publishedAt ? new Date(job.publishedAt).toLocaleDateString() : '—'}
               />
             </dl>
-          </div>
+          </Card>
           <JobActions
             apiBase={cfg.browser.job}
             tenantId={cfg.tenantId}
@@ -190,12 +181,12 @@ export default async function JobDetailPage({
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+    <Card className="p-5">
       <h2 className="text-base font-semibold">{title}</h2>
       <div className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
         {children}
       </div>
-    </div>
+    </Card>
   );
 }
 

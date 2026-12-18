@@ -24,7 +24,6 @@ export default async function InterviewsPage() {
   const live = await loadAgenda(cfg);
   return (
     <RecruiterShell
-      hideNewJob
       title="Interviews"
       subtitle="The agent finds times that suit the panel and the candidate. You confirm every first invite."
     >

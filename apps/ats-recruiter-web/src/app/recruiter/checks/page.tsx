@@ -26,7 +26,7 @@ export default async function ChecksPage({
 
   if (!cfg.applicationServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <MissingConfig envName="NEXT_PUBLIC_APPLICATION_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -50,7 +50,7 @@ export default async function ChecksPage({
   ]);
   if (!checks.data) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <ErrorBanner message={checksFailureMessage(checks.status)} />
       </RecruiterShell>
     );
@@ -72,7 +72,7 @@ export default async function ChecksPage({
   });
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+    <RecruiterShell title={title} subtitle={subtitle}>
       <ChecksDesk
         baseUrl={cfg.browser.application}
         tenantId={cfg.tenantId}

@@ -13,7 +13,7 @@ export default async function TrustReviewPage() {
 
   if (!cfg.candidateServiceUrl) {
     return (
-      <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+      <RecruiterShell title={title} subtitle={subtitle}>
         <MissingConfig envName="NEXT_PUBLIC_CANDIDATE_SERVICE_URL" />
       </RecruiterShell>
     );
@@ -44,7 +44,7 @@ export default async function TrustReviewPage() {
   }
 
   return (
-    <RecruiterShell hideNewJob title={title} subtitle={subtitle}>
+    <RecruiterShell title={title} subtitle={subtitle}>
       {outcomes ? <p className="mb-4 text-sm text-muted-foreground">{outcomes}</p> : null}
       {items ? <TrustReviewList baseUrl={cfg.browser.candidate} initial={items} /> : <ErrorBanner message={problem} />}
     </RecruiterShell>

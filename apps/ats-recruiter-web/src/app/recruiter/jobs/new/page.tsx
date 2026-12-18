@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export default async function NewJobPage() {
   const cfg = await readRecruiterConfig();
   return (
-    <RecruiterShell hideNewJob title="New job" subtitle="Save as draft, then publish when ready.">
+    <RecruiterShell title="New job" subtitle="Save as draft, then publish when ready.">
       {cfg.jobServiceUrl ? (
         <NewJobForm apiBase={cfg.browser.job} tenantId={cfg.tenantId} />
       ) : (

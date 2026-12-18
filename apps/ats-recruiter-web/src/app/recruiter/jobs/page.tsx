@@ -8,8 +8,28 @@ import {
   StatusPill,
 } from '../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
+import {
+  byWaiting,
+  daysAgo,
+  employmentLabel,
+  jobStats,
+  openFor,
+  type JobStats,
+} from '../../../lib/jobs/summary';
+import {
+  Button,
+  Card,
+  Input,
+  Label,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@jobocate/ui';
 
-type SP = { status?: string };
+type SP = { status?: string; q?: string };
 
 export const dynamic = 'force-dynamic';
 
@@ -45,24 +65,78 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
     }
   }
 
+  // Per-job counts from application-service; a job shows "–" when they can't be loaded.
+  const stats = new Map<string, JobStats>();
+  if (cfg.applicationServiceUrl && jobs.length) {
+    const apps = createJobocateClient({
+      baseUrl: cfg.applicationServiceUrl,
+      getTenantId: () => cfg.tenantId,
+      getAccessToken: () => cfg.accessToken,
+    });
+    await Promise.all(
+      jobs.map(async (j) => {
+        try {
+          stats.set(
+            j.id,
+            jobStats(await apps.recruiterApplications.listForJob(j.id, { limit: 500 })),
+          );
+        } catch {
+          /* leave this job without counts */
+        }
+      }),
+    );
+  }
+  const q = (sp.q ?? '').trim().slice(0, 80).toLowerCase();
+  const shown = byWaiting(
+    q
+      ? jobs.filter((j) =>
+          [j.title, j.department, j.location, composeLocation(j)]
+            .filter(Boolean)
+            .some((v) => v!.toLowerCase().includes(q)),
+        )
+      : jobs,
+    (j) => stats.get(j.id)?.needsReview ?? 0,
+  );
+  const now = new Date();
+  const waitingTotal = [...stats.values()].reduce((n, s) => n + s.needsReview, 0);
+
   return (
     <RecruiterShell
       title="Jobs"
-      subtitle="All jobs in your tenant."
+      subtitle={
+        waitingTotal
+          ? `${waitingTotal} ${waitingTotal === 1 ? 'person is' : 'people are'} waiting for review. Jobs with the most waiting come first.`
+          : 'Every job at your firm. Jobs with people waiting for review come first.'
+      }
       actions={
-        <Link
-          href="/recruiter/jobs/new"
-          className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
-        >
-          + New job
-        </Link>
+        <Button asChild>
+          <Link href="/recruiter/jobs/new">+ New job</Link>
+        </Button>
       }
     >
-      <div className="mb-4 flex flex-wrap gap-2">
-        <StatusFilterChip current={sp.status} value="" label="All" />
-        <StatusFilterChip current={sp.status} value="DRAFT" label="Draft" />
-        <StatusFilterChip current={sp.status} value="PUBLISHED" label="Published" />
-        <StatusFilterChip current={sp.status} value="CLOSED" label="Closed" />
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <nav aria-label="Job status" className="flex flex-wrap gap-2">
+          <StatusFilterChip current={sp.status} value="" label="All" q={sp.q} />
+          <StatusFilterChip current={sp.status} value="DRAFT" label="Draft" q={sp.q} />
+          <StatusFilterChip current={sp.status} value="PUBLISHED" label="Published" q={sp.q} />
+          <StatusFilterChip current={sp.status} value="CLOSED" label="Closed" q={sp.q} />
+        </nav>
+        <form role="search" className="flex items-center gap-2" action="/recruiter/jobs">
+          {sp.status ? <input type="hidden" name="status" value={sp.status} /> : null}
+          <Label htmlFor="jobs-q" className="sr-only">
+            Find a job
+          </Label>
+          <Input
+            id="jobs-q"
+            name="q"
+            defaultValue={sp.q ?? ''}
+            placeholder="Title, team or place"
+            className="sm:w-64"
+          />
+          <Button type="submit" variant="outline">
+            Find
+          </Button>
+        </form>
       </div>
 
       {error ? <ErrorBanner message={error} /> : null}
@@ -72,60 +146,152 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
           title="No jobs yet"
           hint="Create your first job to start receiving applications."
           cta={
-            <Link
-              href="/recruiter/jobs/new"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
-            >
-              + New job
-            </Link>
+            <Button asChild>
+              <Link href="/recruiter/jobs/new">+ New job</Link>
+            </Button>
+          }
+        />
+      ) : shown.length === 0 && !error ? (
+        <EmptyState
+          title="No jobs match"
+          hint={`Nothing matches “${sp.q}”. Try a shorter word.`}
+          cta={
+            <Button asChild variant="outline">
+              <Link href={sp.status ? `/recruiter/jobs?status=${sp.status}` : '/recruiter/jobs'}>
+                Clear search
+              </Link>
+            </Button>
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-background text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Title</th>
-                <th className="px-4 py-3">Location</th>
-                <th className="px-4 py-3">Employment</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {jobs.map((j) => (
-                <tr key={j.id} className="hover:bg-muted">
-                  <td className="px-4 py-3">
-                    <Link
-                      href={`/recruiter/jobs/${j.id}`}
-                      className="font-medium text-foreground hover:text-foreground"
-                    >
-                      {j.title}
-                    </Link>
-                    {j.department ? (
-                      <p className="text-xs text-muted-foreground">{j.department}</p>
+        <>
+          <ul role="list" aria-label="Jobs" className="flex flex-col gap-3 sm:hidden">
+            {shown.map((j) => {
+              const st = stats.get(j.id);
+              return (
+                <li key={j.id}>
+                  <Card className="flex flex-col gap-2 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <Link
+                        href={`/recruiter/jobs/${j.id}`}
+                        className="font-medium text-foreground hover:underline"
+                      >
+                        {j.title}
+                      </Link>
+                      <StatusPill status={j.status} />
+                    </div>
+                    <p className="text-caption text-muted-foreground">
+                      {[
+                        j.department,
+                        j.location ?? composeLocation(j),
+                        employmentLabel(j.employmentType),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '–'}
+                    </p>
+                    {st ? (
+                      <p className="text-sm">
+                        {st.inProgress} in progress of {st.total} · last activity{' '}
+                        {daysAgo(st.lastActivity, now)}
+                      </p>
                     ) : null}
-                  </td>
-                  <td className="px-4 py-3 text-foreground">
-                    {j.location ?? composeLocation(j) ?? '—'}
-                  </td>
-                  <td className="px-4 py-3 text-foreground">{j.employmentType ?? '—'}</td>
-                  <td className="px-4 py-3">
-                    <StatusPill status={j.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <Link
-                      href={`/recruiter/jobs/${j.id}/applications`}
-                      className="text-sm font-medium text-foreground hover:underline"
-                    >
-                      Applicants →
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    {st?.needsReview ? (
+                      <Button asChild size="sm" className="min-h-target self-start">
+                        <Link href={`/recruiter/applications?job=${j.id}&view=needs-review`}>
+                          Review {st.needsReview} waiting
+                        </Link>
+                      </Button>
+                    ) : null}
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+          <Card className="hidden overflow-hidden sm:block">
+            <Table className="min-w-[760px]">
+              <TableHeader className="bg-background text-left text-caption text-muted-foreground">
+                <TableRow>
+                  <TableHead scope="col" className="px-4 py-3">
+                    Job
+                  </TableHead>
+                  <TableHead scope="col" className="px-4 py-3">
+                    Status
+                  </TableHead>
+                  <TableHead scope="col" className="px-4 py-3 text-right">
+                    Waiting for review
+                  </TableHead>
+                  <TableHead scope="col" className="px-4 py-3 text-right">
+                    In progress
+                  </TableHead>
+                  <TableHead scope="col" className="px-4 py-3">
+                    Last activity
+                  </TableHead>
+                  <TableHead scope="col" className="px-4 py-3">
+                    Open for
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shown.map((j) => {
+                  const st = stats.get(j.id);
+                  const where = [
+                    j.location ?? composeLocation(j),
+                    employmentLabel(j.employmentType),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  return (
+                    <TableRow key={j.id} className="hover:bg-muted">
+                      <th scope="row" className="px-4 py-3 text-left font-normal">
+                        <Link
+                          href={`/recruiter/jobs/${j.id}`}
+                          className="font-medium text-foreground hover:underline"
+                        >
+                          {j.title}
+                        </Link>
+                        <p className="text-caption text-muted-foreground">
+                          {[j.department, where].filter(Boolean).join(' · ') || '–'}
+                        </p>
+                      </th>
+                      <TableCell className="px-4 py-3">
+                        <StatusPill status={j.status} />
+                      </TableCell>
+                      <TableCell className="px-4 py-3 text-right tabular-nums">
+                        {st === undefined ? (
+                          '–'
+                        ) : st.needsReview ? (
+                          <Link
+                            href={`/recruiter/applications?job=${j.id}&view=needs-review`}
+                            className="inline-flex min-h-target items-center justify-end gap-1 font-semibold text-foreground underline-offset-4 hover:underline"
+                            aria-label={`Review ${st.needsReview} waiting for ${j.title}`}
+                          >
+                            {st.needsReview} <span aria-hidden="true">→</span>
+                          </Link>
+                        ) : (
+                          <span className="text-muted-foreground">0</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 text-right tabular-nums">
+                        {st === undefined ? '–' : st.inProgress}
+                        {st ? (
+                          <span className="block text-caption text-muted-foreground">
+                            of {st.total}
+                          </span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 whitespace-nowrap">
+                        {daysAgo(st?.lastActivity, now)}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 whitespace-nowrap">
+                        {j.status === 'PUBLISHED' ? openFor(j.publishedAt, now) : '–'}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Card>
+        </>
       )}
     </RecruiterShell>
   );
@@ -135,20 +301,27 @@ function StatusFilterChip({
   current,
   value,
   label,
+  q,
 }: {
   current?: string;
   value: string;
   label: string;
+  q?: string;
 }) {
   const isActive = (current ?? '') === value;
-  const href = value ? `/recruiter/jobs?status=${value}` : '/recruiter/jobs';
+  const params = new URLSearchParams();
+  if (value) params.set('status', value);
+  if (q) params.set('q', q);
+  const qs = params.toString();
+  const href = qs ? `/recruiter/jobs?${qs}` : '/recruiter/jobs';
   return (
     <Link
       href={href}
+      aria-current={isActive ? 'page' : undefined}
       className={
         isActive
-          ? 'rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground'
-          : 'rounded-full border border-border bg-card px-4 py-1.5 text-sm font-medium text-foreground hover:bg-muted'
+          ? 'inline-flex min-h-target items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground'
+          : 'inline-flex min-h-target items-center rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted'
       }
     >
       {label}

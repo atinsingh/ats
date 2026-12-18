@@ -13,7 +13,6 @@ export default function InboxPage() {
   const now = new Date();
   return (
     <RecruiterShell
-      hideNewJob
       title="Inbox"
       subtitle="Email, SMS and VMS alerts, linked to the right person and job. LinkedIn messages stay in LinkedIn."
     >

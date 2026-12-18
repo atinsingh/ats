@@ -8,7 +8,6 @@ export default async function ImportPage() {
   const cfg = await readRecruiterConfig();
   return (
     <RecruiterShell
-      hideNewJob
       title="Import"
       subtitle="Bring your past candidates and their resumes into your database, from any ATS export or spreadsheet."
     >

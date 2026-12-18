@@ -163,8 +163,27 @@ public class ApplicationService {
             UUID actorUserId,
             String actorRole,
             UUID correlationId) {
+        return transitionTo(applicationId, to, rejectionReason, null, actorUserId, actorRole, correlationId);
+    }
+
+    /** As above; a non-null {@code expectedVersion} that no longer matches is a 409 (IATS-257). */
+    @Transactional
+    public ApplicationEntity transitionTo(
+            UUID applicationId,
+            ApplicationStatus to,
+            String rejectionReason,
+            Long expectedVersion,
+            UUID actorUserId,
+            String actorRole,
+            UUID correlationId) {
         UUID tenant = TenantContext.requireTenant();
         ApplicationEntity entity = loadOrThrow(tenant, applicationId);
+        if (expectedVersion != null && !expectedVersion.equals(entity.getVersion())) {
+            throw new ApplicationException(
+                    ApplicationErrorCodes.OPTIMISTIC_LOCK_CONFLICT,
+                    HttpStatus.CONFLICT,
+                    "Someone else changed this application. Reload to see its current stage.");
+        }
 
         ApplicationStatus from = entity.getStatus();
         if (!ApplicationStatusTransitions.isAllowed(from, to)) {
@@ -294,8 +313,14 @@ public class ApplicationService {
     /** The tenant's applications for one job, newest first, optionally in one status. */
     @Transactional(readOnly = true)
     public List<ApplicationEntity> listForJob(UUID jobId, ApplicationStatus status, int limit) {
+        return listForJob(jobId, status, limit, 0);
+    }
+
+    /** One page of a job's applications, newest first; pages let a reviewer see the whole queue. */
+    @Transactional(readOnly = true)
+    public List<ApplicationEntity> listForJob(UUID jobId, ApplicationStatus status, int limit, int pageNumber) {
         UUID tenant = TenantContext.requireTenant();
-        PageRequest page = PageRequest.of(0, limit);
+        PageRequest page = PageRequest.of(pageNumber, limit);
         return status == null
                 ? applications.findByTenantIdAndJobIdOrderByCreatedAtDesc(tenant, jobId, page)
                 : applications.findByTenantIdAndJobIdAndStatusOrderByCreatedAtDesc(
