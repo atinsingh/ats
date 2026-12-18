@@ -1,8 +1,11 @@
 """The AI gateway seam. Handlers call this and never a model provider directly.
 
-IATS-104 builds the real gateway (prompt registry, cost limits, redaction, evals and audit).
-Until then `StubGateway` is the only implementation. It returns the same deterministic output
-the old workers produced, so local and CI runs need no network or keys.
+Two implementations:
+- `StubGateway` (default): deterministic output, no network or keys, for local runs and tests.
+- `LiteLlmGateway` (`AI_GATEWAY=litellm`): drafts written by a real model through a LiteLLM proxy
+  (the firm's choice, 2026-12-07). Model routing, keys, fallbacks and spend limits live in LiteLLM;
+  the worker sends the tenant id so spend is tracked per firm. Embeddings stay on the stub until
+  the search index moves to the model's vector size.
 """
 
 from __future__ import annotations
@@ -93,9 +96,23 @@ class StubGateway:
 
 
 def select_gateway(env: Mapping[str, str] | None = None) -> AiGateway:
-    """Pick the gateway from `AI_GATEWAY` (or the old `AI_ARTIFACT_PROVIDER`). Only `stub` exists."""
+    """Pick the gateway from `AI_GATEWAY` (or the old `AI_ARTIFACT_PROVIDER`): `stub` or `litellm`."""
     env = os.environ if env is None else env
     choice = (env.get("AI_GATEWAY") or env.get("AI_ARTIFACT_PROVIDER") or "stub").strip().lower()
+    if choice == "litellm":
+        from insyght_ai_worker.litellm_gateway import LiteLlmGateway
+
+        base_url = (env.get("LITELLM_BASE_URL") or "").strip()
+        model = (env.get("LITELLM_MODEL") or "").strip()
+        if not base_url or not model:
+            # Refuse to start rather than quietly hand recruiters template drafts.
+            raise ValueError("AI_GATEWAY=litellm needs LITELLM_BASE_URL and LITELLM_MODEL")
+        return LiteLlmGateway(
+            base_url=base_url,
+            model=model,
+            api_key=(env.get("LITELLM_API_KEY") or "").strip() or None,
+            timeout_s=float((env.get("LITELLM_TIMEOUT_SECONDS") or "60").strip()),
+        )
     if choice != "stub":
         log.warning("gateway_unknown_falling_back_to_stub gateway=%s", choice)
     return StubGateway()
