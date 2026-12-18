@@ -19,6 +19,7 @@ const NAV: NavItem[] = [
   { href: '/recruiter/sequences', label: 'Sequences', icon: 'repeat' },
   { href: '/recruiter/submittals', label: 'Submittals', icon: 'send' },
   { href: '/recruiter/interviews', label: 'Interviews', icon: 'calendar' },
+  { href: '/recruiter/screens', label: 'AI screens', icon: 'phone' },
   { href: '/recruiter/placements', label: 'Placements', icon: 'handshake' },
   { href: '/recruiter/clients', label: 'Clients', icon: 'building' },
   { href: '/recruiter/sourcing', label: 'Client sourcing', icon: 'target' },
@@ -46,6 +47,7 @@ const KEYWORDS: Record<string, string[]> = {
   '/recruiter/sourcing': ['prospects', 'leads', 'business development', 'pitch', 'intro'],
   '/recruiter/inbox': ['messages', 'email', 'sms', 'replies', 'conversations'],
   '/recruiter/interviews': ['schedule', 'calendar', 'feedback', 'screening', 'invite'],
+  '/recruiter/screens': ['phone screen', 'first round', 'voice', 'call', 'transcript'],
   '/recruiter/placements': ['contractors', 'assignments', 'extensions', 'redeploy', 'margin'],
   '/recruiter/reports': ['analytics', 'funnel', 'metrics', 'cost per start', 'export'],
   '/recruiter/checks': [
