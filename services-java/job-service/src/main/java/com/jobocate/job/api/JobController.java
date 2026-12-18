@@ -38,12 +38,15 @@ public class JobController {
             @RequestParam(name = "limit", defaultValue = "25") int limit,
             @RequestParam(name = "offset", defaultValue = "0") int offset,
             @RequestParam(name = "status", required = false) JobStatus status) {
-        return jobs.listJobs(status, limit, offset).stream().map(JobResponse::from).toList();
+        // Candidates and other non-staff callers only ever see published jobs (launch QA).
+        JobStatus effective = staff() ? status : JobStatus.PUBLISHED;
+        return jobs.listJobs(effective, limit, offset).stream().map(JobResponse::from).toList();
     }
 
     @GetMapping("/{id}")
     public JobResponse get(@PathVariable("id") UUID id) {
         return jobs.get(id)
+                .filter(j -> staff() || j.status() == JobStatus.PUBLISHED)
                 .map(JobResponse::from)
                 .orElseThrow(
                         () ->
@@ -228,5 +231,21 @@ public class JobController {
                     j.locationRegion(),
                     j.locationCountry());
         }
+    }
+
+    private static final java.util.Set<String> STAFF =
+            java.util.Set.of(
+                    "ROLE_SUPER_ADMIN",
+                    "ROLE_TENANT_ADMIN",
+                    "ROLE_RECRUITER",
+                    "ROLE_HIRING_MANAGER",
+                    "ROLE_FINANCE_ADMIN",
+                    "ROLE_COMPLIANCE_ADMIN");
+
+    /** True when the caller holds a firm-staff role; candidates and interviewers do not. */
+    static boolean staff() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null) return false;
+        return auth.getAuthorities().stream().anyMatch(a -> STAFF.contains(a.getAuthority()));
     }
 }
