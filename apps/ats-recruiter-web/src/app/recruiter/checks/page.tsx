@@ -17,7 +17,7 @@ type Person = { id: string; fullName: string | null; email: string | null };
 export default async function ChecksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ application?: string; candidate?: string }>;
+  searchParams: Promise<{ application?: string; candidate?: string; identity?: string }>;
 }) {
   const sp = await searchParams;
   const cfg = await readRecruiterConfig();
@@ -82,7 +82,12 @@ export default async function ChecksPage({
         names={names}
         prefill={
           wantedApp
-            ? { applicationId: wantedApp, name: (wantedCandidate && names[wantedCandidate]) || 'this candidate', email: prefillEmail }
+            ? {
+                applicationId: wantedApp,
+                name: (wantedCandidate && names[wantedCandidate]) || 'this candidate',
+                email: prefillEmail,
+                identityOnly: sp.identity === '1',
+              }
             : null
         }
       />

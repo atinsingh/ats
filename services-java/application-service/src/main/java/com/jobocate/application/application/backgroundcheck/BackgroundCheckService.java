@@ -53,7 +53,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>Every read and write is scoped to the tenant from trusted auth. Partner updates name only the
  *       partner's case, so they are matched by provider and case id and then use the order's tenant.
  *   <li>A check can be ordered only once a person has made an offer (OFFERED or HIRED). That is the
- *       fair-chance practice for criminal records, and we apply it to every kind.
+ *       fair-chance practice for criminal records, and we apply it to every kind except one: an
+ *       identity-only check (IATS-248) can also be ordered once interviews start, so the person
+ *       in the final interview is confirmed to be the person who applied.
  *   <li>The partner invites the candidate and collects consent and personal details. We keep the
  *       candidate's email only for the partner call, never in our tables.
  *   <li>Nothing here changes an application. A result is information for a person.
@@ -69,6 +71,9 @@ public class BackgroundCheckService {
 
     static final int MAX_LIMIT = 500;
     private static final Set<ApplicationStatus> ORDERABLE = EnumSet.of(ApplicationStatus.OFFERED, ApplicationStatus.HIRED);
+    /** Identity alone is not a record check, so it may run before the final interview. */
+    private static final Set<ApplicationStatus> IDENTITY_ORDERABLE = EnumSet.of(
+            ApplicationStatus.INTERVIEW_SCHEDULED, ApplicationStatus.INTERVIEWED, ApplicationStatus.OFFERED, ApplicationStatus.HIRED);
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]{1,64}@[^@\\s]+\\.[^@\\s]{2,}$");
 
     private final BackgroundCheckOrderJpaRepository orders;
@@ -136,11 +141,14 @@ public class BackgroundCheckService {
                         .findByTenantIdAndId(tenant, cmd.applicationId())
                         .orElseThrow(() -> new ApplicationException(
                                 ApplicationErrorCodes.APPLICATION_NOT_FOUND, HttpStatus.NOT_FOUND, "Application not found"));
-                if (!ORDERABLE.contains(app.getStatus())) {
+                boolean identityOnly = cmd.kinds().equals(Set.of(CheckKind.IDENTITY));
+                if (!(identityOnly ? IDENTITY_ORDERABLE : ORDERABLE).contains(app.getStatus())) {
                     throw new ApplicationException(
                             ApplicationErrorCodes.BACKGROUND_CHECK_TOO_EARLY,
                             HttpStatus.CONFLICT,
-                            "Make an offer before ordering a background check");
+                            identityOnly
+                                    ? "Schedule an interview before ordering an identity check"
+                                    : "Make an offer before ordering a background check; before that, only the identity check can be ordered, once interviews start");
                 }
                 if (orders.existsByTenantIdAndApplicationIdAndStatusIn(tenant, app.getId(), CheckStatus.OPEN)) {
                     throw duplicate();

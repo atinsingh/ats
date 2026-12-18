@@ -140,6 +140,41 @@ class BackgroundCheckControllerTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.error.code").value("BACKGROUND_CHECK_TOO_EARLY"));
     }
 
+    private ResultActions orderIdentity(UUID tenant, String app) throws Exception {
+        return mvc.perform(as(post("/api/v1/background-checks"), tenant, "RECRUITER")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicationId\":\"" + app + "\",\"kinds\":[\"IDENTITY\"],"
+                        + "\"candidateEmail\":\"" + EMAIL + "\",\"disclosureGiven\":true}"));
+    }
+
+    @Test
+    void identityAloneCanRunBeforeTheFinalInterview() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String early = apply(tenant);
+        move(tenant, early, ApplicationStatus.SHORTLISTED);
+        // Not before interviews start.
+        orderIdentity(tenant, early)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BACKGROUND_CHECK_TOO_EARLY"));
+
+        String app = apply(tenant);
+        move(tenant, app, ApplicationStatus.SHORTLISTED);
+        move(tenant, app, ApplicationStatus.INTERVIEW_SCHEDULED);
+        // Record checks still wait for an offer.
+        order(tenant, app, EMAIL, true)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BACKGROUND_CHECK_TOO_EARLY"));
+        orderIdentity(tenant, app)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kinds[0]").value("IDENTITY"))
+                .andExpect(jsonPath("$.status").value("INVITED"));
+
+        // Ordering changes nothing about the application.
+        mvc.perform(as(get("/api/v1/applications/{id}", app), tenant, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("INTERVIEW_SCHEDULED"));
+    }
+
     @Test
     void needsTheDisclosureAndAnEmail() throws Exception {
         UUID tenant = UUID.randomUUID();

@@ -160,6 +160,11 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       APPLICATION_SERVICE_INTERNAL_URL: http://application-service:8084
       JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN}
+      # Real AI drafts through a LiteLLM proxy: set AI_GATEWAY=litellm plus the LITELLM_* values.
+      AI_GATEWAY: ${AI_GATEWAY:-stub}
+      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-}
+      LITELLM_MODEL: ${LITELLM_MODEL:-}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
 
   ats-recruiter-web:
     build:

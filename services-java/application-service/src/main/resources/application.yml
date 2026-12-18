@@ -54,6 +54,29 @@ jobocate:
       webhook-secret: ${JOBOCATE_CERTN_WEBHOOK_SECRET:}
       # Link to a case in Certn's portal, e.g. https://.../cases/{caseId}. Blank shows no link.
       case-url-template: ${JOBOCATE_CERTN_CASE_URL_TEMPLATE:}
+  bullhorn:
+    # IATS-244: two-way submittal sync with the pilot firm's Bullhorn. Off unless every value is set.
+    # Credentials come from the secret store, never Git.
+    enabled: ${JOBOCATE_BULLHORN_ENABLED:false}
+    tenant-id: ${JOBOCATE_BULLHORN_TENANT_ID:}
+    login-info-url: ${JOBOCATE_BULLHORN_LOGIN_INFO_URL:https://rest.bullhornstaffing.com/rest-services/loginInfo}
+    client-id: ${JOBOCATE_BULLHORN_CLIENT_ID:}
+    client-secret: ${JOBOCATE_BULLHORN_CLIENT_SECRET:}
+    username: ${JOBOCATE_BULLHORN_USERNAME:}
+    password: ${JOBOCATE_BULLHORN_PASSWORD:}
+    subscription-id: ${JOBOCATE_BULLHORN_SUBSCRIPTION_ID:insyght}
+    poll-delay-ms: ${JOBOCATE_BULLHORN_POLL_DELAY_MS:60000}
+  m365:
+    # IATS-249: recruiters connect their own Microsoft 365 mailbox (delegated OAuth). Off unless
+    # every value is set. TOKEN_KEY is 32 random bytes, base64, from the secret store.
+    enabled: ${JOBOCATE_M365_ENABLED:false}
+    directory: ${JOBOCATE_M365_DIRECTORY:organizations}
+    client-id: ${JOBOCATE_M365_CLIENT_ID:}
+    client-secret: ${JOBOCATE_M365_CLIENT_SECRET:}
+    redirect-uri: ${JOBOCATE_M365_REDIRECT_URI:}
+    authority-url: ${JOBOCATE_M365_AUTHORITY_URL:https://login.microsoftonline.com}
+    graph-url: ${JOBOCATE_M365_GRAPH_URL:https://graph.microsoft.com/v1.0}
+    token-key: ${JOBOCATE_M365_TOKEN_KEY:}
   outbox:
     poll-delay-ms: ${JOBOCATE_OUTBOX_POLL_DELAY_MS:1000}
     batch-size: ${JOBOCATE_OUTBOX_BATCH:50}

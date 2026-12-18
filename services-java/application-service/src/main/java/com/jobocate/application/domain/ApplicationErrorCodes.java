@@ -24,6 +24,8 @@ public final class ApplicationErrorCodes {
     public static final String BOOKING_SLOT_UNAVAILABLE = "BOOKING_SLOT_UNAVAILABLE";
     public static final String GUEST_LINK_NOT_FOUND = "GUEST_LINK_NOT_FOUND";
     public static final String GUEST_LINK_CLOSED = "GUEST_LINK_CLOSED";
+    public static final String SHORTLIST_NOT_FOUND = "SHORTLIST_NOT_FOUND";
+    public static final String SHORTLIST_CLOSED = "SHORTLIST_CLOSED";
     public static final String PLACEMENT_NOT_FOUND = "PLACEMENT_NOT_FOUND";
     public static final String PLACEMENT_DUPLICATE = "PLACEMENT_DUPLICATE";
     public static final String PLACEMENT_NOT_HIRED = "PLACEMENT_NOT_HIRED";
@@ -31,6 +33,16 @@ public final class ApplicationErrorCodes {
     public static final String SUBMITTAL_DUPLICATE = "SUBMITTAL_DUPLICATE";
     public static final String SUBMITTAL_ALREADY_WITH_CLIENT = "SUBMITTAL_ALREADY_WITH_CLIENT";
     public static final String SUBMITTAL_INVALID_STATE = "SUBMITTAL_INVALID_STATE";
+    public static final String VMS_ORDER_NOT_FOUND = "VMS_ORDER_NOT_FOUND";
+    public static final String VMS_RATE_ABOVE_CAP = "VMS_RATE_ABOVE_CAP";
+    public static final String VMS_SUBMITTAL_LIMIT = "VMS_SUBMITTAL_LIMIT";
+    public static final String VMS_ORDER_CLOSED = "VMS_ORDER_CLOSED";
+    public static final String M365_NOT_CONFIGURED = "M365_NOT_CONFIGURED";
+    public static final String M365_NOT_CONNECTED = "M365_NOT_CONNECTED";
+    public static final String M365_STATE_INVALID = "M365_STATE_INVALID";
+    public static final String M365_ALREADY_SENT = "M365_ALREADY_SENT";
+    public static final String M365_NOT_SENDABLE = "M365_NOT_SENDABLE";
+    public static final String M365_FAILED = "M365_FAILED";
     public static final String AI_ARTIFACT_NOT_FOUND = "AI_ARTIFACT_NOT_FOUND";
     public static final String AI_ARTIFACT_INVALID_STATE = "AI_ARTIFACT_INVALID_STATE";
     public static final String AI_ARTIFACT_NOT_REVIEWABLE = "AI_ARTIFACT_NOT_REVIEWABLE";

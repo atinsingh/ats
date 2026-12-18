@@ -38,7 +38,9 @@ public class InternalTokenFilter extends OncePerRequestFilter {
             Pattern.compile("POST /internal/v1/applications"),
             Pattern.compile("GET /internal/v1/jobs/[^/]+/apply-target"),
             Pattern.compile("(GET|POST) /internal/v1/interview-bookings/(lookup|book|decline)"),
-            Pattern.compile("(GET|POST) /internal/v1/interview-guests/(lookup|submit)"));
+            Pattern.compile("(GET|POST) /internal/v1/interview-guests/(lookup|submit)"),
+            // IATS-239: client shortlist links on the portal.
+            Pattern.compile("POST /internal/v1/shortlists/(lookup|respond)"));
 
     private final byte[] expectedToken;
     private final byte[] portalToken;

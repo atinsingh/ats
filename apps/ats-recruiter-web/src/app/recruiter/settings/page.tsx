@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { SettingsBoard } from '../../../components/agents/SettingsBoard';
 import { localDay } from '../../../lib/interviews/interviews';
@@ -28,6 +30,15 @@ export default function SettingsPage() {
       title="Settings and connections"
       subtitle="Where agents can work on your behalf, and what still needs your approval."
     >
+      <Link
+        href="/recruiter/settings/m365"
+        className="mb-4 block rounded-xl bg-card p-4 text-sm shadow-card hover:bg-muted"
+      >
+        <span className="font-semibold">Microsoft 365 mailbox</span>
+        <span className="block text-muted-foreground">
+          Connect your own Outlook to send approved candidate emails and read free and busy times.
+        </span>
+      </Link>
       <SettingsBoard
         connections={representativeConnections(ago)}
         policy={representativePolicy()}

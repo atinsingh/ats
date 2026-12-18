@@ -3,6 +3,9 @@ import { SubmittalsBoard } from '../../../components/submittals/SubmittalsBoard'
 import { loadSubmittals } from '../../../lib/live/loaders';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 import { representativeSubmittals } from '../../../lib/submittals/representative';
+import { ShortlistLinks } from '../../../components/shortlists/ShortlistLinks';
+import { loadSubmittalNames, recruiterClient } from '../../../lib/submittals/names';
+import { shortlistGroups, type LinkSummary, type ShortlistGroup } from '../../../lib/shortlists/shortlists';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +15,22 @@ export default async function SubmittalsPage() {
   const cfg = await readRecruiterConfig();
   const now = new Date();
   const live = await loadSubmittals(cfg);
+  // IATS-239: people with a client, ready to share as one shortlist link, and the links already sent.
+  let groups: ShortlistGroup[] = [];
+  let links: LinkSummary[] = [];
+  if (cfg.applicationServiceUrl && live) {
+    try {
+      const rows = await recruiterClient(cfg, cfg.applicationServiceUrl).submittals.list({ limit: 200 });
+      groups = shortlistGroups(rows, await loadSubmittalNames(cfg, rows));
+      const res = await fetch(`${cfg.applicationServiceUrl.replace(/\/$/, '')}/api/v1/submittals/shortlists`, {
+        headers: cfg.headers,
+        cache: 'no-store',
+      });
+      if (res.ok) links = (await res.json()) as LinkSummary[];
+    } catch {
+      groups = [];
+    }
+  }
   return (
     <RecruiterShell
       hideNewJob
@@ -23,6 +42,7 @@ export default async function SubmittalsPage() {
         now={now.toISOString()}
         representative={live === null}
       />
+      <ShortlistLinks baseUrl={cfg.browser.application} portalUrl={cfg.jobPortalUrl} groups={groups} links={links} />
     </RecruiterShell>
   );
 }

@@ -6,6 +6,7 @@ import {
   RecruiterShell,
   StatusPill,
 } from '../../../../components/RecruiterShell';
+import { checkJobOrder, orderCheckSummary } from '../../../../lib/jobs/order-quality';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { JobActions } from './job-actions';
 
@@ -60,6 +61,8 @@ export default async function JobDetailPage({
       </RecruiterShell>
     );
   }
+
+  const check = checkJobOrder(job);
 
   return (
     <RecruiterShell
@@ -119,6 +122,31 @@ export default async function JobDetailPage({
         </div>
 
         <aside className="space-y-6">
+          <section
+            aria-label="Job order check"
+            className="rounded-xl border border-border bg-card p-5 shadow-sm"
+          >
+            <h2 className="text-base font-semibold">Job order check</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{orderCheckSummary(check)}</p>
+            {check.gaps.length ? (
+              <ul className="mt-3 space-y-3 text-sm">
+                {check.gaps.map((g) => (
+                  <li key={g.label}>
+                    <span
+                      className={
+                        g.tone === 'fix'
+                          ? 'rounded-sm bg-warning-soft px-2 py-0.5 text-caption font-semibold text-warning'
+                          : 'rounded-sm bg-info-soft px-2 py-0.5 text-caption font-semibold text-info'
+                      }
+                    >
+                      {g.label}
+                    </span>
+                    <p className="mt-1 text-foreground">{g.ask}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
           <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
             <h2 className="text-base font-semibold">Details</h2>
             <dl className="mt-3 space-y-2 text-sm">

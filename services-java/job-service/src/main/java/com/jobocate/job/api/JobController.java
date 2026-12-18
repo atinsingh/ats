@@ -193,7 +193,15 @@ public class JobController {
             String location,
             Instant publishedAt,
             Instant closedAt,
-            List<String> skills) {
+            List<String> skills,
+            // IATS-241: the job order check reads these; without them it reported "No minimum years".
+            String responsibilities,
+            String qualifications,
+            Integer experienceMinYears,
+            Integer experienceMaxYears,
+            String locationCity,
+            String locationRegion,
+            String locationCountry) {
         static JobResponse from(Job j) {
             return new JobResponse(
                     j.id(),
@@ -211,7 +219,14 @@ public class JobController {
                     j.location(),
                     j.publishedAt(),
                     j.closedAt(),
-                    j.skills());
+                    j.skills(),
+                    j.responsibilities(),
+                    j.qualifications(),
+                    j.experienceMinYears(),
+                    j.experienceMaxYears(),
+                    j.locationCity(),
+                    j.locationRegion(),
+                    j.locationCountry());
         }
     }
 }

@@ -47,8 +47,8 @@ def test_stub_gateway_returns_payload_with_versions():
         context={},
     )
     payload = artifact.to_payload(idempotency_key="evt-1")
-    assert payload["model_version"] == provider.model_id
-    assert payload["prompt_version"] == provider.prompt_version
+    assert payload["modelVersion"] == provider.model_id
+    assert payload["promptVersion"] == provider.prompt_version
     assert payload["idempotencyKey"] == "evt-1"
     assert "Linus" in payload["outputText"]
 
@@ -64,3 +64,26 @@ def test_candidate_update_never_names_the_client():
     assert "interview stage" in text
     assert "Acme" not in text
     assert "salary" not in text
+
+
+def test_call_note_sorts_the_recruiters_own_sentences() -> None:
+    text = render_artifact(
+        "CALL_NOTE",
+        {
+            "notes": "Spoke with Lena about the BI role. Available from 5 Jan, two weeks notice.\n"
+            "Wants $72/h. Prefers hybrid, no relocation. Interviewing at one other firm.\n"
+            "I will send her resume to Woodgrove tomorrow."
+        },
+        {},
+    )
+    assert text.startswith("Call notes (check before saving)")
+    assert "Availability:\n- Available from 5 Jan, two weeks notice." in text
+    assert "Pay and rate:\n- Wants $72/h." in text
+    assert "Location and work style:\n- Prefers hybrid, no relocation." in text
+    assert "Other interviews or offers:\n- Interviewing at one other firm." in text
+    assert "Next steps:\n- I will send her resume to Woodgrove tomorrow." in text
+    assert "Other:\n- Spoke with Lena about the BI role." in text
+
+
+def test_call_note_without_notes() -> None:
+    assert render_artifact("CALL_NOTE", {}, {}) == "No call notes were given."
