@@ -8,6 +8,7 @@ import { AppShell, type CommandItem, type NavItem } from '@jobocate/ui';
 // IATS-257: daily work sits on the rail; everything else is one click away under More and in ⌘K.
 const NAV: NavItem[] = [
   { href: '/recruiter/today', label: 'Today', icon: 'home', section: 'rail' },
+  { href: '/recruiter/desk', label: 'My desk', icon: 'briefcase', section: 'rail' },
   { href: '/recruiter/applications', label: 'Applications', icon: 'review', section: 'rail' },
   { href: '/recruiter/review', label: 'Approvals', icon: 'check', section: 'rail' },
   { href: '/recruiter/inbox', label: 'Inbox', icon: 'inbox', section: 'rail' },
@@ -42,6 +43,7 @@ const NAV: NavItem[] = [
 ];
 
 const KEYWORDS: Record<string, string[]> = {
+  '/recruiter/desk': ['my orders', 'workload', 'next action', 'aging', 'desk'],
   '/recruiter/talent': ['boolean', 'search string', 'x-ray', 'linkedin', 'sourcing', 'shortlist'],
   '/recruiter/sequences': ['follow-up', 'templates', 'drip', 'cadence', 'outreach', 'casl'],
   '/recruiter/agency': ['manager', 'desks', 'team', 'firm', 'ai policy', 'territory'],

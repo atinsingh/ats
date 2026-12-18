@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
   Badge,
@@ -233,7 +234,13 @@ export function ClientsBoard({
                   return (
                     <TableRow key={c.id}>
                       <th scope="row" className="whitespace-nowrap px-4 py-3 text-left font-medium">
-                        {c.name}
+                        <Link
+                          href={`/recruiter/clients/${encodeURIComponent(c.id)}`}
+                          prefetch={false}
+                          className="underline-offset-4 hover:underline"
+                        >
+                          {c.name}
+                        </Link>
                       </th>
                       <TableCell className="px-3 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
