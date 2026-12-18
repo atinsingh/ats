@@ -13,10 +13,28 @@ import {
   StatusPill,
 } from '../../../../components/RecruiterShell';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
+import { callNoteViews, type CallNoteView } from '../../../../lib/calls/call-notes';
+import {
+  canOfferIdentityCheck,
+  identitySummary,
+  type Check,
+  type Tone,
+} from '../../../../lib/checks/checks';
+import { approvedEmails, type ApprovedEmail } from '../../../../lib/m365/m365';
+import { CallNotes } from './call-notes';
+import { ApprovedEmails } from './send-email';
 import { ApplicationStatusActions } from './status-actions';
 import { Button, Card } from '@jobocate/ui';
 
 export const dynamic = 'force-dynamic';
+
+const IDENTITY_TONE: Record<Tone, string> = {
+  ok: 'bg-success-soft text-success',
+  warning: 'bg-warning-soft text-warning',
+  danger: 'bg-danger-soft text-danger',
+  info: 'bg-info-soft text-info',
+  muted: 'bg-muted text-muted-foreground',
+};
 
 export default async function CandidateDetailPage({
   params,
@@ -75,13 +93,60 @@ export default async function CandidateDetailPage({
     }
   }
 
+  let callNotes: CallNoteView[] = [];
+  if (candidate && appClient) {
+    try {
+      callNotes = callNoteViews(
+        await appClient.aiArtifacts.listForSubject('CANDIDATE_PROFILE', id, 100),
+      );
+    } catch {
+      // Notes are extra: the profile still shows without them.
+    }
+  }
+
+  // Approved candidate emails for this application, sendable from the recruiter's Outlook (IATS-249).
+  let emails: ApprovedEmail[] = [];
+  let mailboxConnected = false;
+  if (application && appClient) {
+    try {
+      const drafts = await appClient.aiArtifacts.listForSubject('APPLICATION', application.id, 50);
+      const ids = drafts.filter((d) => d.status === 'APPROVED').map((d) => d.id);
+      const [sentIds, m365] = await Promise.all([
+        ids.length
+          ? appClient.m365.sent(ids).catch(() => [] as string[])
+          : Promise.resolve([] as string[]),
+        appClient.m365.status().catch(() => null),
+      ]);
+      emails = approvedEmails(drafts, sentIds ?? []);
+      mailboxConnected = m365?.connected === true;
+    } catch {
+      emails = [];
+    }
+  }
+
+  // Identity check status for this application (IATS-248). Extra: the page shows without it.
+  let identity: { text: string; tone: Tone; active: boolean } | null = null;
+  if (application && cfg.applicationServiceUrl) {
+    try {
+      const res = await fetch(
+        `${cfg.applicationServiceUrl.replace(/\/$/, '')}/api/v1/background-checks?applicationId=${application.id}&limit=20`,
+        { headers: cfg.headers, cache: 'no-store' },
+      );
+      if (res.ok) identity = identitySummary((await res.json()) as Check[]);
+    } catch {
+      identity = null;
+    }
+  }
   // Resume text and the job's title come from the same server-side, firm-scoped calls the review
   // workspace uses (IATS-257). Each can fail on its own without hiding the profile.
   type ResumeText = { fileName: string | null; parserStatus: string | null; text: string | null };
   let resume: ResumeText | null = null;
   let resumeProblem: string | null = null;
   try {
-    const r = await fetch(`${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/${encodeURIComponent(id)}/resume`, { headers: cfg.headers, cache: 'no-store' });
+    const r = await fetch(
+      `${cfg.candidateServiceUrl.replace(/\/$/, '')}/api/v1/candidates/${encodeURIComponent(id)}/resume`,
+      { headers: cfg.headers, cache: 'no-store' },
+    );
     if (r.ok) resume = (await r.json()) as ResumeText;
     else if (r.status !== 404) resumeProblem = 'The resume could not be loaded.';
   } catch {
@@ -90,13 +155,18 @@ export default async function CandidateDetailPage({
   let jobTitle = application?.jobTitle ?? null;
   if (application && !jobTitle && cfg.jobServiceUrl) {
     try {
-      const r = await fetch(`${cfg.jobServiceUrl.replace(/\/$/, '')}/api/v1/jobs/${encodeURIComponent(application.jobId)}`, { headers: cfg.headers, cache: 'no-store' });
+      const r = await fetch(
+        `${cfg.jobServiceUrl.replace(/\/$/, '')}/api/v1/jobs/${encodeURIComponent(application.jobId)}`,
+        { headers: cfg.headers, cache: 'no-store' },
+      );
       if (r.ok) jobTitle = ((await r.json()) as { title?: string }).title ?? null;
     } catch {
       /* fall back below */
     }
   }
-  const reviewHref = application ? `/recruiter/applications?job=${application.jobId}&view=active&app=${application.id}` : null;
+  const reviewHref = application
+    ? `/recruiter/applications?job=${application.jobId}&view=active&app=${application.id}`
+    : null;
 
   if (!candidate) {
     return (
@@ -128,6 +198,14 @@ export default async function CandidateDetailPage({
                 Background check
               </Link>
             </Button>
+          ) : null}
+          {application && canOfferIdentityCheck(application.status) && !identity?.active ? (
+            <Link
+              href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}&identity=1`}
+              className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              Verify identity
+            </Link>
           ) : null}
           {application ? (
             <>
@@ -161,10 +239,25 @@ export default async function CandidateDetailPage({
             <Card className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">Current application</h2>
-                <Link href={reviewHref ?? '#'} className="text-sm text-muted-foreground hover:underline">
+                <Link
+                  href={reviewHref ?? '#'}
+                  className="text-sm text-muted-foreground hover:underline"
+                >
                   Open in the review queue →
                 </Link>
               </div>
+              {identity ? (
+                <p
+                  className={`mt-2 inline-block rounded-full px-2 py-0.5 text-caption ${IDENTITY_TONE[identity.tone]}`}
+                >
+                  {identity.text}
+                </p>
+              ) : application && canOfferIdentityCheck(application.status) ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Identity not checked yet. Before the final interview you can ask Certn to confirm
+                  this is the person who applied.
+                </p>
+              ) : null}
               <p className="mt-1 text-sm text-muted-foreground">
                 Job:{' '}
                 <Link
@@ -191,6 +284,27 @@ export default async function CandidateDetailPage({
                 />
               </div>
             </Card>
+          ) : null}
+
+          {cfg.applicationServiceUrl ? (
+            <>
+              <ApprovedEmails
+                apiBase={cfg.browser.application}
+                tenantId={cfg.tenantId}
+                emails={emails}
+                candidateEmail={candidate.email ?? null}
+                jobTitle={application?.jobTitle ?? null}
+                connected={mailboxConnected}
+              />
+              <CallNotes
+                apiBase={cfg.browser.application}
+                tenantId={cfg.tenantId}
+                candidateId={candidate.id}
+                applicationId={application?.id ?? null}
+                jobId={application?.jobId ?? null}
+                notes={callNotes}
+              />
+            </>
           ) : null}
 
           {candidate.summary ? (
@@ -251,19 +365,27 @@ export default async function CandidateDetailPage({
             {resume?.text && resume.parserStatus === 'PARSED' ? (
               <>
                 <p className="mt-1 text-xs text-muted-foreground">{resume.fileName}</p>
-                <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap font-sans text-sm text-foreground">{resume.text}</pre>
+                <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap font-sans text-sm text-foreground">
+                  {resume.text}
+                </pre>
                 {reviewHref ? (
-                  <Link href={reviewHref} className="mt-2 inline-block text-sm font-medium text-foreground hover:underline">
+                  <Link
+                    href={reviewHref}
+                    className="mt-2 inline-block text-sm font-medium text-foreground hover:underline"
+                  >
                     Check it against the job’s requirements →
                   </Link>
                 ) : null}
               </>
             ) : resume ? (
               <p className="mt-2 text-sm text-muted-foreground">
-                {resume.fileName ?? 'The file'} could not be read, so its text is not shown and nothing was checked. Ask the candidate for a text-based copy.
+                {resume.fileName ?? 'The file'} could not be read, so its text is not shown and
+                nothing was checked. Ask the candidate for a text-based copy.
               </p>
             ) : (
-              <p className="mt-2 text-sm text-muted-foreground">{resumeProblem ?? 'No resume on file.'}</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {resumeProblem ?? 'No resume on file.'}
+              </p>
             )}
           </Card>
         </aside>

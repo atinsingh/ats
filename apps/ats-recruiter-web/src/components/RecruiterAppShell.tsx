@@ -23,6 +23,7 @@ const NAV: NavItem[] = [
   { href: '/recruiter/screens', label: 'AI screens', icon: 'phone', section: 'Hiring' },
   { href: '/recruiter/sequences', label: 'Sequences', icon: 'repeat', section: 'Hiring' },
   { href: '/recruiter/placements', label: 'Placements', icon: 'handshake', section: 'Hiring' },
+  { href: '/recruiter/vms', label: 'VMS orders', icon: 'briefcase', section: 'Hiring' },
   { href: '/recruiter/checks', label: 'Background checks', icon: 'check', section: 'Hiring' },
   { href: '/recruiter/import', label: 'Import', icon: 'upload', section: 'Hiring' },
   { href: '/recruiter/sourcing', label: 'Client sourcing', icon: 'target', section: 'Business' },
@@ -31,7 +32,13 @@ const NAV: NavItem[] = [
   { href: '/recruiter/agents', label: 'AI Employees', icon: 'bot', section: 'Business' },
   { href: '/recruiter/privacy', label: 'Privacy', icon: 'check', section: 'Admin' },
   { href: '/recruiter/activity', label: 'Activity log', icon: 'history', section: 'Admin' },
-  { href: '/recruiter/settings', label: 'Settings', icon: 'settings', section: 'rail', footer: true },
+  {
+    href: '/recruiter/settings',
+    label: 'Settings',
+    icon: 'settings',
+    section: 'rail',
+    footer: true,
+  },
 ];
 
 const KEYWORDS: Record<string, string[]> = {
@@ -42,7 +49,15 @@ const KEYWORDS: Record<string, string[]> = {
   '/recruiter/today': ['home', 'today', 'priorities', 'overview', 'start'],
   '/recruiter/candidates': ['people', 'talent', 'resumes', 'profiles'],
   '/recruiter/review': ['approvals', 'approve', 'proposals', 'agents', 'review queue', 'drafts'],
-  '/recruiter/applications': ['needs review', 'applicants', 'resumes', 'screen', 'review', 'queue', 'evidence'],
+  '/recruiter/applications': [
+    'needs review',
+    'applicants',
+    'resumes',
+    'screen',
+    'review',
+    'queue',
+    'evidence',
+  ],
   '/recruiter/trust': ['fraud', 'trust score', 'fake', 'copied resume', 'duplicate', 'identity'],
   '/recruiter/jobs': ['requisitions', 'roles', 'openings'],
   '/recruiter/pipeline': ['applicants', 'candidates', 'stages'],
@@ -50,6 +65,7 @@ const KEYWORDS: Record<string, string[]> = {
   '/recruiter/sourcing': ['prospects', 'leads', 'business development', 'pitch', 'intro'],
   '/recruiter/inbox': ['messages', 'email', 'sms', 'replies', 'conversations'],
   '/recruiter/interviews': ['schedule', 'calendar', 'feedback', 'screening', 'invite'],
+  '/recruiter/vms': ['beeline', 'fieldglass', 'vectorvms', 'requisitions', 'rate cap', 'msp'],
   '/recruiter/screens': ['phone screen', 'first round', 'voice', 'call', 'transcript'],
   '/recruiter/placements': ['contractors', 'assignments', 'extensions', 'redeploy', 'margin'],
   '/recruiter/reports': ['analytics', 'funnel', 'metrics', 'cost per start', 'export'],

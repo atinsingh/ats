@@ -27,6 +27,7 @@ export const ARTIFACT_LABEL: Record<AiArtifactKind, string> = {
   SCREENING_QUESTIONS: 'Screening questions',
   SHORTLIST_RECOMMENDATION: 'Shortlist recommendation',
   CANDIDATE_UPDATE: 'Weekly candidate update',
+  CALL_NOTE: 'Call notes',
 };
 
 const SUBJECT_LABEL: Record<AiArtifactSubjectType, string> = {

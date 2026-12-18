@@ -94,7 +94,10 @@ required), and POSTs back to `application-service`. The worker uses the
 event's `event_id` as `idempotencyKey` so Kafka redelivery is safe.
 
 Real model providers plug in behind the AI gateway (IATS-104), not in the
-handler.
+handler. The firm chose LiteLLM (2026-12-07): `AI_GATEWAY=litellm` with
+`LITELLM_BASE_URL` and `LITELLM_MODEL` sends drafts to a LiteLLM proxy, which
+owns provider keys, fallbacks and per-tenant budgets. Approval is still
+enforced in `application-service`, whatever the gateway returns.
 
 ## Storage
 

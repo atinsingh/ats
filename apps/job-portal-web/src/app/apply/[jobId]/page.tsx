@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { isJobId } from '../../../lib/apply/apply';
 import { lookupApplyTarget, readApplyServerConfig, type ApplyTarget } from '../../../lib/apply/server';
+import { extraNotices } from '../../../lib/apply/notices';
 import { ApplyLinkForm } from './apply-link-form';
 
 export const dynamic = 'force-dynamic';
@@ -69,7 +70,11 @@ export default async function PublicApplyPage({
                 <p className="mt-3 whitespace-pre-line text-slate-700">{target.description}</p>
               </details>
             ) : null}
-            <ApplyLinkForm jobId={target.jobId} src={src ?? ''} />
+            <ApplyLinkForm
+              jobId={target.jobId}
+              src={src ?? ''}
+              notices={extraNotices(target.location)}
+            />
           </>
         )}
         <p className="mt-10 text-center text-xs text-slate-400">Powered by Insyght</p>
