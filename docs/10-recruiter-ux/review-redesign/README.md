@@ -16,7 +16,7 @@ manager can explain a decision.
 |---|---|---|
 | Review workspace `/recruiter/applications` | One job's applications as a queue beside the selected person's resume (centre) and requirements, questions and notes (right). URL holds job, view, filter, order and person. | Implemented, verified |
 | Requirement evidence | Rules-based finder (not a model) links each job requirement to resume lines: Evidence found / Unclear / Conflicting / Not mentioned / Not read. A person decides Verify / Ask / Not shown. | Implemented, verified |
-| Data layer | `application_requirement_checks` (V25), note visibility, `job_requirements` (job-service V10), resume text and candidate summaries endpoints, optimistic concurrency on stage moves and checks, paging for large queues. | Implemented, verified locally |
+| Data layer | `application_requirement_checks` (V30), note visibility, `job_requirements` (job-service V10), resume text and candidate summaries endpoints, optimistic concurrency on stage moves and checks, paging for large queues. | Implemented, verified locally |
 | Permissions | Stage moves and requirement decisions need RECRUITER, TENANT_ADMIN or SUPER_ADMIN. Hiring managers read and add notes. | Implemented, verified (403 for HM) |
 | Shell | 64px rail with tooltips, "More" panel for the other 14 areas, compact page header, "New job" only on Jobs. | Implemented, smoke-tested on 30 routes |
 | Tokens | Motion bands (110/170/230ms, 1600ms emphasis), enter/exit easing, row heights 40/48, `accent-ink`, `highlight`, `selected`; success and warning text moved to 800 shades for AA on the page background. | Implemented, unit-tested |
