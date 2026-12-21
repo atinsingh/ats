@@ -51,6 +51,8 @@ public class CandidateDataService {
                                   WHERE x.tenant_id = :t AND x.application_id IN (SELECT id FROM a)),
                   'backgroundChecks', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM background_check_orders x
                                         WHERE x.tenant_id = :t AND x.application_id IN (SELECT id FROM a)),
+                  'nextSteps', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM next_steps x
+                                 WHERE x.tenant_id = :t AND x.subject_type = 'CANDIDATE' AND x.subject_id = :c),
                   'aiDrafts', (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM ai_artifacts x
                                 WHERE x.tenant_id = :t AND ((x.subject_entity_type = 'CANDIDATE_PROFILE' AND x.subject_entity_id = :c)
                                    OR x.related_application_id IN (SELECT id FROM a)))

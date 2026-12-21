@@ -52,6 +52,29 @@ class InternalCandidateDataControllerTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.lastActivityAt").isNotEmpty());
     }
 
+    private void step(UUID tenant, String about, UUID subject, String body) {
+        db.update("INSERT INTO next_steps (id, tenant_id, subject_type, subject_id, body, due_on, owner_user_id, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, current_date, ?, ?)",
+                UUID.randomUUID(), tenant, about, subject, body, UUID.randomUUID(), UUID.randomUUID());
+    }
+
+    /** What erasure removes about a person, an access request must show them. */
+    @Test
+    void exportsTheNextStepsWrittenAboutThePersonAndNobodyElse() throws Exception {
+        UUID tenant = UUID.randomUUID(), person = UUID.randomUUID();
+        step(tenant, "CANDIDATE", person, "Call after the operation");
+        step(tenant, "CANDIDATE", UUID.randomUUID(), "Someone else");
+        step(tenant, "CLIENT", person, "A client");
+        step(UUID.randomUUID(), "CANDIDATE", person, "Other firm");
+
+        mvc.perform(get("/internal/v1/candidates/{c}/personal-data", person)
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("X-Jobocate-Tenant-Id", tenant.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextSteps.length()").value(1))
+                .andExpect(jsonPath("$.nextSteps[0].body").value("Call after the operation"));
+    }
+
     @Test
     void needsTheInternalToken() throws Exception {
         mvc.perform(get("/internal/v1/candidates/{c}/activity", UUID.randomUUID())
