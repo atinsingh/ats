@@ -19,6 +19,7 @@ log = logging.getLogger("insyght-ai-worker")
 def build_handlers(settings: Settings, gateway: AiGateway) -> list[Handler]:
     builders = {
         "parse_resume": lambda: parse_resume.build(settings),
+        "parse_resume_bulk": lambda: parse_resume.build(settings, bulk=True),
         "embed": lambda: embed.build(settings, gateway),
         "generate_artifact": lambda: generate_artifact.build(settings, gateway),
     }

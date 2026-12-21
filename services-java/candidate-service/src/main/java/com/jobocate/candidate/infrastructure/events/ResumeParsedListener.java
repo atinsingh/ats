@@ -1,5 +1,6 @@
 package com.jobocate.candidate.infrastructure.events;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobocate.candidate.application.ResumeService;
@@ -47,6 +48,19 @@ public class ResumeParsedListener {
             topics = "${jobocate.kafka.resume-parsed-topic:jobocate.resume.parsed}",
             groupId = "${jobocate.kafka.resume-parsed-group:jobocate-candidate-resume-projector}")
     public void onMessage(String body) {
+        apply(body);
+    }
+
+    /** Archive imports, read beside live applicants and never ahead of them. */
+    @KafkaListener(
+            topics = "${jobocate.kafka.resume-parsed-bulk-topic:jobocate.resume.parsed.bulk}",
+            groupId = "${jobocate.kafka.resume-parsed-group:jobocate-candidate-resume-projector}-bulk",
+            concurrency = "${jobocate.kafka.resume-bulk-concurrency:4}")
+    public void onBulkMessage(String body) {
+        apply(body);
+    }
+
+    private void apply(String body) {
         try {
             JsonNode root = json.readTree(body);
             UUID resumeId = uuid(root, "resume_id");
@@ -81,7 +95,8 @@ public class ResumeParsedListener {
             proposed.setParserVersion(text(root, "parser_version"));
             service.recordParsedFields(eventId, tenantId, resumeId, proposed, false, null);
             accepted.increment();
-        } catch (Exception ex) {
+        } catch (JsonProcessingException ex) {
+            // It will never be readable, so trying again cannot help.
             failed.increment();
             log.warn("resume.parsed processing failed: {}", ex.getMessage());
         }

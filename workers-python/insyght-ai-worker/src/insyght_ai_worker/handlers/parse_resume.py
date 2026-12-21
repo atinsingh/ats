@@ -145,9 +145,10 @@ def failure_payload(raw_value: str) -> dict[str, Any] | None:
     return _failed(payload, "parser exception", "ERROR")
 
 
-def build(settings: Settings, s3: S3Settings | None = None) -> Handler:
+def build(settings: Settings, s3: S3Settings | None = None, *, bulk: bool = False) -> Handler:
+    """`bulk` reads archive imports from their own topic, so a person applying today never waits behind one."""
     s3 = s3 or S3Settings.from_env()
-    out_topic = settings.resume_out_topic
+    out_topic = settings.resume_bulk_out_topic if bulk else settings.resume_out_topic
 
     def handle(raw: str) -> list[Outgoing]:
         payload = json.loads(raw)
@@ -162,9 +163,9 @@ def build(settings: Settings, s3: S3Settings | None = None) -> Handler:
         return [Outgoing(out_topic, failed)] if failed else []
 
     return Handler(
-        name="parse_resume",
-        in_topic=settings.resume_in_topic,
-        group=settings.resume_group,
+        name="parse_resume_bulk" if bulk else "parse_resume",
+        in_topic=settings.resume_bulk_in_topic if bulk else settings.resume_in_topic,
+        group=f"{settings.resume_group}-bulk" if bulk else settings.resume_group,
         handle=handle,
         on_error=on_error,
         manual_commit=True,

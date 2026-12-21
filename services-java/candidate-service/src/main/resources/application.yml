@@ -69,6 +69,10 @@ jobocate:
   kafka:
     resume-raw-topic: ${KAFKA_TOPIC_RESUME_RAW:jobocate.resume.raw}
     resume-parsed-topic: ${KAFKA_TOPIC_RESUME_PARSED:jobocate.resume.parsed}
+    # Archive imports travel apart, so live applicants never queue behind a million files.
+    resume-raw-bulk-topic: ${KAFKA_TOPIC_RESUME_RAW_BULK:jobocate.resume.raw.bulk}
+    resume-parsed-bulk-topic: ${KAFKA_TOPIC_RESUME_PARSED_BULK:jobocate.resume.parsed.bulk}
+    resume-bulk-concurrency: ${JOBOCATE_RESUME_BULK_CONCURRENCY:4}
     resume-parsed-group: ${KAFKA_GROUP_CANDIDATE_RESUME_PROJECTOR:jobocate-candidate-resume-projector}
     resume-parsed-consumer-enabled: ${JOBOCATE_RESUME_PARSED_CONSUMER_ENABLED:true}
     # How long the resume topics keep a message (they hold resume text and contact details).
@@ -76,7 +80,7 @@ jobocate:
     manage-topics: ${JOBOCATE_KAFKA_MANAGE_TOPICS:true}
   outbox:
     poll-delay-ms: ${JOBOCATE_OUTBOX_POLL_DELAY_MS:1000}
-    batch-size: ${JOBOCATE_OUTBOX_BATCH:50}
+    batch-size: ${JOBOCATE_OUTBOX_BATCH:500}
     max-backoff-seconds: ${JOBOCATE_OUTBOX_MAX_BACKOFF:600}
     publisher:
       enabled: ${JOBOCATE_OUTBOX_PUBLISHER_ENABLED:true}

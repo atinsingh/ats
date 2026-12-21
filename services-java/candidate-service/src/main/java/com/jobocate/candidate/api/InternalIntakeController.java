@@ -1,6 +1,8 @@
 package com.jobocate.candidate.api;
 
 import com.jobocate.candidate.application.IntakeService;
+import com.jobocate.candidate.application.IntakeService.ImportCommand;
+import com.jobocate.candidate.application.IntakeService.ImportResult;
 import com.jobocate.candidate.application.IntakeService.IntakeCommand;
 import com.jobocate.candidate.application.IntakeService.IntakeResult;
 import com.jobocate.candidate.application.ResumeException;
@@ -73,5 +75,35 @@ public class InternalIntakeController {
                         bytes));
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
                 .body(result);
+    }
+
+    /**
+     * One resume from the firm's own archive (the bulk loader). Like the import screen, it records no
+     * consent: these people agreed to nothing through us.
+     */
+    @PostMapping(path = "/archive", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ImportResult> archive(
+            @RequestHeader("X-Jobocate-Tenant-Id") UUID tenantId,
+            @RequestParam("fullName") String fullName,
+            @RequestParam("email") String email,
+            @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "headline", required = false) String headline,
+            @RequestParam(value = "city", required = false) String city,
+            @RequestParam(value = "region", required = false) String region,
+            @RequestParam(value = "country", required = false) String country,
+            @RequestParam(value = "batch", required = false) String batch,
+            @RequestPart("resume") MultipartFile resume) {
+        byte[] bytes;
+        try {
+            bytes = resume.getBytes();
+        } catch (IOException e) {
+            throw new ResumeException(ResumeException.Kind.VALIDATION_FAILED, "resume could not be read");
+        }
+        ImportResult result = intake.importRow(
+                tenantId,
+                new ImportCommand(
+                        fullName, email, phone, headline, city, region, country, batch,
+                        resume.getOriginalFilename(), resume.getContentType(), bytes));
+        return ResponseEntity.status(result.resumeAlreadyKept() ? HttpStatus.OK : HttpStatus.CREATED).body(result);
     }
 }

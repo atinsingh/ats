@@ -141,7 +141,7 @@ def test_generate_artifact_ignores_events_without_tenant(settings):
 
 def test_all_handlers_build_with_the_stub_gateway():
     names = [h.name for h in build_handlers(Settings.from_env({}), StubGateway())]
-    assert names == ["parse_resume", "embed", "generate_artifact"]
+    assert names == ["parse_resume", "parse_resume_bulk", "embed", "generate_artifact"]
 
 
 def test_keys_are_encoded_for_kafka():
@@ -187,6 +187,14 @@ def test_manual_commit_happens_after_the_producer_flushes(settings, no_s3):
     assert events[:2] == ["flush", "commit"]
 
 
+def test_a_result_the_broker_never_took_is_not_marked_done(settings, no_s3):
+    stop = threading.Event()
+    consumer = FakeConsumer(polls=[{"tp-0": [FakeMessage(json.dumps(RESUME_EVENT), offset=0)]}], stop=stop)
+    with pytest.raises(TimeoutError):
+        consume(parse_resume.build(settings, s3=no_s3), consumer, FakeProducer(broker_down=True), stop, lambda n: n, 0)
+    assert consumer.commits == []
+
+
 def test_run_exits_non_zero_when_a_handler_crashes(monkeypatch):
     def no_broker(*_args):
         raise RuntimeError("no brokers available")
@@ -201,7 +209,7 @@ def test_empty_internal_token_is_not_replaced_by_the_dev_default():
     assert Settings.from_env({"JOBOCATE_INTERNAL_TOKEN": ""}).internal_token == ""
 
 
-@pytest.mark.parametrize("name", ["parse_resume", "embed", "generate_artifact"])
+@pytest.mark.parametrize("name", ["parse_resume", "parse_resume_bulk", "embed", "generate_artifact"])
 def test_each_handler_can_run_alone(name):
     handlers = build_handlers(Settings.from_env({"INSYGHT_AI_WORKER_HANDLERS": name}), StubGateway())
     assert [h.name for h in handlers] == [name]

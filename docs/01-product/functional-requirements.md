@@ -355,11 +355,11 @@ Secure storage, parsing, and versioning of candidate resumes.
 ## FR-10. Resume Database
 
 ### Description
-Recruiter search over candidate profiles that have opted-in.
+Recruiter search over the firm's own candidates, and over other candidates who have opted in.
 
 ### Functional requirements
 - **FR-10.1** Candidates have `profile_visibility` of `PUBLIC` (visible to all tenants), `TENANT_ONLY` (visible only to tenants the candidate has applied to), or `PRIVATE` (not searchable by recruiters).
-- **FR-10.2** Candidates have a separate `consent_searchable` boolean that must be true for inclusion in any recruiter search.
+- **FR-10.2** Candidates have a separate `consent_searchable` boolean that must be true for inclusion in search by any firm that does not already hold the candidate's resume. A firm's own recruiters may search every candidate the firm holds, except erased ones, whatever this flag or `profile_visibility` says (product owner decision, 2026-12-19; privacy notice to be checked before launch).
 - **FR-10.3** Recruiter search filters: skills, location, experience range, salary expectation, availability, education, certifications, tags, last active.
 - **FR-10.4** Recruiter may save candidates to a tenant-scoped shortlist with notes and tags.
 - **FR-10.5** Recruiter may contact a candidate where allowed by visibility settings; contact attempts are rate-limited and audited.
@@ -367,7 +367,8 @@ Recruiter search over candidate profiles that have opted-in.
 - **FR-10.7** Candidate consent revocation removes the candidate from the recruiter database within ≤ 60 s.
 
 ### Acceptance criteria
-- A candidate with `consent_searchable=false` does not appear in any recruiter search, regardless of other filters.
+- A candidate with `consent_searchable=false` does not appear in search by a firm that does not hold their resume, regardless of other filters.
+- An erased candidate appears in no search, including the firm's own.
 - A candidate with `profile_visibility=TENANT_ONLY` only appears in searches by tenants where the candidate has at least one application.
 - Consent revocation is reflected in the search index within ≤ 60 s; the recruiter UI shows "no longer available" if a previously visible candidate has revoked.
 

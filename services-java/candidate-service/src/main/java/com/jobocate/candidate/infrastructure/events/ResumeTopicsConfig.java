@@ -9,6 +9,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.util.backoff.FixedBackOff;
 
 /**
  * IATS-228: the resume topics carry resume text, names and contact details. An erasure request
@@ -31,6 +34,12 @@ public class ResumeTopicsConfig {
                 TopicConfig.SEGMENT_MS_CONFIG, Long.toString(Duration.ofDays(1).toMillis()));
     }
 
+    /** A database that is away for a moment must not cost anyone their resume: try for two minutes. */
+    @Bean
+    CommonErrorHandler resumeErrorHandler() {
+        return new DefaultErrorHandler(new FixedBackOff(2_000, 60));
+    }
+
     @Bean
     NewTopic resumeRawTopic(
             @Value("${jobocate.kafka.resume-raw-topic}") String name,
@@ -43,5 +52,22 @@ public class ResumeTopicsConfig {
             @Value("${jobocate.kafka.resume-parsed-topic}") String name,
             @Value("${jobocate.kafka.resume-retention:P3D}") Duration retention) {
         return TopicBuilder.name(name).configs(configs(retention)).build();
+    }
+
+    /** Archive imports get several partitions, so more readers can share a million files. */
+    static final int BULK_PARTITIONS = 6;
+
+    @Bean
+    NewTopic resumeRawBulkTopic(
+            @Value("${jobocate.kafka.resume-raw-bulk-topic}") String name,
+            @Value("${jobocate.kafka.resume-retention:P3D}") Duration retention) {
+        return TopicBuilder.name(name).partitions(BULK_PARTITIONS).configs(configs(retention)).build();
+    }
+
+    @Bean
+    NewTopic resumeParsedBulkTopic(
+            @Value("${jobocate.kafka.resume-parsed-bulk-topic}") String name,
+            @Value("${jobocate.kafka.resume-retention:P3D}") Duration retention) {
+        return TopicBuilder.name(name).partitions(BULK_PARTITIONS).configs(configs(retention)).build();
     }
 }

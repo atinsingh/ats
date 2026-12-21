@@ -6,6 +6,7 @@ The one Python worker (ADR-0001, IATS-151). It replaces `resume-parser-worker`, 
 | Handler | Consumes (group) | Produces | Model call |
 |---|---|---|---|
 | `parse_resume` | `jobocate.resume.raw` (`jobocate-resume-parser`) | `jobocate.resume.parsed` | none yet (regex and heuristics) |
+| `parse_resume_bulk` | `jobocate.resume.raw.bulk` (`jobocate-resume-parser-bulk`) | `jobocate.resume.parsed.bulk` | none. Same reading, for archive imports, so live applicants never wait behind one |
 | `embed` | `jobocate.embedding.request` (`jobocate-embedding-worker`) | `jobocate.embedding.ready` | `AiGateway.embed` |
 | `generate_artifact` | `jobocate.ai.artifact.events` (`jobocate-ai-artifact-worker`) | POST to application-service `/internal/v1/ai-artifacts/{id}/result` or `/failure` | `AiGateway.generate_artifact` |
 
@@ -40,7 +41,7 @@ INSYGHT_AI_WORKER_HANDLERS=parse_resume python -m insyght_ai_worker
 | Variable | Default |
 |---|---|
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:19092` |
-| `INSYGHT_AI_WORKER_HANDLERS` | `parse_resume,embed,generate_artifact` |
+| `INSYGHT_AI_WORKER_HANDLERS` | every handler |
 | `AI_GATEWAY` (or the old `AI_ARTIFACT_PROVIDER`) | `stub` |
 | `LITELLM_BASE_URL` | none; required when `AI_GATEWAY=litellm` (the LiteLLM proxy, e.g. `http://litellm:4000`) |
 | `LITELLM_MODEL` | none; required when `AI_GATEWAY=litellm` (a model name or alias set up in LiteLLM) |
@@ -50,6 +51,17 @@ INSYGHT_AI_WORKER_HANDLERS=parse_resume python -m insyght_ai_worker
 | `JOBOCATE_INTERNAL_TOKEN` | dev token |
 | `JOBOCATE_S3_ENABLED`, `S3_*` | see `resume/storage.py` |
 | Topic and group overrides | the old names, for example `KAFKA_TOPIC_RESUME_RAW`, `KAFKA_GROUP_EMBEDDING_WORKER` |
+
+## Load a firm's archive
+
+```bash
+JOBOCATE_INTERNAL_TOKEN=... python -m insyght_ai_worker.bulk_import /archive --tenant FIRM_ID --log /archive-log \
+  --url http://candidate-service:8083 [--csv people.csv] [--workers 8]
+```
+
+Safe to stop and run again. Files it could not keep are in `/archive-log/skipped.csv` with the reason: no
+email found, a scan with no text, not a PDF or Word file. Run more worker containers with
+`INSYGHT_AI_WORKER_HANDLERS=parse_resume_bulk` to read faster, up to the topic's 6 partitions.
 
 ## Test
 

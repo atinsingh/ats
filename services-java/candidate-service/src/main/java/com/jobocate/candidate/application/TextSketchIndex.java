@@ -26,6 +26,8 @@ public class TextSketchIndex {
     public static final double SIMILAR = 0.6;
     /** A candidate must share at least this many sketch hashes before the exact estimate is worked out. */
     static final int MIN_SHARED = 20;
+    /** A phrase in more resumes than this is boilerplate ("references available on request"): only this many are compared. */
+    static final int MAX_PER_PHRASE = 200;
     static final int BACKFILL_BATCH = 500;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -52,15 +54,17 @@ public class TextSketchIndex {
     /** Other people in the firm with a resume whose text is mostly the same as one of this person's. */
     @Transactional(readOnly = true)
     public List<UUID> similarPeople(UUID tenantId, UUID candidateId) {
-        MapSqlParameterSource p = new MapSqlParameterSource("t", tenantId).addValue("c", candidateId).addValue("min", MIN_SHARED);
+        MapSqlParameterSource p = new MapSqlParameterSource("t", tenantId).addValue("c", candidateId).addValue("min", MIN_SHARED).addValue("cap", MAX_PER_PHRASE);
         Map<UUID, List<Long>> mine = sketches(
                 "SELECT resume_id, h FROM resume_text_sketches WHERE tenant_id = :t AND candidate_profile_id = :c", p);
         if (mine.isEmpty()) return List.of();
         List<Map<String, Object>> candidates = jdbc.queryForList(
                 """
                 SELECT o.resume_id, o.candidate_profile_id FROM resume_text_sketches me
-                  JOIN resume_text_sketches o ON o.tenant_id = me.tenant_id AND o.h = me.h
-                   AND o.candidate_profile_id <> me.candidate_profile_id
+                  JOIN LATERAL (
+                    SELECT s.resume_id, s.candidate_profile_id FROM resume_text_sketches s
+                     WHERE s.tenant_id = me.tenant_id AND s.h = me.h AND s.candidate_profile_id <> me.candidate_profile_id
+                     LIMIT :cap) o ON true
                   JOIN candidate_profiles op ON op.id = o.candidate_profile_id AND op.deleted_at IS NULL
                  WHERE me.tenant_id = :t AND me.candidate_profile_id = :c
                  GROUP BY me.resume_id, o.resume_id, o.candidate_profile_id

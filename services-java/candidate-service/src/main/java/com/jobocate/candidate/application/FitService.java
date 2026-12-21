@@ -31,7 +31,6 @@ public class FitService {
     public static final String NOTE =
             "A suggestion based on the resume text, not a decision. Missing skills may simply be unwritten; a person decides.";
     public static final int RANK_LIMIT = 50;
-    static final int SCAN_LIMIT = 2000;
     static final int EXCERPT_RADIUS = 60;
     // Same floor as the parser's "no text" check: any real text counts, however short.
     static final int MIN_READABLE_CHARS = 40;
@@ -71,13 +70,20 @@ public class FitService {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final TrustService trust;
+    private final CandidateSearchIndex index;
 
-    public FitService(NamedParameterJdbcTemplate jdbc, TrustService trust) {
+    public FitService(NamedParameterJdbcTemplate jdbc, TrustService trust, CandidateSearchIndex index) {
         this.jdbc = jdbc;
         this.trust = trust;
+        this.index = index;
     }
 
-    public record Requirements(List<String> required, List<String> niceToHave, BigDecimal minYears) {}
+    /** {@code exclude}: a ranking leaves out anyone who shows one of these. Scoring named people ignores it. */
+    public record Requirements(List<String> required, List<String> niceToHave, BigDecimal minYears, List<String> exclude) {
+        public Requirements(List<String> required, List<String> niceToHave, BigDecimal minYears) {
+            this(required, niceToHave, minYears, List.of());
+        }
+    }
 
     public record SkillMatch(String skill, boolean required, boolean matched, String evidence) {}
 
@@ -93,6 +99,7 @@ public class FitService {
             List<String> missingInformation,
             String trustLevel) {}
 
+    /** {@code scanned}: everyone in the firm the search covered. */
     public record Ranking(List<FitResult> results, int scanned, int notScoredUnreadable, String note) {}
 
     /** What the score reads for one person: their newest parsed resume plus the profile headline. */
@@ -111,11 +118,11 @@ public class FitService {
     @Transactional(readOnly = true)
     public FitResult fit(UUID tenantId, UUID candidateId, Requirements req) {
         Requirements r = clean(req);
-        List<CandidateText> rows = load(tenantId, candidateId, List.of(), 1);
+        List<CandidateText> rows = loadMany(tenantId, List.of(candidateId));
         if (rows.isEmpty()) {
             throw new PrivacyException(PrivacyException.Kind.CANDIDATE_NOT_FOUND, "candidate not found");
         }
-        return withTrust(tenantId, score(r, rows.getFirst()));
+        return withTrust(tenantId, withQuotes(score(r, rows.getFirst()), rows.getFirst()));
     }
 
     /** Most people one batch scores: a big job's applicants, not the whole vault. */
@@ -149,7 +156,7 @@ public class FitService {
         for (UUID id : ids) {
             CandidateText c = byId.get(id);
             if (c == null) continue;
-            FitResult f = r != null ? score(r, c)
+            FitResult f = r != null ? withQuotes(score(r, c), c)
                     : new FitResult(c.id(), c.fullName(), 0, "LOW", List.of(), List.of(), List.of(), "NOT_ASKED",
                             List.of(NOT_MEASURED), null);
             out.add(withTrust(tenantId, f));
@@ -174,25 +181,28 @@ public class FitService {
     @Transactional(readOnly = true)
     public Ranking rank(UUID tenantId, Requirements req) {
         Requirements r = clean(req);
-        List<String> terms = new ArrayList<>();
-        for (String s : concat(r.required(), r.niceToHave())) {
-            terms.addAll(spellings(s));
+        List<String> must = r.required().stream().map(x -> CandidateSearchIndex.anySkill(List.of(x))).toList();
+        List<String> nice = r.niceToHave().stream().map(x -> CandidateSearchIndex.anySkill(List.of(x))).toList();
+        List<String> best = new ArrayList<>(must.isEmpty() ? List.of() : nice);
+        if (r.minYears() != null && r.minYears().signum() > 0) best.add(CandidateSearchIndex.atLeastYears(r.minYears().intValue()));
+        List<String> wishes = must.isEmpty() ? nice : must;
+        String without = r.exclude().isEmpty() ? null : CandidateSearchIndex.anySkill(r.exclude());
+        List<UUID> found = new ArrayList<>(index.find(tenantId, wishes, best, null, without));
+        // Someone who only shows a nice-to-have is still listed, after everyone with a must-have.
+        if (!must.isEmpty() && !nice.isEmpty() && found.size() < CandidateSearchIndex.POOL) {
+            for (UUID id : index.find(tenantId, nice, List.of(), null, without)) if (!found.contains(id)) found.add(id);
         }
-        List<CandidateText> rows = load(tenantId, null, terms, SCAN_LIMIT);
-        List<FitResult> scored = new ArrayList<>(rows.stream().map(c -> score(r, c)).toList());
+        List<CandidateText> rows = found.isEmpty() ? List.of() : loadMany(tenantId, found);
+        List<FitResult> scored = new ArrayList<>(
+                rows.stream().map(c -> score(r, c)).filter(f -> !f.matched().isEmpty()).toList());
         scored.sort(ORDER);
-        List<FitResult> top = scored.stream().limit(RANK_LIMIT).map(f -> withTrust(tenantId, f)).toList();
-        Integer unreadable = jdbc.queryForObject(
-                """
-                SELECT count(*) FROM candidate_profiles c
-                 WHERE c.tenant_id = :t AND c.deleted_at IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM resumes r JOIN resume_parsed_fields f ON f.resume_id = r.id
-                                    WHERE r.candidate_profile_id = c.id AND r.tenant_id = :t
-                                      AND coalesce(f.parsed_text, '') <> '')
-                """,
-                new MapSqlParameterSource("t", tenantId),
-                Integer.class);
-        return new Ranking(top, rows.size(), unreadable == null ? 0 : unreadable, NOTE);
+        // Only the people shown are quoted: reading every scanned resume again would slow a big database.
+        Map<UUID, CandidateText> byId = new java.util.HashMap<>();
+        for (CandidateText c : rows) byId.put(c.id(), c);
+        List<FitResult> top = scored.stream().limit(RANK_LIMIT)
+                .map(f -> withTrust(tenantId, withQuotes(f, byId.get(f.candidateProfileId())))).toList();
+        CandidateSearchIndex.Counts counts = index.counts(tenantId);
+        return new Ranking(top, counts.people(), counts.unreadable(), NOTE);
     }
 
     static FitResult score(Requirements r, CandidateText c) {
@@ -255,62 +265,66 @@ public class FitService {
             }
         }
         for (String s : spellings) {
-            String exact = CASE_SENSITIVE_IN_TEXT.get(s);
-            Matcher m = Pattern.compile(
-                            "(?<![\\p{Alnum}+#])" + Pattern.quote(exact != null ? exact : s) + "(?![\\p{Alnum}+#])",
-                            exact != null ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
-                    .matcher(text);
-            if (m.find()) {
-                int from = Math.max(0, m.start() - EXCERPT_RADIUS);
-                int to = Math.min(text.length(), m.end() + EXCERPT_RADIUS);
-                String excerpt = (from > 0 ? "…" : "") + text.substring(from, to).replaceAll("\\s+", " ").trim()
-                        + (to < text.length() ? "…" : "");
-                return new SkillMatch(skill, required, true, excerpt);
-            }
+            Matcher m = wordPattern(s).matcher(text);
+            if (m.find()) return new SkillMatch(skill, required, true, excerpt(text, m));
         }
         return new SkillMatch(skill, required, false, null);
+    }
+
+    private static Pattern wordPattern(String spelling) {
+        String exact = CASE_SENSITIVE_IN_TEXT.get(spelling);
+        return Pattern.compile(
+                "(?<![\\p{Alnum}+#])" + Pattern.quote(exact != null ? exact : spelling) + "(?![\\p{Alnum}+#])",
+                exact != null ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    }
+
+    private static String excerpt(String text, Matcher m) {
+        int from = Math.max(0, m.start() - EXCERPT_RADIUS);
+        int to = Math.min(text.length(), m.end() + EXCERPT_RADIUS);
+        return (from > 0 ? "…" : "") + text.substring(from, to).replaceAll("\\s+", " ").trim()
+                + (to < text.length() ? "…" : "");
+    }
+
+    /** Longest resume line quoted whole; a longer one is cut around the skill. */
+    static final int MAX_QUOTE = 200;
+
+    /**
+     * Replaces each match's evidence with the resume line that shows it, when there is one. Changes
+     * what is quoted, never what matched or the score.
+     */
+    static FitResult withQuotes(FitResult f, CandidateText c) {
+        if (c.text() == null) return f;
+        List<SkillMatch> quoted = f.matched().stream()
+                .map(m -> {
+                    String line = quote(m.skill(), c.text());
+                    return line == null ? m : new SkillMatch(m.skill(), m.required(), m.matched(), line);
+                })
+                .toList();
+        return new FitResult(f.candidateProfileId(), f.fullName(), f.score(), f.confidence(), quoted,
+                f.missingRequired(), f.missingNiceToHave(), f.years(), f.missingInformation(), f.trustLevel());
+    }
+
+    /** The line that mentions the skill. A bullet, which says what they did, beats a list of skills. */
+    static String quote(String skill, String text) {
+        String first = null;
+        for (String s : spellings(skill)) {
+            Matcher m = wordPattern(s).matcher(text);
+            while (m.find()) {
+                int from = text.lastIndexOf('\n', m.start()) + 1;
+                int end = text.indexOf('\n', m.end());
+                int to = end < 0 ? text.length() : end;
+                String line = to - from > MAX_QUOTE ? excerpt(text, m) : text.substring(from, to).trim();
+                if (line.matches("[-*•–].*")) return line;
+                if (first == null) first = line;
+            }
+        }
+        return first;
     }
 
     private FitResult withTrust(UUID tenantId, FitResult f) {
         String level = trust.report(tenantId, f.candidateProfileId()).level();
         return new FitResult(f.candidateProfileId(), f.fullName(), f.score(), f.confidence(), f.matched(),
                 f.missingRequired(), f.missingNiceToHave(), f.years(), f.missingInformation(), level);
-    }
-
-    private List<CandidateText> load(UUID tenantId, UUID candidateId, List<String> anyOf, int limit) {
-        MapSqlParameterSource p = new MapSqlParameterSource("t", tenantId).addValue("limit", limit);
-        StringBuilder where = new StringBuilder();
-        if (candidateId != null) {
-            p.addValue("c", candidateId);
-            where.append(" AND c.id = :c");
-        }
-        List<String> likes = new ArrayList<>();
-        List<String> hits = new ArrayList<>();
-        for (int i = 0; i < anyOf.size(); i++) {
-            // Same word rule as the scoring, so short skills like "go" don't pull in every "good".
-            p.addValue("p" + i, "(^|[^a-z0-9+#])" + anyOf.get(i).replaceAll("([\\W])", "\\\\$1") + "($|[^a-z0-9+#])");
-            likes.add("x.haystack ~ :p" + i);
-            hits.add("(x.haystack ~ :p" + i + ")::int");
-        }
-        String filter = likes.isEmpty() ? "" : " WHERE " + String.join(" OR ", likes);
-        // When more people match than the scan holds, scan those matching the most skills first,
-        // not whoever sorts first by id.
-        String order = hits.isEmpty() ? "" : " ORDER BY " + String.join(" + ", hits) + " DESC, x.id";
-        String sql = """
-                SELECT * FROM (
-                  SELECT DISTINCT ON (c.id) c.id, c.full_name, c.headline, f.skills, f.parsed_text,
-                         f.total_experience_years,
-                         lower(coalesce(f.parsed_text, '') || ' ' || array_to_string(coalesce(f.skills, ARRAY[]::text[]), ' ')
-                               || ' ' || coalesce(c.headline, '')) AS haystack
-                    FROM candidate_profiles c
-                    LEFT JOIN resumes r ON r.candidate_profile_id = c.id AND r.tenant_id = c.tenant_id
-                    LEFT JOIN resume_parsed_fields f ON f.resume_id = r.id
-                   WHERE c.tenant_id = :t AND c.deleted_at IS NULL%s
-                   ORDER BY c.id, f.parsed_at DESC NULLS LAST, r.received_at DESC NULLS LAST
-                ) x%s%s
-                LIMIT :limit
-                """.formatted(where, filter, order);
-        return jdbc.query(sql, p, FitService::row);
     }
 
     private static CandidateText row(ResultSet rs, int i) throws SQLException {
@@ -338,7 +352,7 @@ public class FitService {
         if (required.size() + nice.size() > 40) {
             throw new PrivacyException(PrivacyException.Kind.VALIDATION_FAILED, "at most 40 skills");
         }
-        return new Requirements(required, nice, req.minYears());
+        return new Requirements(required, nice, req.minYears(), norm(req.exclude()));
     }
 
     private static List<String> norm(List<String> in) {
@@ -350,9 +364,4 @@ public class FitService {
         return new ArrayList<>(out);
     }
 
-    private static List<String> concat(List<String> a, List<String> b) {
-        List<String> out = new ArrayList<>(a);
-        out.addAll(b);
-        return out;
-    }
 }

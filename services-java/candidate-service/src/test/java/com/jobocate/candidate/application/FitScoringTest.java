@@ -104,4 +104,15 @@ class FitScoringTest {
         sorted.sort(FitService.ORDER);
         assertThat(sorted).extracting(FitResult::fullName).containsExactly("Zoe", "Aaron", "Adam");
     }
+
+    @Test
+    void theQuoteIsTheLineThatSaysWhatTheyDidNotTheSkillsList() {
+        String text = "Sam Lee | sam@x.example\nSKILLS\nJava, Kafka\nEXPERIENCE\n- Built Kafka pipelines for 12 stores\nWrote good docs";
+        assertThat(FitService.quote("kafka", text)).isEqualTo("- Built Kafka pipelines for 12 stores");
+        assertThat(FitService.quote("java", text)).isEqualTo("Java, Kafka");
+        // "go" is an everyday word: only Go, written as the language, is quoted.
+        assertThat(FitService.quote("go", text)).isNull();
+        assertThat(FitService.quote("sql", "x ".repeat(300) + "SQL " + "y ".repeat(300)))
+                .contains("SQL").hasSizeLessThan(FitService.MAX_QUOTE);
+    }
 }

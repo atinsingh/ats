@@ -128,4 +128,17 @@ class FitControllerTest extends IntegrationTestBase {
         mvc.perform(as(post("/api/v1/fit/rank"), UUID.randomUUID()).content("{\"required\":[]}"))
                 .andExpect(status().isUnprocessableEntity());
     }
+
+    @Test
+    void anExcludedWordLeavesPeopleOutBeforeTheTopIsPicked() throws Exception {
+        UUID t = UUID.randomUUID();
+        // More people with the excluded word than one search reads, all newer than the one we want.
+        UUID wanted = person(t, "No Java", "Spring Boot services in Kotlin.", 5.0);
+        for (int i = 0; i < 120; i++) person(t, "Java " + i, "Java and Spring Boot services.", 5.0);
+        mvc.perform(as(post("/api/v1/fit/rank"), t)
+                        .content("{\"required\":[\"spring boot\"],\"niceToHave\":[],\"exclude\":[\"java\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results.length()").value(1))
+                .andExpect(jsonPath("$.results[0].candidateProfileId").value(wanted.toString()));
+    }
 }

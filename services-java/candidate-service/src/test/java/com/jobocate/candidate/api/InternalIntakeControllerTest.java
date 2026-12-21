@@ -196,4 +196,34 @@ class InternalIntakeControllerTest extends IntegrationTestBase {
         mvc.perform(intake("wrong", UUID.randomUUID(), "c@example.test", pdf(PDF_BYTES)))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void anArchiveFileIsKeptOnceWithoutConsentAndWaitsInTheBulkLane() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String email = UUID.randomUUID() + "@example.test";
+        java.util.function.Function<String, MockMultipartHttpServletRequestBuilder> send = token -> {
+            MockMultipartHttpServletRequestBuilder req = multipart("/internal/v1/intake/archive");
+            req.file(pdf(PDF_BYTES)).header("Authorization", "Bearer " + token)
+                    .header("X-Jobocate-Tenant-Id", tenant.toString())
+                    .param("fullName", "Ana Abara").param("email", email).param("batch", "archive-2026");
+            return req;
+        };
+        mvc.perform(send.apply("wrong")).andExpect(status().isUnauthorized());
+        JsonNode first = body(mvc.perform(send.apply("intake-test-token")).andExpect(status().isCreated()));
+        mvc.perform(send.apply("intake-test-token")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resumeAlreadyKept").value(true));
+
+        UUID resumeId = UUID.fromString(first.get("resumeId").asText());
+        assertThat(resumes.findById(resumeId).orElseThrow().getSource()).isEqualTo(ResumeSource.IMPORT);
+        assertThat(outbox.findAll().stream().filter(e -> resumeId.equals(e.getAggregateId())).toList())
+                .singleElement().satisfies(e -> assertThat(e.getTopic()).isEqualTo("jobocate.resume.raw.bulk"));
+        // Someone who applies after the archive file is still handed over first.
+        JsonNode live = body(mvc.perform(intake(tenant, UUID.randomUUID() + "@example.test", pdf(PDF_BYTES)))
+                .andExpect(status().isCreated()));
+        var order = outbox.findDue(java.time.Instant.now().plusSeconds(5), org.springframework.data.domain.PageRequest.of(0, 10_000))
+                .stream().map(e -> e.getAggregateId().toString()).toList();
+        assertThat(order.indexOf(live.get("resumeId").asText())).isNotNegative().isLessThan(order.indexOf(resumeId.toString()));
+        assertThat(consents.findAll().stream()
+                .filter(c -> first.get("candidateProfileId").asText().equals(c.getCandidateProfileId().toString()))).isEmpty();
+    }
 }

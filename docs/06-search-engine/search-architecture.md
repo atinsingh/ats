@@ -161,6 +161,13 @@ highlight: title, description_text
 
 ### 5.2 Candidate search (`POST /v1/search/candidates`)
 
+> **As built (2026-12-20):** a firm's search of its own people does not use OpenSearch. It reads
+> `candidate_search` in candidate-service's Postgres (migration V17): one row per person, one text
+> index over words, role, place, years and firm, kept up to date by triggers in the same
+> transaction. Erasing someone removes them from search at once, with nothing to sync.
+> `CandidateSearchIndex` picks up to 100 people, most must-haves first; the Fit and Talent rules then
+> score them exactly as before. The gateway design below is still the plan for search across firms.
+
 ```text
 bool {
   must:    [ multi_match(query) on (full_name, title^2, skills, resume_text) when non-empty ]

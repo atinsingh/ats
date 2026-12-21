@@ -16,6 +16,8 @@
 #                          Consumed by insyght-ai-worker (parse_resume).
 #   - resume.parsed      → emitted by insyght-ai-worker (parse_resume). Consumed by
 #                          candidate-service (review queue).
+#   - resume.raw.bulk, resume.parsed.bulk → the same messages for archive imports, kept apart
+#                          so live applicants never queue behind one.
 #   - candidate.events   → emitted by candidate-service. candidate.erased (IATS-202) after a
 #                          deletion request: consumers must remove their copies of the
 #                          candidate (application-service, search). Consumers: follow-up.
@@ -36,6 +38,8 @@ topics:
   application_events_dlt: jobocate.application.events.DLT
   resume_raw: jobocate.resume.raw
   resume_parsed: jobocate.resume.parsed
+  resume_raw_bulk: jobocate.resume.raw.bulk
+  resume_parsed_bulk: jobocate.resume.parsed.bulk
   candidate_events: jobocate.candidate.events
   audit_events: jobocate.audit.events
   embedding_request: jobocate.embedding.request
@@ -73,6 +77,12 @@ producers:
     - service: candidate-service
       mechanism: outbox
   jobocate.resume.parsed:
+    - service: insyght-ai-worker
+      mechanism: direct
+  jobocate.resume.raw.bulk:
+    - service: candidate-service
+      mechanism: outbox
+  jobocate.resume.parsed.bulk:
     - service: insyght-ai-worker
       mechanism: direct
   jobocate.candidate.events:
@@ -123,6 +133,14 @@ consumers:
   jobocate.resume.parsed:
     - service: candidate-service
       group: jobocate-candidate-resume-projector
+      action: update_candidate_profile_review_queue
+  jobocate.resume.raw.bulk:
+    - service: insyght-ai-worker
+      group: jobocate-resume-parser-bulk
+      action: parse_extract_persist
+  jobocate.resume.parsed.bulk:
+    - service: candidate-service
+      group: jobocate-candidate-resume-projector-bulk
       action: update_candidate_profile_review_queue
   jobocate.candidate.events:
     - service: application-service

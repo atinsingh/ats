@@ -19,9 +19,15 @@ class FakeMessage:
 class FakeProducer:
     sent: list[tuple[str, Any, Any]] = field(default_factory=list)
     flushes: int = 0
+    broker_down: bool = False
 
-    def send(self, topic: str, value: Any = None, key: Any = None) -> None:
+    def send(self, topic: str, value: Any = None, key: Any = None) -> Any:
         self.sent.append((topic, key, value))
+        return self
+
+    def get(self, timeout: float) -> None:
+        if self.broker_down:
+            raise TimeoutError("not delivered")
 
     def flush(self) -> None:
         self.flushes += 1

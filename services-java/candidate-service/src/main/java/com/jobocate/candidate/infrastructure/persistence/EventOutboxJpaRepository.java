@@ -16,6 +16,7 @@ public interface EventOutboxJpaRepository extends JpaRepository<EventOutboxEntit
                     + "    com.jobocate.candidate.infrastructure.persistence.EventOutboxEntity.OutboxStatus.PENDING,"
                     + "    com.jobocate.candidate.infrastructure.persistence.EventOutboxEntity.OutboxStatus.FAILED) "
                     + "  and e.nextAttemptAt <= :now "
-                    + "order by e.nextAttemptAt asc")
+                    // Someone applying today goes before any archive import.
+                    + "order by case when e.topic like '%.bulk' then 1 else 0 end, e.nextAttemptAt asc")
     List<EventOutboxEntity> findDue(@Param("now") Instant now, Pageable pageable);
 }

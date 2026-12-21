@@ -6,7 +6,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-ALL_HANDLERS = ("parse_resume", "embed", "generate_artifact")
+ALL_HANDLERS = ("parse_resume", "parse_resume_bulk", "embed", "generate_artifact")
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,8 @@ class Settings:
     resume_in_topic: str
     resume_out_topic: str
     resume_group: str
+    resume_bulk_in_topic: str
+    resume_bulk_out_topic: str
     embed_in_topic: str
     embed_out_topic: str
     embed_group: str
@@ -44,6 +46,8 @@ class Settings:
             resume_in_topic=get("KAFKA_TOPIC_RESUME_RAW", "jobocate.resume.raw"),
             resume_out_topic=get("KAFKA_TOPIC_RESUME_PARSED", "jobocate.resume.parsed"),
             resume_group=get("KAFKA_GROUP_RESUME_PARSER", "jobocate-resume-parser"),
+            resume_bulk_in_topic=get("KAFKA_TOPIC_RESUME_RAW_BULK", "jobocate.resume.raw.bulk"),
+            resume_bulk_out_topic=get("KAFKA_TOPIC_RESUME_PARSED_BULK", "jobocate.resume.parsed.bulk"),
             embed_in_topic=get("KAFKA_TOPIC_EMBEDDING_REQUEST", "jobocate.embedding.request"),
             embed_out_topic=get("KAFKA_TOPIC_EMBEDDING_READY", "jobocate.embedding.ready"),
             embed_group=get("KAFKA_GROUP_EMBEDDING_WORKER", "jobocate-embedding-worker"),

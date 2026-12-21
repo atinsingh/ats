@@ -15,6 +15,8 @@ from typing import Any, Protocol
 
 log = logging.getLogger("insyght-ai-worker.runtime")
 
+SEND_TIMEOUT_S = 60
+
 
 @dataclass(frozen=True)
 class Outgoing:
@@ -47,7 +49,9 @@ class Producer(Protocol):
     def close(self) -> None: ...
 
 
-def process_batch(handler: Handler, batch: list[Any], producer: Producer) -> None:
+def process_batch(handler: Handler, batch: list[Any], producer: Producer) -> list[Any]:
+    """Handles each message and returns the pending sends, so the caller can wait for them."""
+    sends = []
     for msg in batch:
         try:
             outgoing = handler.handle(msg.value)
@@ -55,7 +59,8 @@ def process_batch(handler: Handler, batch: list[Any], producer: Producer) -> Non
             log.exception("handler_failed handler=%s offset=%s", handler.name, getattr(msg, "offset", "?"))
             outgoing = handler.on_error(msg.value)
         for out in outgoing:
-            producer.send(out.topic, key=out.key, value=out.value)
+            sends.append(producer.send(out.topic, key=out.key, value=out.value))
+    return sends
 
 
 def consume(
@@ -73,11 +78,20 @@ def consume(
         if not records:
             continue
         for tp, batch in records.items():
-            process_batch(handler, batch, producer)
+            sends = process_batch(handler, batch, producer)
             if handler.manual_commit:
                 producer.flush()
+                # A result the broker never took must not be marked done, or that resume is never read.
+                # Raising stops the worker; it restarts and takes the same messages again.
+                for send in sends:
+                    send.get(timeout=SEND_TIMEOUT_S)
                 consumer.commit({tp: commit_offset(batch[-1].offset + 1)})
         producer.flush()
+
+
+#: How soon a running worker notices that a topic was split into more partitions. Kafka's own default is
+#: five minutes, in which one reader can sit on one partition of six.
+METADATA_MAX_AGE_MS = 20_000
 
 
 def kafka_clients(handler: Handler, brokers: str) -> tuple[Consumer, Producer, Callable[[int], Any]]:
@@ -90,11 +104,13 @@ def kafka_clients(handler: Handler, brokers: str) -> tuple[Consumer, Producer, C
         group_id=handler.group,
         enable_auto_commit=not handler.manual_commit,
         auto_offset_reset="earliest",
+        metadata_max_age_ms=METADATA_MAX_AGE_MS,
         value_deserializer=lambda v: v.decode("utf-8"),
     )
     producer = KafkaProducer(
         bootstrap_servers=brokers,
         acks="all",
+        metadata_max_age_ms=METADATA_MAX_AGE_MS,
         key_serializer=encode_key,
         value_serializer=lambda v: json.dumps(v).encode("utf-8"),
     )
