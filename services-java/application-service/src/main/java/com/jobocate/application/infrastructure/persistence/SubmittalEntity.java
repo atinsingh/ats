@@ -39,6 +39,9 @@ public class SubmittalEntity extends AuditableEntity {
                 EnumSet.of(CLIENT_REVIEWING, INTERVIEW, OFFER, CLIENT_PASSED);
     }
 
+    /** Why a client passed. NOT_SAID: they gave nothing to act on. */
+    public enum PassReason { SKILLS, PAY, LOCATION, TIMING, FIT, NOT_SAID }
+
     @Id private UUID id;
 
     @NotNull
@@ -90,6 +93,10 @@ public class SubmittalEntity extends AuditableEntity {
     @Column(name = "latest_note")
     private String latestNote;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pass_reason")
+    private PassReason passReason;
+
     protected SubmittalEntity() {}
 
     public SubmittalEntity(
@@ -109,10 +116,20 @@ public class SubmittalEntity extends AuditableEntity {
         this.latestNote = "Submitted";
     }
 
-    public void recordClientUpdate(SubmittalStatus next, String note, Instant at) {
-        if (next != null) this.status = next;
+    public void recordClientUpdate(SubmittalStatus next, PassReason reason, String note, Instant at) {
+        if (next != null) {
+            this.status = next;
+            this.passReason = next != SubmittalStatus.CLIENT_PASSED ? null
+                    : reason == null ? PassReason.NOT_SAID : reason;
+        }
         if (note != null) this.latestNote = note;
         this.lastClientActivityAt = at;
+    }
+
+    /** What the firm learned later about a pass. */
+    public void explainPass(PassReason reason, String note) {
+        this.passReason = reason;
+        if (note != null) this.latestNote = note;
     }
 
     public void withdraw(String reason) {
@@ -140,4 +157,5 @@ public class SubmittalEntity extends AuditableEntity {
     public Instant getSubmittedAt() { return submittedAt; }
     public Instant getLastClientActivityAt() { return lastClientActivityAt; }
     public String getLatestNote() { return latestNote; }
+    public PassReason getPassReason() { return passReason; }
 }

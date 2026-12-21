@@ -3,6 +3,7 @@ package com.jobocate.application.api;
 import com.jobocate.application.application.SubmittalService;
 import com.jobocate.application.application.SubmittalService.CreateCommand;
 import com.jobocate.application.infrastructure.persistence.SubmittalEntity;
+import com.jobocate.application.infrastructure.persistence.SubmittalEntity.PassReason;
 import com.jobocate.application.infrastructure.persistence.SubmittalEntity.SubmittalStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -88,7 +89,16 @@ public class SubmittalController {
             @RequestBody ClientUpdateRequest body,
             @RequestHeader(value = USER, required = false) UUID actor) {
         return SubmittalResponse.from(
-                service.recordClientUpdate(id, body.status(), body.note(), actor));
+                service.recordClientUpdate(id, body.status(), body.passReason(), body.note(), actor));
+    }
+
+    /** Why they passed, learned after the pass was recorded. */
+    @PostMapping("/{id}/pass-reason")
+    public SubmittalResponse passReason(
+            @PathVariable("id") UUID id,
+            @RequestBody PassReasonRequest body,
+            @RequestHeader(value = USER, required = false) UUID actor) {
+        return SubmittalResponse.from(service.explainPass(id, body.reason(), body.note(), actor));
     }
 
     @PostMapping("/{id}/withdraw")
@@ -109,7 +119,9 @@ public class SubmittalController {
             Boolean confirmResubmit,
             BigDecimal payRate) {}
 
-    public record ClientUpdateRequest(SubmittalStatus status, String note) {}
+    public record ClientUpdateRequest(SubmittalStatus status, PassReason passReason, String note) {}
+
+    public record PassReasonRequest(PassReason reason, String note) {}
 
     public record WithdrawRequest(String reason) {}
 
@@ -130,6 +142,7 @@ public class SubmittalController {
             Instant submittedAt,
             Instant lastClientActivityAt,
             String latestNote,
+            PassReason passReason,
             Instant createdAt) {
         static SubmittalResponse from(SubmittalEntity s) {
             BigDecimal margin = SubmittalService.margin(s.getBillRate(), s.getPayRate());
@@ -150,6 +163,7 @@ public class SubmittalController {
                     s.getSubmittedAt(),
                     s.getLastClientActivityAt(),
                     s.getLatestNote(),
+                    s.getPassReason(),
                     s.getCreatedAt());
         }
     }

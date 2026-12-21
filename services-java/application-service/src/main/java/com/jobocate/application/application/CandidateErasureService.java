@@ -98,7 +98,7 @@ public class CandidateErasureService {
                     "UPDATE offers SET notes = NULL, declined_reason = NULL, updated_at = now() WHERE tenant_id = :t AND application_id IN (:a)",
                     k);
             jdbc.update(
-                    "UPDATE submittals SET latest_note = NULL, updated_at = now() WHERE tenant_id = :t AND application_id IN (:a)",
+                    "UPDATE submittals SET latest_note = NULL, pass_reason = NULL, updated_at = now() WHERE tenant_id = :t AND application_id IN (:a)",
                     k);
             // The written assessment is personal text; the decision and its dates stay (IATS-232).
             jdbc.update(

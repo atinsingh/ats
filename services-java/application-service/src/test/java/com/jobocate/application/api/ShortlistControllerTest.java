@@ -16,6 +16,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** IATS-239: a client answers Interview or Pass through a private shortlist link. */
@@ -88,8 +89,12 @@ class ShortlistControllerTest extends IntegrationTestBase {
                         .content("{\"token\":\"" + token + "\",\"submittalId\":\"" + a + "\",\"decision\":\"INTERVIEW\",\"note\":\"Tuesday works\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.people[0].status").value("INTERVIEW"))
-                .andExpect(jsonPath("$.people[0].canAnswer").value(false));
-        // Once answered, the link cannot change it again: no "Pass" after "Interview" (or after an offer).
+                .andExpect(jsonPath("$.people[0].canAnswer").value(true));
+        // Once the recruiter has acted, the link cannot change it again: no "Pass" after "Interview"
+        // (or after an offer).
+        mvc.perform(as(post("/api/v1/submittals/{id}/client-update", a), t).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"Called Dana. Tuesday works\"}"))
+                .andExpect(status().isOk());
         mvc.perform(post("/internal/v1/shortlists/respond").header("Authorization", INTERNAL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"" + token + "\",\"submittalId\":\"" + a + "\",\"decision\":\"PASS\"}"))
@@ -118,5 +123,122 @@ class ShortlistControllerTest extends IntegrationTestBase {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"" + token + "\",\"submittalId\":\"" + b + "\",\"decision\":\"PASS\"}"))
                 .andExpect(status().isConflict());
+    }
+
+    private String link(UUID tenant, UUID job, UUID client, String submittal) throws Exception {
+        return json.readTree(mvc.perform(as(post("/api/v1/submittals/shortlists"), tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jobId\":\"" + job + "\",\"clientId\":\"" + client + "\",\"contactName\":\"Dana\","
+                                + "\"items\":[{\"submittalId\":\"" + submittal + "\",\"displayName\":\"Sam L.\",\"summary\":\"8 years Java\"}]}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("token").asText();
+    }
+
+    private ResultActions respond(String token, String submittal, String decision, String note) throws Exception {
+        return mvc.perform(post("/internal/v1/shortlists/respond").header("Authorization", INTERNAL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"" + token + "\",\"submittalId\":\"" + submittal + "\",\"decision\":\"" + decision
+                        + "\",\"note\":\"" + note + "\"}"));
+    }
+
+    private ResultActions pass(String token, String submittal, String reason, String note) throws Exception {
+        return mvc.perform(post("/internal/v1/shortlists/respond").header("Authorization", INTERNAL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"" + token + "\",\"submittalId\":\"" + submittal + "\",\"decision\":\"PASS\",\"reason\":\""
+                        + reason + "\",\"note\":\"" + note + "\"}"));
+    }
+
+    private ResultActions read(UUID tenant, String submittal) throws Exception {
+        return mvc.perform(as(get("/api/v1/submittals/{id}", submittal), tenant)).andExpect(status().isOk());
+    }
+
+    @Test
+    void aClientMaySayWhyTheyPassedAndNeverReadsTheStoredReason() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String pay = sentToClient(t, job, client);
+        String skipped = sentToClient(t, job, client);
+        String fit = sentToClient(t, job, client);
+        String pace = sentToClient(t, job, client);
+
+        pass(link(t, job, client, pay), pay, "PAY", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.people[0].status").value("PASSED"))
+                .andExpect(jsonPath("$.people[0].passReason").doesNotExist());
+        read(t, pay).andExpect(jsonPath("$.passReason").value("PAY"));
+
+        respond(link(t, job, client, skipped), skipped, "PASS", "").andExpect(status().isOk());
+        read(t, skipped).andExpect(jsonPath("$.passReason").value("NOT_SAID"));
+
+        // "Fit" alone tells the firm nothing to act on, so it counts as no reason.
+        pass(link(t, job, client, fit), fit, "FIT", "").andExpect(status().isOk());
+        read(t, fit).andExpect(jsonPath("$.passReason").value("NOT_SAID"))
+                .andExpect(jsonPath("$.latestNote").value(org.hamcrest.Matchers.containsString("fit, without saying what")));
+        pass(link(t, job, client, pace), pace, "FIT", "Needs a faster pace").andExpect(status().isOk());
+        read(t, pace).andExpect(jsonPath("$.passReason").value("FIT"));
+    }
+
+    @Test
+    void changingAPassToAnInterviewClearsTheReason() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String sub = sentToClient(t, job, client);
+        String token = link(t, job, client, sub);
+        pass(token, sub, "SKILLS", "").andExpect(status().isOk());
+        respond(token, sub, "INTERVIEW", "").andExpect(status().isOk());
+        read(t, sub).andExpect(jsonPath("$.passReason").doesNotExist());
+    }
+
+    private ResultActions answer(UUID tenant, String submittal, String text) throws Exception {
+        return mvc.perform(as(post("/api/v1/submittals/shortlists/answers"), tenant).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"submittalId\":\"" + submittal + "\",\"answer\":\"" + text + "\"}"));
+    }
+
+    @Test
+    void aClientAsksForMoreInfoAndReadsTheAnswerOnTheSameLink() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String sub = sentToClient(t, job, client);
+        answer(t, sub, "No link yet").andExpect(status().isConflict());
+        String token = link(t, job, client, sub);
+
+        respond(token, sub, "MORE_INFO", "").andExpect(status().isBadRequest());
+        respond(token, sub, "PASS", "x".repeat(201)).andExpect(status().isBadRequest());
+        respond(token, sub, "MORE_INFO", "What rate?").andExpect(status().isOk())
+                .andExpect(jsonPath("$.people[0].status").value("ASKED"))
+                .andExpect(jsonPath("$.people[0].canAnswer").value(true));
+        mvc.perform(as(get("/api/v1/submittals/{id}", sub), t))
+                .andExpect(jsonPath("$.status").value("CLIENT_REVIEWING"))
+                .andExpect(jsonPath("$.latestNote").value("Needs more info (via shortlist link, Dana): What rate?"));
+
+        answer(UUID.randomUUID(), sub, "From another firm").andExpect(status().isConflict());
+        answer(t, sub, "y".repeat(500)).andExpect(status().isBadRequest());
+        answer(t, sub, "$95 an hour").andExpect(status().isNoContent());
+        mvc.perform(post("/internal/v1/shortlists/lookup").header("Authorization", INTERNAL)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"token\":\"" + token + "\"}"))
+                .andExpect(jsonPath("$.people[0].status").value("WAITING"))
+                .andExpect(jsonPath("$.people[0].summary").value("8 years Java\n$95 an hour"));
+    }
+
+    @Test
+    void aMisTapCanBeChangedForHalfAnHourUnlessTheFirmHasActed() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String sub = sentToClient(t, job, client);
+        String token = link(t, job, client, sub);
+
+        respond(token, sub, "PASS", "").andExpect(status().isOk());
+        respond(token, sub, "INTERVIEW", "Sorry, wrong button").andExpect(status().isOk())
+                .andExpect(jsonPath("$.people[0].status").value("INTERVIEW"));
+
+        db.update("UPDATE submittals SET last_client_activity_at = now() - interval '31 minutes' WHERE id = ?::uuid", sub);
+        respond(token, sub, "PASS", "").andExpect(status().isConflict());
+
+        // Back inside the window, but the person has moved on with the firm.
+        db.update("UPDATE submittals SET last_client_activity_at = now() WHERE id = ?::uuid", sub);
+        db.update("UPDATE applications SET status = 'INTERVIEW_SCHEDULED' WHERE id = (SELECT application_id FROM submittals WHERE id = ?::uuid)", sub);
+        respond(token, sub, "PASS", "").andExpect(status().isConflict());
     }
 }

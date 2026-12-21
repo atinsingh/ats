@@ -5,6 +5,7 @@ import com.jobocate.application.domain.ApplicationException;
 import com.jobocate.application.infrastructure.persistence.ApplicationEntity;
 import com.jobocate.application.infrastructure.persistence.ApplicationJpaRepository;
 import com.jobocate.application.infrastructure.persistence.SubmittalEntity;
+import com.jobocate.application.infrastructure.persistence.SubmittalEntity.PassReason;
 import com.jobocate.application.infrastructure.persistence.SubmittalEntity.SubmittalStatus;
 import com.jobocate.application.infrastructure.persistence.SubmittalJpaRepository;
 import com.jobocate.platform.tenant.TenantContext;
@@ -199,7 +200,18 @@ public class SubmittalService {
     @Transactional
     public SubmittalEntity recordClientUpdate(
             UUID id, SubmittalStatus next, String note, UUID actorUserId) {
+        return recordClientUpdate(id, next, null, note, actorUserId);
+    }
+
+    /** As above, with why they passed. A pass without a reason is kept as NOT_SAID. */
+    @Transactional
+    public SubmittalEntity recordClientUpdate(
+            UUID id, SubmittalStatus next, PassReason reason, String note, UUID actorUserId) {
         String text = blankToNull(note);
+        if (reason != null && next != SubmittalStatus.CLIENT_PASSED) {
+            throw invalid("A reason goes only with a pass");
+        }
+        checkFit(reason, text);
         if (next == null && text == null) throw invalid("Give a status, a note, or both");
         if (next != null && !SubmittalStatus.CLIENT_SET.contains(next)) {
             throw invalid("A client reply cannot set " + next);
@@ -214,8 +226,47 @@ public class SubmittalService {
                     ApplicationErrorCodes.SUBMITTAL_INVALID_STATE,
                     "Client updates apply only to a submittal that is with the client");
         }
-        s.recordClientUpdate(next, text, Instant.now());
+        s.recordClientUpdate(next, reason, text, Instant.now());
         s.setUpdatedByUserId(actorUserId);
+        changed(s);
+        return s;
+    }
+
+    /** Adds or corrects why a client passed, for example after a call with them. */
+    @Transactional
+    public SubmittalEntity explainPass(UUID id, PassReason reason, String note, UUID actorUserId) {
+        String text = blankToNull(note);
+        if (reason == null) throw invalid("Choose why they passed");
+        checkFit(reason, text);
+        if (text != null && text.length() > MAX_NOTE) {
+            throw invalid("The note can be at most " + MAX_NOTE + " characters");
+        }
+        SubmittalEntity s = load(id);
+        if (s.getStatus() != SubmittalStatus.CLIENT_PASSED) {
+            throw conflict(
+                    ApplicationErrorCodes.SUBMITTAL_INVALID_STATE,
+                    "Only a submittal the client passed on can have a reason");
+        }
+        s.explainPass(reason, text);
+        s.setUpdatedByUserId(actorUserId);
+        changed(s);
+        return s;
+    }
+
+    /** "Fit" on its own gives the recruiter nothing to change. */
+    private static void checkFit(PassReason reason, String text) {
+        if (reason == PassReason.FIT && text == null) throw invalid("Write what did not fit");
+    }
+
+    /**
+     * A client's answer through their shortlist link. The caller has checked the link may answer, so
+     * this also replaces a pass made by mistake. No actor: that marks it as untouched by the firm.
+     */
+    @Transactional
+    SubmittalEntity recordLinkAnswer(UUID id, SubmittalStatus next, PassReason reason, String note) {
+        SubmittalEntity s = load(id);
+        s.recordClientUpdate(next, reason, note, Instant.now());
+        s.setUpdatedByUserId(null);
         changed(s);
         return s;
     }

@@ -3,6 +3,7 @@ package com.jobocate.application.api;
 import com.jobocate.application.application.ShortlistService;
 import com.jobocate.application.application.ShortlistService.ClientView;
 import com.jobocate.application.application.ShortlistService.Decision;
+import com.jobocate.application.infrastructure.persistence.SubmittalEntity.PassReason;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,7 +27,7 @@ public class InternalShortlistController {
 
     public record TokenRequest(String token) {}
 
-    public record RespondRequest(String token, UUID submittalId, Decision decision, String note) {}
+    public record RespondRequest(String token, UUID submittalId, Decision decision, PassReason reason, String note) {}
 
     @PostMapping("/lookup")
     public ClientView lookup(@RequestBody TokenRequest body) {
@@ -35,6 +36,6 @@ public class InternalShortlistController {
 
     @PostMapping("/respond")
     public ClientView respond(@RequestBody RespondRequest body) {
-        return service.respond(body.token(), body.submittalId(), body.decision(), body.note());
+        return service.respond(body.token(), body.submittalId(), body.decision(), body.reason(), body.note());
     }
 }

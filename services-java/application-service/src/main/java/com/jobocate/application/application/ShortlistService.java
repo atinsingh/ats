@@ -2,6 +2,7 @@ package com.jobocate.application.application;
 
 import com.jobocate.application.domain.ApplicationErrorCodes;
 import com.jobocate.application.domain.ApplicationException;
+import com.jobocate.application.infrastructure.persistence.SubmittalEntity.PassReason;
 import com.jobocate.application.infrastructure.persistence.SubmittalEntity.SubmittalStatus;
 import com.jobocate.application.infrastructure.persistence.SubmittalJpaRepository;
 import com.jobocate.platform.tenant.TenantContext;
@@ -23,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * IATS-239: client shortlist links. A recruiter shares the people submitted for one order with
  * the client's hiring contact through a private link; the contact answers Interview or Pass for
- * each, which lands on the submittal as a client reply. When the client goes quiet, the recruiter
+ * each, or asks for more info, which lands on the submittal as a client reply. When the client goes quiet, the recruiter
  * sees it. The tenant on the client side always comes from the link row found by the token hash.
  */
 @Service
@@ -39,7 +40,32 @@ public class ShortlistService {
     static final Set<SubmittalStatus> ANSWERABLE =
             Set.of(SubmittalStatus.CLIENT_REVIEWING, SubmittalStatus.INTERVIEW, SubmittalStatus.OFFER);
 
-    public enum Decision { INTERVIEW, PASS }
+    public enum Decision { INTERVIEW, PASS, MORE_INFO }
+
+    /** Leaves room in the submittal's note for who answered, so nothing they type is cut. */
+    static final int MAX_CLIENT_NOTE = 200;
+    static final int MAX_SUMMARY = 500;
+    /** How a client's question starts in the submittal's note; the recruiter app looks for it. */
+    static final String ASKED = "Needs more info";
+
+    /**
+     * An answer can be changed for 30 minutes, so a mis-tap is not final, unless someone at the firm
+     * has acted on it: touched the submittal, moved the application on, or submitted them again.
+     */
+    private static final String CAN_ANSWER =
+            """
+            (s.status = 'CLIENT_REVIEWING'
+             OR (s.status IN ('INTERVIEW', 'CLIENT_PASSED')
+                 AND s.updated_by_user_id IS NULL
+                 AND s.last_client_activity_at > now() - interval '30 minutes'
+                 AND EXISTS (SELECT 1 FROM applications a
+                              WHERE a.tenant_id = s.tenant_id AND a.id = s.application_id
+                                AND a.status IN ('APPLIED', 'SCREENING', 'SHORTLISTED'))
+                 AND NOT EXISTS (SELECT 1 FROM submittals o
+                                  WHERE o.tenant_id = s.tenant_id AND o.application_id = s.application_id
+                                    AND o.id <> s.id
+                                    AND o.status IN ('AWAITING_APPROVAL', 'CLIENT_REVIEWING', 'INTERVIEW', 'OFFER'))))
+            """;
 
     private final NamedParameterJdbcTemplate jdbc;
     private final SubmittalService submittals;
@@ -84,7 +110,7 @@ public class ShortlistService {
             if (it.submittalId() == null || !seen.add(it.submittalId())) throw invalid("Each person can be shared once");
             String name = trim(it.displayName());
             if (name == null || name.length() > 160) throw invalid("Each person needs a name to show (at most 160 characters)");
-            if (it.summary() != null && it.summary().length() > 500) throw invalid("A summary can be at most 500 characters");
+            if (it.summary() != null && it.summary().length() > MAX_SUMMARY) throw invalid("A summary can be at most " + MAX_SUMMARY + " characters");
         }
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id, status FROM submittals WHERE tenant_id = :t AND job_id = :j AND client_id = :c AND id IN (:ids)",
@@ -165,6 +191,33 @@ public class ShortlistService {
         if (n == 0) throw notFound();
     }
 
+    /** Answers a client's question on the links they already hold, under what they have read so far. */
+    @Transactional
+    public void answer(UUID submittalId, String answer, UUID actorUserId) {
+        UUID tenant = TenantContext.requireTenant();
+        String text = trim(answer);
+        if (submittalId == null || text == null) throw invalid("Write the answer for the client");
+        MapSqlParameterSource p = new MapSqlParameterSource("t", tenant).addValue("s", submittalId).addValue("a", text);
+        String open =
+                """
+                 FROM client_shortlist_links l
+                WHERE l.id = i.link_id AND l.tenant_id = :t AND i.tenant_id = :t AND i.submittal_id = :s
+                  AND l.revoked_at IS NULL AND l.expires_at > now()
+                """;
+        Integer longest = jdbc.queryForObject(
+                "SELECT max(length(coalesce(i.summary || E'\\n', ''))) FROM client_shortlist_items i WHERE EXISTS (SELECT 1" + open + ")",
+                p, Integer.class);
+        if (longest == null) {
+            throw new ApplicationException(ApplicationErrorCodes.SHORTLIST_CLOSED, HttpStatus.CONFLICT,
+                    "The client has no open link for this person. Make a new shortlist link with the answer in it.");
+        }
+        if (longest + text.length() > MAX_SUMMARY) {
+            throw invalid("Keep the answer to " + Math.max(0, MAX_SUMMARY - longest) + " characters");
+        }
+        jdbc.update("UPDATE client_shortlist_items i SET summary = coalesce(i.summary || E'\\n', '') || :a" + open, p);
+        submittals.recordClientUpdate(submittalId, null, "You answered the client's question", actorUserId);
+    }
+
     // ---- Client side: the token is the only key; the tenant comes from the link row. ----
 
     @Transactional
@@ -177,35 +230,53 @@ public class ShortlistService {
     }
 
     @Transactional
-    public ClientView respond(String token, UUID submittalId, Decision decision, String note) {
+    public ClientView respond(
+            String token, UUID submittalId, Decision decision, PassReason reason, String note) {
         Link link = link(token);
         if (!link.open()) throw closed();
-        if (decision == null) throw invalid("Choose Interview or Pass");
+        if (decision == null) throw invalid("Choose Interview, Pass or Need more info");
         String text = trim(note);
-        if (text != null && text.length() > 1000) throw invalid("A note can be at most 1000 characters");
+        if (text != null && text.length() > MAX_CLIENT_NOTE) {
+            throw invalid("A note can be at most " + MAX_CLIENT_NOTE + " characters");
+        }
+        if (decision == Decision.MORE_INFO && text == null) throw invalid("Write what you need to know");
+        if (reason != null && decision != Decision.PASS) throw invalid("A reason goes only with a pass");
+        // The client is never held up for words, but "fit" without any gives nothing to act on.
+        boolean onlyFit = reason == PassReason.FIT && text == null;
         Integer shared = jdbc.queryForObject(
                 "SELECT count(*) FROM client_shortlist_items WHERE link_id = :l AND submittal_id = :s",
                 new MapSqlParameterSource("l", link.id()).addValue("s", submittalId), Integer.class);
         if (shared == null || shared == 0) throw notFound();
-        // The link only answers a submittal the client is still reviewing. Without this a client
-        // holding an old link could move an offer back to interview, or pass after an offer.
-        String current = jdbc.queryForObject(
-                "SELECT status FROM submittals WHERE tenant_id = :t AND id = :s",
-                new MapSqlParameterSource("t", link.tenantId()).addValue("s", submittalId), String.class);
-        if (!SubmittalStatus.CLIENT_REVIEWING.name().equals(current)) {
+        // Without this a client holding an old link could move an offer back to interview, or pass
+        // after an offer. See CAN_ANSWER.
+        Boolean canAnswer = jdbc.queryForObject(
+                "SELECT " + CAN_ANSWER + " FROM submittals s WHERE s.tenant_id = :t AND s.id = :s",
+                new MapSqlParameterSource("t", link.tenantId()).addValue("s", submittalId), Boolean.class);
+        if (!Boolean.TRUE.equals(canAnswer)) {
             throw new ApplicationException(ApplicationErrorCodes.SUBMITTAL_INVALID_STATE, HttpStatus.CONFLICT,
                     "This candidate has already been answered");
         }
         UUID previous = TenantContext.currentTenantOrNull();
         try {
             TenantContext.setCurrentTenant(link.tenantId());
-            String said = (decision == Decision.INTERVIEW ? "Wants to interview" : "Passed")
-                    + " (via shortlist link, " + link.contactName() + ")" + (text == null ? "" : ": " + text);
-            submittals.recordClientUpdate(
+            String said = switch (decision) {
+                case INTERVIEW -> "Wants to interview";
+                case PASS -> onlyFit ? "Passed on fit, without saying what" : "Passed";
+                case MORE_INFO -> ASKED;
+            } + " (via shortlist link, ";
+            String after = ")" + (text == null ? "" : ": " + text);
+            // A very long contact name is shortened before anything the client typed.
+            int room = SubmittalService.MAX_NOTE - said.length() - after.length();
+            String who = link.contactName();
+            submittals.recordLinkAnswer(
                     submittalId,
-                    decision == Decision.INTERVIEW ? SubmittalStatus.INTERVIEW : SubmittalStatus.CLIENT_PASSED,
-                    said.length() > SubmittalService.MAX_NOTE ? said.substring(0, SubmittalService.MAX_NOTE) : said,
-                    null);
+                    switch (decision) {
+                        case INTERVIEW -> SubmittalStatus.INTERVIEW;
+                        case PASS -> SubmittalStatus.CLIENT_PASSED;
+                        case MORE_INFO -> SubmittalStatus.CLIENT_REVIEWING;
+                    },
+                    onlyFit ? PassReason.NOT_SAID : reason,
+                    said + (who.length() > room ? who.substring(0, room) : who) + after);
             // The view below reads with SQL, so the client's answer must be written first.
             submittalRows.flush();
         } finally {
@@ -237,26 +308,26 @@ public class ShortlistService {
     private ClientView view(Link link) {
         List<ClientItem> people = new ArrayList<>(jdbc.query(
                 """
-                SELECT i.submittal_id, i.display_name, i.summary, s.status
+                SELECT i.submittal_id, i.display_name, i.summary, s.status, s.latest_note, %s AS can_answer
                   FROM client_shortlist_items i
                   JOIN submittals s ON s.id = i.submittal_id AND s.tenant_id = i.tenant_id
                  WHERE i.link_id = :l
                  ORDER BY i.position
-                """,
+                """.formatted(CAN_ANSWER),
                 new MapSqlParameterSource("l", link.id()),
                 (rs, n) -> {
                     SubmittalStatus st = SubmittalStatus.valueOf(rs.getString("status"));
                     return new ClientItem(rs.getObject("submittal_id", UUID.class), rs.getString("display_name"),
-                            rs.getString("summary"), clientStatus(st),
-                            link.open() && st == SubmittalStatus.CLIENT_REVIEWING);
+                            rs.getString("summary"), clientStatus(st, rs.getString("latest_note")),
+                            link.open() && rs.getBoolean("can_answer"));
                 }));
         return new ClientView(link.contactName(), link.jobId(), link.expiresAt(), link.open(), people);
     }
 
     /** What the client may see of a submittal's state: never the firm's internal notes. */
-    static String clientStatus(SubmittalStatus s) {
+    static String clientStatus(SubmittalStatus s, String latestNote) {
         return switch (s) {
-            case CLIENT_REVIEWING -> "WAITING";
+            case CLIENT_REVIEWING -> latestNote != null && latestNote.startsWith(ASKED) ? "ASKED" : "WAITING";
             case INTERVIEW, OFFER -> "INTERVIEW";
             case CLIENT_PASSED -> "PASSED";
             default -> "WITHDRAWN";

@@ -38,6 +38,15 @@ public class ShortlistController {
         return service.create(body, UserContext.currentUserOrNull());
     }
 
+    public record AnswerRequest(UUID submittalId, String answer) {}
+
+    /** Answers the client's question on the link they already hold. Nothing is sent. */
+    @PostMapping("/answers")
+    public ResponseEntity<Void> answer(@RequestBody AnswerRequest body) {
+        service.answer(body.submittalId(), body.answer(), UserContext.currentUserOrNull());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping
     public List<LinkSummary> list(@RequestParam(name = "jobId", required = false) UUID jobId) {
         return service.list(jobId);

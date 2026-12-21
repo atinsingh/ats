@@ -227,6 +227,52 @@ class SubmittalControllerTest extends IntegrationTestBase {
                 .andExpect(status().isNotFound());
     }
 
+    private ResultActions passReason(UUID tenant, String id, String body) throws Exception {
+        return mvc.perform(post("/api/v1/submittals/{id}/pass-reason", id)
+                .header(TENANT, tenant.toString())
+                .header("X-Jobocate-User-Id", USER)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    @Test
+    void aPassKeepsItsReasonAndOnlyAPassCanHaveOne() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String id = created(tenant, apply(tenant));
+        approve(tenant, id, true).andExpect(status().isOk());
+
+        clientUpdate(tenant, id, "{\"status\":\"INTERVIEW\",\"passReason\":\"PAY\"}").andExpect(status().isBadRequest());
+        clientUpdate(tenant, id, "{\"status\":\"CLIENT_PASSED\",\"passReason\":\"FIT\"}").andExpect(status().isBadRequest());
+        passReason(tenant, id, "{\"reason\":\"PAY\"}").andExpect(status().isConflict());
+
+        // A caller that does not know the reason, such as a Bullhorn sync, is recorded as that.
+        clientUpdate(tenant, id, "{\"status\":\"CLIENT_PASSED\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.passReason").value("NOT_SAID"));
+    }
+
+    @Test
+    void aReasonLearnedLaterIsAddedWithinTheFirmOnly() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String id = created(tenant, apply(tenant));
+        approve(tenant, id, true).andExpect(status().isOk());
+        clientUpdate(tenant, id, "{\"status\":\"CLIENT_PASSED\",\"note\":\"No thanks\"}").andExpect(status().isOk());
+
+        passReason(UUID.randomUUID(), id, "{\"reason\":\"PAY\"}").andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/submittals/{id}/pass-reason", id).header(TENANT, tenant.toString())
+                        .header(TenantIdentityFilter.DEV_ROLES_HEADER, "CANDIDATE")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"PAY\"}"))
+                .andExpect(status().isForbidden());
+        passReason(tenant, id, "{}").andExpect(status().isBadRequest());
+        passReason(tenant, id, "{\"reason\":\"FIT\"}").andExpect(status().isBadRequest());
+
+        passReason(tenant, id, "{\"reason\":\"SKILLS\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.passReason").value("SKILLS"))
+                .andExpect(jsonPath("$.status").value("CLIENT_PASSED"))
+                .andExpect(jsonPath("$.latestNote").value("No thanks"));
+        passReason(tenant, id, "{\"reason\":\"FIT\",\"note\":\"Wants someone who has led a team\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.latestNote").value("Wants someone who has led a team"));
+    }
+
     @Test
     void candidatesCannotReadSubmittals() throws Exception {
         mvc.perform(
