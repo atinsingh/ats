@@ -1,0 +1,26 @@
+# The one door to a model. Reachable from this machine only, with a key.
+model_list:
+  - model_name: insyght-drafts
+    litellm_params:
+      model: os.environ/AI_PROVIDER_MODEL
+      api_key: os.environ/AI_PROVIDER_API_KEY
+  # A model on your own machine through Ollama. No key, and no text leaves the machine.
+  # Any model you have pulled works by name, for example ollama/gemma4:26b.
+  - model_name: "ollama/*"
+    litellm_params:
+      model: "ollama_chat/*"
+      api_base: os.environ/OLLAMA_URL
+      # Ollama's own default window can cut off a long resume without saying so.
+      num_ctx: 32768
+      # Drafts take about a second instead of up to a minute, and were as accurate in our checks.
+      think: false
+      keep_alive: 30m
+      # The steadiest wording: the same notes give nearly the same draft.
+      temperature: 0
+litellm_settings:
+  # A setting one provider has and another refuses is left out instead of failing the draft.
+  drop_params: true
+  # Prompts hold resume lines and call notes: never log them.
+  turn_off_message_logging: true
+general_settings:
+  master_key: os.environ/LITELLM_API_KEY

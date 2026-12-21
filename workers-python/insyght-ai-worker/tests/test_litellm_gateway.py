@@ -39,7 +39,7 @@ def test_every_artifact_kind_has_a_prompt():
 
 
 def test_draft_goes_through_litellm_with_tenant_tagging_and_rules():
-    fake = FakeLiteLlm()
+    fake = FakeLiteLlm({"model": "claude-x", "choices": [{"message": {"content": " Free 5 Jan. "}}]})
     out = gateway(fake).generate_artifact(
         tenant_id=TENANT, kind="CALL_NOTE", inputs={"notes": "Available 5 Jan."}, context={}
     )
@@ -52,9 +52,11 @@ def test_draft_goes_through_litellm_with_tenant_tagging_and_rules():
     system, user = body["messages"]
     assert system == {"role": "system", "content": RULES}
     assert "Available 5 Jan." in user["content"] and "<DATA>" in user["content"]
-    assert out.output_text == "Draft text."
+    assert out.output_text == "Free 5 Jan."
     assert out.model_version == "litellm:claude-x"
     assert out.prompt_version == PROMPT_VERSION
+    # A client may be shown the Availability lines, so a reason such as an illness must not be there.
+    assert "health, family" in TASKS["CALL_NOTE"]
 
 
 def test_resume_text_stays_in_the_data_block_not_the_instructions():
@@ -98,6 +100,19 @@ def test_network_errors_fail_the_draft_without_leaking_text():
     assert "secret" not in str(err.value)
 
 
+@pytest.mark.parametrize("reason", ["length", "content_filter"])
+def test_a_cut_off_or_declined_draft_fails_instead_of_looking_finished(reason):
+    reply = {"choices": [{"message": {"content": "Resume shows Java and"}, "finish_reason": reason}]}
+    with pytest.raises(LiteLlmError):
+        gateway(FakeLiteLlm(reply=reply)).generate_artifact(tenant_id=TENANT, kind="CANDIDATE_SUMMARY", inputs={}, context={})
+
+
+def test_no_sampling_settings_because_current_models_refuse_them():
+    fake = FakeLiteLlm()
+    gateway(fake).generate_artifact(tenant_id=TENANT, kind="CANDIDATE_SUMMARY", inputs={}, context={})
+    assert not {"temperature", "top_p", "top_k"} & set(fake.calls[0][2])
+
+
 def test_unknown_kind_is_refused():
     with pytest.raises(LiteLlmError):
         gateway(FakeLiteLlm()).generate_artifact(tenant_id=TENANT, kind="NEW_KIND", inputs={}, context={})
@@ -136,3 +151,19 @@ def test_failed_draft_is_reported_to_application_service(settings):
     [(path, tenant, body)] = posts
     assert path == "/internal/v1/ai-artifacts/a1/failure" and tenant == TENANT
     assert "Call back Monday" not in body["reason"]
+
+
+def test_a_call_note_that_loses_a_number_is_tried_again_then_refused():
+    notes = {"notes": "Free Jan 11. Wants 78/hr."}
+    answers = ["Free Jan 11.", "Free Jan 11. Wants 78/hr."]
+
+    def post(url, headers, body, timeout_s):
+        return {"choices": [{"message": {"content": answers.pop(0)}, "finish_reason": "stop"}]}
+
+    gw = LiteLlmGateway(base_url="http://x", model="m", post=post)
+    out = gw.generate_artifact(tenant_id=TENANT, kind="CALL_NOTE", inputs=notes, context={})
+    assert "78" in out.output_text
+
+    answers[:] = ["Free Jan 11.", "Free Jan 11."]
+    with pytest.raises(LiteLlmError, match="left out a number"):
+        gw.generate_artifact(tenant_id=TENANT, kind="CALL_NOTE", inputs=notes, context={})

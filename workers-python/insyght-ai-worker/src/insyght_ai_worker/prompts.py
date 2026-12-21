@@ -12,7 +12,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-PROMPT_VERSION = "litellm-v1"
+PROMPT_VERSION = "litellm-v3"
 
 RULES = """You write drafts for recruiters at a staffing firm. A recruiter reads and edits every
 draft before it is sent or saved. Follow these rules:
@@ -34,7 +34,11 @@ TASKS: dict[str, str] = {
     ),
     "CANDIDATE_SUMMARY": (
         "Write a 3-5 sentence summary of the candidate for a recruiter: relevant experience, "
-        "strongest matching skills, and what is missing or unclear."
+        "strongest matching skills, and what is missing or unclear. "
+        "If 'audience' is 'client', instead rewrite the 'facts' field as a note the client's hiring "
+        "manager can read in ten seconds: under 450 characters, plain sentences, no name and no "
+        "pronouns for the person. Keep every rate, number, skill, quote and gap exactly as given, "
+        "keep what the resume does not mention, and add no praise."
     ),
     "MATCH_EXPLANATION": (
         "Explain in 3-6 bullet points how the candidate's experience lines up with the job's "
@@ -61,6 +65,12 @@ TASKS: dict[str, str] = {
         "Sort the recruiter's call notes under these headings, using only headings that have "
         "content: Availability; Pay and rate; Location and work style; Other interviews or offers; "
         "Next steps; Other. Keep the recruiter's own words. Do not add, infer or drop anything. "
+        # The app offers the Availability lines for a client's note.
+        "Availability holds only dates, notice and hours. Split off any health, family or other "
+        "personal reason and put it under Other, even when it is in the same sentence. For example, "
+        "'back on the 5th after an operation' becomes '- back on the 5th' under Availability and "
+        "'- after an operation' under Other. "
+        "Put each point on its own line starting with '- ', under its heading and a colon. "
         "Start with the line 'Call notes (check before saving)'."
     ),
 }

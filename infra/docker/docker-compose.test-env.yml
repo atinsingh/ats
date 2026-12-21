@@ -66,6 +66,9 @@ services:
 
   keycloak:
     ports: !override ["${KEYCLOAK_BIND:-127.0.0.1}:8180:8180"]
+    # Without a cap its heap grows with the machine, and it is the first thing killed when memory runs out.
+    mem_limit: 768m
+    restart: unless-stopped
     # IATS-231: production mode on its own Postgres database, not the dev-mode file store.
     command: ["start", "--import-realm", "--http-port=8180", "--health-enabled=true"]
     depends_on:
@@ -160,11 +163,31 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       APPLICATION_SERVICE_INTERNAL_URL: http://application-service:8084
       JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN}
-      # Real AI drafts through a LiteLLM proxy: set AI_GATEWAY=litellm plus the LITELLM_* values.
+      # Real AI drafts: see "Real AI drafts" in infra/test-env/env.example.
       AI_GATEWAY: ${AI_GATEWAY:-stub}
-      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-}
-      LITELLM_MODEL: ${LITELLM_MODEL:-}
+      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-http://litellm:4000}
+      LITELLM_MODEL: ${LITELLM_MODEL:-insyght-drafts}
       LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      LITELLM_TIMEOUT_SECONDS: ${LITELLM_TIMEOUT_SECONDS:-60}
+
+  # Off unless COMPOSE_PROFILES=ai. Anyone on this machine can use it with LITELLM_API_KEY; nobody
+  # on the network can reach it.
+  # Keep the version on a patched release: https://github.com/BerriAI/litellm/security/advisories
+  litellm:
+    profiles: [ai]
+    image: ghcr.io/berriai/litellm:v1.113.7
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    # Docker on Linux has no host.docker.internal unless it is added.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:${LITELLM_PORT:-4000}:4000"]
+    volumes: ["./litellm.yaml:/app/config.yaml:ro"]
+    environment:
+      AI_PROVIDER_MODEL: ${AI_PROVIDER_MODEL:-anthropic/claude-opus-5-5}
+      AI_PROVIDER_API_KEY: ${AI_PROVIDER_API_KEY:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      DISABLE_ADMIN_UI: "True"
 
   ats-recruiter-web:
     build:
@@ -178,6 +201,8 @@ services:
       CANDIDATE_SERVICE_URL: http://candidate-service:8083
       APPLICATION_SERVICE_URL: http://application-service:8084
       AUTH_SERVICE_URL: http://tenant-auth-service:8090
+      # Shows "Rewrite with AI" only when a real model is connected.
+      AI_GATEWAY: ${AI_GATEWAY:-stub}
       SEARCH_GATEWAY_URL: http://search-gateway:7070
       RECRUITER_OIDC_ISSUER: ${PUBLIC_KEYCLOAK_URL:-http://localhost:8180}/realms/insyght
       RECRUITER_OIDC_BACKCHANNEL_ISSUER: http://keycloak:8180/realms/insyght

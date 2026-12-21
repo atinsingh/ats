@@ -7,6 +7,7 @@ kind in READY_FOR_REVIEW until a person approves it, whatever the gateway does.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -19,7 +20,8 @@ log = logging.getLogger("insyght-ai-worker.litellm")
 
 #: Longest draft kept, in characters. Matches the 8000-character call-note limit in Java.
 MAX_OUTPUT_CHARS = 8000
-MAX_TOKENS = 1200
+#: Room for a draft plus the thinking current models do first, which counts against the same limit.
+MAX_TOKENS = 8000
 
 PostJson = Callable[[str, dict[str, str], dict[str, Any], float], Mapping[str, Any]]
 
@@ -34,6 +36,10 @@ def _httpx_post(url: str, headers: dict[str, str], body: dict[str, Any], timeout
         # Never log the body we sent: it holds resume and call-note text.
         raise LiteLlmError(f"LiteLLM returned HTTP {resp.status_code}")
     return resp.json()
+
+
+def _numbers(text: str) -> set[str]:
+    return set(re.findall(r"\d+", text))
 
 
 class LiteLlmGateway:
@@ -63,6 +69,27 @@ class LiteLlmGateway:
         inputs: Mapping[str, Any],
         context: Mapping[str, Any],
     ) -> GeneratedArtifact:
+        draft = self._draft(tenant_id=tenant_id, kind=kind, inputs=inputs, context=context)
+        if kind != "CALL_NOTE":
+            return draft
+        # Smaller models now and then lose a rate or a date. One more try, then no note at all.
+        spoken = _numbers(str(inputs.get("notes") or ""))
+        if spoken <= _numbers(draft.output_text or ""):
+            return draft
+        log.warning("call_note_lost_a_number tenant=%s", tenant_id)
+        draft = self._draft(tenant_id=tenant_id, kind=kind, inputs=inputs, context=context)
+        if spoken <= _numbers(draft.output_text or ""):
+            return draft
+        raise LiteLlmError("The call note left out a number from the recruiter's notes")
+
+    def _draft(
+        self,
+        *,
+        tenant_id: str,
+        kind: str,
+        inputs: Mapping[str, Any],
+        context: Mapping[str, Any],
+    ) -> GeneratedArtifact:
         if not known_kind(kind):
             raise LiteLlmError(f"No prompt for artifact kind {kind!r}")
         headers = {"Content-Type": "application/json"}
@@ -71,7 +98,6 @@ class LiteLlmGateway:
         body: dict[str, Any] = {
             "model": self.model,
             "messages": build_messages(kind, inputs, context),
-            "temperature": 0.2,
             "max_tokens": MAX_TOKENS,
             # Per-firm spend and audit in LiteLLM. Only ids, never names or resume text.
             "user": tenant_id,
@@ -82,9 +108,14 @@ class LiteLlmGateway:
         except httpx.HTTPError as e:
             raise LiteLlmError(f"LiteLLM unreachable: {type(e).__name__}") from e
         try:
-            text = data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
+            text = choice["message"]["content"]
+            finish = choice.get("finish_reason")
         except (KeyError, IndexError, TypeError) as e:
             raise LiteLlmError("LiteLLM response had no draft text") from e
+        if finish in ("length", "content_filter"):
+            # A draft that stops mid-sentence, or was declined, must not look finished.
+            raise LiteLlmError(f"The model stopped early ({finish})")
         if not isinstance(text, str) or not text.strip():
             raise LiteLlmError("LiteLLM returned an empty draft")
         text = text.strip()
