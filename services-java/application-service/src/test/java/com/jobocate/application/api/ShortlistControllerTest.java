@@ -178,6 +178,28 @@ class ShortlistControllerTest extends IntegrationTestBase {
     }
 
     @Test
+    void onlyTheLinkThatAnsweredCanChangeTheAnswerAndNotAfterAnyOtherUpdate() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String sub = sentToClient(t, job, client);
+        String token = link(t, job, client, sub);
+        String colleague = link(t, job, client, sub);
+
+        respond(token, sub, "INTERVIEW", "").andExpect(status().isOk());
+        respond(colleague, sub, "PASS", "").andExpect(status().isConflict());
+
+        // A synced update has no user, so "no user" must not read as "the firm has not touched it".
+        mvc.perform(post("/api/v1/submittals/{id}/client-update", sub)
+                        .header(TenantIdentityFilter.DEV_TENANT_HEADER, t.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"INTERVIEW\",\"note\":\"Updated in Bullhorn\"}"))
+                .andExpect(status().isOk());
+        respond(token, sub, "PASS", "").andExpect(status().isConflict());
+        read(t, sub).andExpect(jsonPath("$.status").value("INTERVIEW"));
+    }
+
+    @Test
     void changingAPassToAnInterviewClearsTheReason() throws Exception {
         UUID t = UUID.randomUUID();
         UUID job = UUID.randomUUID();

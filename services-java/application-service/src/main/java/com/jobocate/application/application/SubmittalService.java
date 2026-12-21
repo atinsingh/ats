@@ -260,12 +260,13 @@ public class SubmittalService {
 
     /**
      * A client's answer through their shortlist link. The caller has checked the link may answer, so
-     * this also replaces a pass made by mistake. No actor: that marks it as untouched by the firm.
+     * this also replaces a pass made by mistake. The link is kept with it, so only that link can change it.
      */
     @Transactional
-    SubmittalEntity recordLinkAnswer(UUID id, SubmittalStatus next, PassReason reason, String note) {
+    SubmittalEntity recordLinkAnswer(
+            UUID id, UUID linkId, SubmittalStatus next, PassReason reason, String note) {
         SubmittalEntity s = load(id);
-        s.recordClientUpdate(next, reason, note, Instant.now());
+        s.recordLinkAnswer(linkId, next, reason, note, Instant.now());
         s.setUpdatedByUserId(null);
         changed(s);
         return s;

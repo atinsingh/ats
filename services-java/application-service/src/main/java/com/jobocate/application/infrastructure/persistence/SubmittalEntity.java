@@ -97,6 +97,10 @@ public class SubmittalEntity extends AuditableEntity {
     @Column(name = "pass_reason")
     private PassReason passReason;
 
+    /** Set only while the latest change is a client's own answer; every other change clears it. */
+    @Column(name = "answered_by_link_id")
+    private UUID answeredByLinkId;
+
     protected SubmittalEntity() {}
 
     public SubmittalEntity(
@@ -114,6 +118,7 @@ public class SubmittalEntity extends AuditableEntity {
         this.approvedByUserId = personUserId;
         this.submittedAt = at;
         this.latestNote = "Submitted";
+        this.answeredByLinkId = null;
     }
 
     public void recordClientUpdate(SubmittalStatus next, PassReason reason, String note, Instant at) {
@@ -124,17 +129,26 @@ public class SubmittalEntity extends AuditableEntity {
         }
         if (note != null) this.latestNote = note;
         this.lastClientActivityAt = at;
+        this.answeredByLinkId = null;
+    }
+
+    /** The client answered through a shortlist link. */
+    public void recordLinkAnswer(UUID linkId, SubmittalStatus next, PassReason reason, String note, Instant at) {
+        recordClientUpdate(next, reason, note, at);
+        this.answeredByLinkId = linkId;
     }
 
     /** What the firm learned later about a pass. */
     public void explainPass(PassReason reason, String note) {
         this.passReason = reason;
+        this.answeredByLinkId = null;
         if (note != null) this.latestNote = note;
     }
 
     public void withdraw(String reason) {
         this.status = SubmittalStatus.WITHDRAWN;
         this.latestNote = reason != null ? reason : "Withdrawn";
+        this.answeredByLinkId = null;
     }
 
     public UUID getId() { return id; }

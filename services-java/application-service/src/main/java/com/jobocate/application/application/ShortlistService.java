@@ -50,13 +50,13 @@ public class ShortlistService {
 
     /**
      * An answer can be changed for 30 minutes, so a mis-tap is not final, unless someone at the firm
-     * has acted on it: touched the submittal, moved the application on, or submitted them again.
+     * or a sync has acted on it: touched the submittal, moved the application on, or submitted them again.
      */
     private static final String CAN_ANSWER =
             """
             (s.status = 'CLIENT_REVIEWING'
              OR (s.status IN ('INTERVIEW', 'CLIENT_PASSED')
-                 AND s.updated_by_user_id IS NULL
+                 AND s.answered_by_link_id = :l
                  AND s.last_client_activity_at > now() - interval '30 minutes'
                  AND EXISTS (SELECT 1 FROM applications a
                               WHERE a.tenant_id = s.tenant_id AND a.id = s.application_id
@@ -251,7 +251,8 @@ public class ShortlistService {
         // after an offer. See CAN_ANSWER.
         Boolean canAnswer = jdbc.queryForObject(
                 "SELECT " + CAN_ANSWER + " FROM submittals s WHERE s.tenant_id = :t AND s.id = :s",
-                new MapSqlParameterSource("t", link.tenantId()).addValue("s", submittalId), Boolean.class);
+                new MapSqlParameterSource("t", link.tenantId()).addValue("s", submittalId).addValue("l", link.id()),
+                Boolean.class);
         if (!Boolean.TRUE.equals(canAnswer)) {
             throw new ApplicationException(ApplicationErrorCodes.SUBMITTAL_INVALID_STATE, HttpStatus.CONFLICT,
                     "This candidate has already been answered");
@@ -270,6 +271,7 @@ public class ShortlistService {
             String who = link.contactName();
             submittals.recordLinkAnswer(
                     submittalId,
+                    link.id(),
                     switch (decision) {
                         case INTERVIEW -> SubmittalStatus.INTERVIEW;
                         case PASS -> SubmittalStatus.CLIENT_PASSED;
