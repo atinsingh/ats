@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Button, Icon, Input, cn } from '@jobocate/ui';
 
 import { RecruiterAppShell } from '../RecruiterAppShell';
+import { JobPicker } from '../jobs/JobPicker';
 import type { WorkspaceData } from '../../lib/applications/load';
 import {
   ALLOWED,
@@ -86,6 +87,8 @@ export function ReviewWorkspace({
   me,
   nowIso,
   canMove = true,
+  signOut = false,
+  jobBase,
 }: {
   data: WorkspaceData;
   initial: QueueState;
@@ -93,6 +96,9 @@ export function ReviewWorkspace({
   nowIso: string;
   /** False for hiring managers: they read and leave notes; a recruiter moves applications. */
   canMove?: boolean;
+  signOut?: boolean;
+  /** Same-origin address of job-service. */
+  jobBase: string;
 }) {
   const router = useRouter();
   const [state, setState] = React.useState<QueueState>(initial);
@@ -733,28 +739,25 @@ export function ReviewWorkspace({
   );
 
   return (
-    <RecruiterAppShell>
+    <RecruiterAppShell signOut={signOut}>
       <div className="flex h-dvh min-h-0 flex-col max-md:h-[calc(100dvh-61px)]">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/70 px-4 py-2.5">
-          <h1 className="text-title">Applications</h1>
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 relative z-20 border-b border-border/70 px-4 py-2.5">
+          <h1 className="text-section-title">Applications</h1>
           <label htmlFor="job-picker" className="sr-only">
             Job
           </label>
-          <select
-            id="job-picker"
-            value={job?.id ?? ''}
-            onChange={(e) => {
-              window.location.assign(`/recruiter/applications?job=${encodeURIComponent(e.target.value)}`);
-            }}
-            className="h-control-sm max-w-[22rem] rounded-md border border-input bg-card px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {data.jobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.title}
-                {j.status !== 'PUBLISHED' ? ` (${j.status.toLowerCase()})` : ''}
-              </option>
-            ))}
-          </select>
+          <div className="w-72 max-w-full">
+            <JobPicker
+              id="job-picker"
+              recent={data.jobs}
+              value={job}
+              anyStatus
+              base={jobBase}
+              onPick={(j) => {
+                if (j) window.location.assign(`/recruiter/applications?job=${encodeURIComponent(j.id)}`);
+              }}
+            />
+          </div>
           {data.problems.length ? (
             <p className="text-small text-warning" role="status">
               <Icon name="alert" size={14} className="mr-1 inline" />

@@ -148,20 +148,14 @@ export function AppShell({
           'aria-current': isActive ? 'page' : undefined,
           'aria-label': wide ? undefined : item.label,
           className: cn(
-            'relative flex h-10 items-center rounded-md transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'relative flex h-10 items-center rounded-full transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             wide ? 'w-full gap-3 px-3 text-sm' : 'w-10 justify-center',
             isActive
-              ? 'bg-card text-foreground shadow-card'
-              : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
+              ? 'bg-secondary font-medium text-foreground'
+              : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
           ),
           children: (
             <>
-              {isActive ? (
-                <span
-                  aria-hidden
-                  className="absolute -left-3 top-2 h-6 w-[3px] rounded-r bg-accent-ink"
-                />
-              ) : null}
               <Icon name={item.icon} size={18} className="shrink-0" />
               {wide ? <span className="truncate">{item.label}</span> : null}
             </>
@@ -182,9 +176,7 @@ export function AppShell({
     <div className="grid gap-4 sm:grid-cols-2">
       {Object.entries({ Work: [...rail, ...footer], ...sections }).map(([title, items]) => (
         <section key={title} aria-label={title}>
-          <h2 className="px-2 pb-1 text-label uppercase tracking-wide text-muted-foreground">
-            {title}
-          </h2>
+          <h2 className="px-2 pb-1 text-label text-muted-foreground">{title}</h2>
           <ul role="list" className="flex flex-col">
             {items.map((item) => (
               <li key={item.href}>
@@ -195,8 +187,8 @@ export function AppShell({
                   className: cn(
                     'flex min-h-target items-center gap-3 rounded-md px-2 text-sm transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     item.href === current
-                      ? 'bg-muted font-semibold text-foreground'
-                      : 'text-foreground hover:bg-muted',
+                      ? 'bg-secondary font-semibold text-foreground'
+                      : 'text-foreground hover:bg-secondary',
                   ),
                   children: (
                     <>
@@ -224,7 +216,7 @@ export function AppShell({
       <aside
         aria-label="Primary"
         className={cn(
-          'sticky top-0 z-40 hidden h-dvh shrink-0 flex-col gap-3 border-r border-border/70 py-3 md:flex',
+          'sticky top-0 z-40 hidden h-dvh shrink-0 flex-col gap-3 bg-muted py-3 text-foreground md:flex',
           wide ? 'w-52 items-stretch px-3' : 'w-16 items-center',
         )}
       >
@@ -232,7 +224,7 @@ export function AppShell({
           href: homeHref,
           'aria-label': `Insyght ${product} home`,
           className: cn(
-            'flex h-10 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'flex h-10 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             wide ? 'gap-2 px-1' : 'w-10 justify-center',
           ),
           children: (
@@ -255,8 +247,8 @@ export function AppShell({
             aria-label={wide ? undefined : `Search or jump to (${shortcut})`}
             aria-keyshortcuts="Meta+K Control+K"
             className={cn(
-              'flex h-10 items-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-card/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              wide ? 'w-full gap-3 bg-card/60 px-3 text-sm shadow-card' : 'w-10 justify-center',
+              'flex h-10 items-center rounded-full text-muted-foreground transition-colors duration-fast hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              wide ? 'w-full gap-3 bg-card px-3 text-sm shadow-card' : 'w-10 justify-center',
             )}
           >
             <Icon name="search" size={18} className="shrink-0" />
@@ -276,7 +268,11 @@ export function AppShell({
         </div>
         <nav
           aria-label="Main"
-          className={cn('flex flex-1 flex-col', wide ? 'items-stretch' : 'items-center')}
+          className={cn(
+            'flex flex-1 flex-col',
+            // Short screens scroll the labelled list; compact keeps its tooltips unclipped.
+            wide ? '-mx-3 min-h-0 items-stretch overflow-y-auto px-3' : 'items-center',
+          )}
         >
           <ul
             className={cn('flex flex-col gap-1', wide ? 'items-stretch' : 'items-center')}
@@ -292,19 +288,13 @@ export function AppShell({
                 aria-label={wide ? undefined : 'More areas'}
                 onClick={() => setMore((m) => !m)}
                 className={cn(
-                  'relative flex h-10 items-center rounded-md transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'relative flex h-10 items-center rounded-full transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   wide ? 'w-full gap-3 px-3 text-sm' : 'w-10 justify-center',
                   more || moreActive
-                    ? 'bg-card text-foreground shadow-card'
-                    : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
+                    ? 'bg-secondary font-medium text-foreground'
+                    : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
                 )}
               >
-                {moreActive ? (
-                  <span
-                    aria-hidden
-                    className="absolute -left-3 top-2 h-6 w-[3px] rounded-r bg-accent-ink"
-                  />
-                ) : null}
                 <Icon name="more" size={18} className="shrink-0" />
                 {wide ? <span>More areas</span> : null}
               </button>
@@ -328,7 +318,7 @@ export function AppShell({
                 aria-pressed={wide}
                 aria-label={wide ? undefined : 'Show menu labels'}
                 className={cn(
-                  'flex h-10 items-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-card/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex h-10 items-center rounded-full text-muted-foreground transition-colors duration-fast hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   wide ? 'w-full gap-3 px-3 text-sm' : 'w-10 justify-center',
                 )}
               >

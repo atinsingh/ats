@@ -42,7 +42,7 @@ export function HealthBoard({
               className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
             >
               <div className="flex items-center justify-between gap-3">
-                <h2 id={`health-${s.id}`} className="font-display text-[20px] leading-7">
+                <h2 id={`health-${s.id}`} className="text-section-title">
                   {s.title}
                 </h2>
                 <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -51,9 +51,7 @@ export function HealthBoard({
                 </span>
               </div>
               <p className="flex flex-wrap items-baseline gap-x-2">
-                <span className={`text-3xl font-semibold tabular-nums ${FIGURE[s.tone]}`}>
-                  {s.figure}
-                </span>
+                <span className={`text-metric ${FIGURE[s.tone]}`}>{s.figure}</span>
                 <span className="text-sm text-muted-foreground">{s.figureLabel}</span>
               </p>
               <p className="text-sm">{s.summary}</p>

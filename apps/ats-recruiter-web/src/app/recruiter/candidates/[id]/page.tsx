@@ -4,6 +4,7 @@ import {
   createJobocateClient,
   type ApplicationDetail,
   type CandidateDetail,
+  type PlacementRecord,
   type TimelineEntry,
 } from '@jobocate/api-sdk';
 import {
@@ -24,9 +25,24 @@ import { approvedEmails, type ApprovedEmail } from '../../../../lib/m365/m365';
 import { CallNotes } from './call-notes';
 import { ApprovedEmails } from './send-email';
 import { canSubmit } from '../../../../lib/submittals/form';
+import { loadSubmittals } from '../../../../lib/live/loaders';
+import {
+  askedQuestion,
+  formatBillRate,
+  repliesWaiting,
+  replyStep,
+  STATUS_LABEL,
+} from '../../../../lib/submittals/submittals';
+import { formatDate } from '../../../../lib/placements/placements';
+import { AnswerClient } from '../../../../components/submittals/AnswerClient';
+import { RecordReply } from '../../../../components/submittals/RecordReply';
+import { RecordPlacement } from './record-placement';
 import { ApplicationStatusActions } from './status-actions';
 import { SubmitToClient } from './submit-to-client';
 import { Button, Card } from '@jobocate/ui';
+
+/** Representative firm setting until firm settings exist. */
+const FIRM_TIME_ZONE = 'America/Toronto';
 
 export const dynamic = 'force-dynamic';
 
@@ -155,15 +171,46 @@ export default async function CandidateDetailPage({
     resumeProblem = 'The resume could not be loaded.';
   }
   let jobTitle = application?.jobTitle ?? null;
-  if (application && !jobTitle && cfg.jobServiceUrl) {
+  let jobClientId: string | null = null;
+  if (application && cfg.jobServiceUrl) {
     try {
       const r = await fetch(
         `${cfg.jobServiceUrl.replace(/\/$/, '')}/api/v1/jobs/${encodeURIComponent(application.jobId)}`,
         { headers: cfg.headers, cache: 'no-store' },
       );
-      if (r.ok) jobTitle = ((await r.json()) as { title?: string }).title ?? null;
+      if (r.ok) {
+        const job = (await r.json()) as { title?: string; organizationId?: string | null };
+        jobTitle = job.title ?? jobTitle;
+        jobClientId = job.organizationId ?? null;
+      }
     } catch {
       /* fall back below */
+    }
+  }
+  // What the client has said about them on this job, and what that asks of you.
+  const submittals = application ? ((await loadSubmittals(cfg, application.id)) ?? []) : [];
+  const reply = repliesWaiting(submittals)[0];
+  // Before a time is booked the next step is offering times, not moving the stage.
+  const suggested =
+    reply && (reply.status !== 'interview' || reply.bookedAt) ? replyStep(reply)!.to : undefined;
+  // One open submittal per application: the service refuses a second until the client passes.
+  const openSubmittal = submittals.some(
+    (x) => x.status !== 'client-passed' && x.status !== 'withdrawn',
+  );
+
+  // "none" is a hired person with nothing recorded yet; null means it could not be checked.
+  let placement: PlacementRecord | 'none' | null = null;
+  let accepted: { billRate?: number | null; payRate?: number | null } = {};
+  if (application?.status === 'HIRED' && appClient) {
+    try {
+      const [placed, all] = await Promise.all([
+        appClient.placements.list(200),
+        appClient.submittals.list({ limit: 200 }),
+      ]);
+      placement = placed.find((p) => p.applicationId === application.id) ?? 'none';
+      accepted = all.find((s) => s.applicationId === application.id && s.billRate) ?? {};
+    } catch {
+      placement = null;
     }
   }
   const reviewHref = application
@@ -223,7 +270,7 @@ export default async function CandidateDetailPage({
           {application && canOfferIdentityCheck(application.status) && !identity?.active ? (
             <Link
               href={`/recruiter/checks?application=${application.id}&candidate=${candidate.id}&identity=1`}
-              className="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
+              className="rounded-full border border-foreground px-4 py-1.5 text-sm font-semibold text-foreground hover:bg-muted"
             >
               Verify identity
             </Link>
@@ -254,8 +301,33 @@ export default async function CandidateDetailPage({
     >
       {error ? <ErrorBanner message={error} /> : null}
 
-      <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+      <div className="grid gap-6 items-start lg:grid-cols-[24rem_minmax(0,1fr)]">
+        {/* Who they are and what to do, beside the resume you are reading. */}
         <div className="space-y-6">
+          <Card className="p-5">
+            <h2 className="text-base font-semibold">Profile</h2>
+            <dl className="mt-3 space-y-2 text-sm">
+              <Row label="Email" value={candidate.email} />
+              <Row
+                label="Location"
+                value={
+                  [candidate.locationCity, candidate.locationRegion, candidate.locationCountry]
+                    .filter(Boolean)
+                    .join(', ') || '—'
+                }
+              />
+              <Row
+                label="Visibility"
+                value={candidate.visibility ? humanize(candidate.visibility) : '—'}
+              />
+              <Row
+                label="Availability"
+                value={candidate.availability ? humanize(candidate.availability) : '—'}
+              />
+              <Row label="Searchable" value={candidate.consentSearchable ? 'Yes' : 'No'} />
+            </dl>
+          </Card>
+
           {application && cfg.applicationServiceUrl ? (
             <Card className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -296,21 +368,90 @@ export default async function CandidateDetailPage({
                   </p>
                 </details>
               ) : null}
+              {submittals.length ? (
+                <ul className="mt-4 divide-y divide-border border-t border-border">
+                  {submittals.map((s) => (
+                    <li key={s.id} className="flex flex-col items-start gap-1 py-3 text-sm">
+                      <p>
+                        <span className="font-medium">{s.client}</span>
+                        <span className="text-muted-foreground">
+                          , {STATUS_LABEL[s.status].toLowerCase()}, {formatBillRate(s.billRate)}
+                        </span>
+                      </p>
+                      {s.latest ? <p>{s.latest}</p> : null}
+                      {s.bookedAt ? (
+                        <p className="text-muted-foreground">
+                          Interview booked for{' '}
+                          {new Date(s.bookedAt).toLocaleString('en-US', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                            timeZone: FIRM_TIME_ZONE,
+                          })}
+                        </p>
+                      ) : null}
+                      {s === reply ? (
+                        <p className="rounded-md bg-warning-soft px-3 py-2 text-warning">
+                          {replyStep(s)!.text}
+                        </p>
+                      ) : null}
+                      {askedQuestion(s) ? (
+                        <AnswerClient
+                          apiBase={cfg.browser.application}
+                          tenantId={cfg.tenantId}
+                          submittalId={s.id}
+                          candidate={s.candidate}
+                          client={s.client}
+                          question={s.latest}
+                        />
+                      ) : ['client-reviewing', 'interview', 'offer'].includes(s.status) ? (
+                        <RecordReply
+                          apiBase={cfg.browser.application}
+                          tenantId={cfg.tenantId}
+                          submittalId={s.id}
+                          candidate={s.candidate}
+                          client={s.client}
+                        />
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {placement === 'none' ? (
+                <div className="mt-4 border-t border-border pt-4">
+                  <RecordPlacement
+                    apiBase={cfg.browser.application}
+                    tenantId={cfg.tenantId}
+                    applicationId={application.id}
+                    billRate={accepted.billRate}
+                    payRate={accepted.payRate}
+                    clientId={submittals.length ? undefined : (jobClientId ?? undefined)}
+                  />
+                </div>
+              ) : placement ? (
+                <p className="mt-4 border-t border-border pt-4 text-sm">
+                  Placed from {formatDate(placement.startDate)} to {formatDate(placement.endDate)}.{' '}
+                  <Link href="/recruiter/placements" className="font-medium underline">
+                    See placements
+                  </Link>
+                </p>
+              ) : null}
               <div className="mt-4">
                 <ApplicationStatusActions
                   apiBase={cfg.browser.application}
                   tenantId={cfg.tenantId}
                   applicationId={application.id}
                   current={application.status}
+                  suggested={suggested}
                 />
               </div>
-              {canSubmit(application.status) ? (
+              {canSubmit(application.status) && !openSubmittal ? (
                 <div className="mt-5 border-t border-border pt-4">
                   <SubmitToClient
                     apiBase={cfg.browser.application}
                     tenantId={cfg.tenantId}
                     applicationId={application.id}
                     clients={clients}
+                    jobClientId={jobClientId}
                   />
                 </div>
               ) : null}
@@ -337,68 +478,15 @@ export default async function CandidateDetailPage({
               />
             </>
           ) : null}
-
-          {candidate.summary ? (
-            <Section title="Summary">
-              <p className="whitespace-pre-wrap text-sm text-foreground">{candidate.summary}</p>
-            </Section>
-          ) : null}
-
-          {timeline.length > 0 ? (
-            <Section title="Timeline">
-              <ol className="space-y-3 text-sm" role="list">
-                {timeline.map((t) => (
-                  <li key={t.id} className="rounded-lg border border-border bg-card p-3">
-                    <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                      {new Date(t.createdAt).toLocaleString()}
-                    </p>
-                    <p className="mt-1 font-medium text-foreground">{t.summary ?? t.entryType}</p>
-                    {t.fromValue || t.toValue ? (
-                      <p className="text-xs text-muted-foreground">
-                        {t.fromValue ?? '—'} → {t.toValue ?? '—'}
-                        {t.actorRole ? ` · ${t.actorRole.toLowerCase()}` : ''}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            </Section>
-          ) : null}
         </div>
 
-        <aside className="space-y-6">
-          <Card className="p-5">
-            <h2 className="text-base font-semibold">Profile</h2>
-            <dl className="mt-3 space-y-2 text-sm">
-              <Row label="Email" value={candidate.email} />
-              <Row
-                label="Location"
-                value={
-                  [candidate.locationCity, candidate.locationRegion, candidate.locationCountry]
-                    .filter(Boolean)
-                    .join(', ') || '—'
-                }
-              />
-              <Row
-                label="Visibility"
-                value={candidate.visibility ? humanize(candidate.visibility) : '—'}
-              />
-              <Row
-                label="Availability"
-                value={candidate.availability ? humanize(candidate.availability) : '—'}
-              />
-              <Row label="Searchable" value={candidate.consentSearchable ? 'Yes' : 'No'} />
-            </dl>
-          </Card>
-
-          <Card className="p-5">
-            <h2 className="text-base font-semibold">Resume</h2>
+        <div className="space-y-6">
+          <Card className="bg-card p-6 shadow-card sm:p-8">
+            <h2 className="text-section-title">Resume</h2>
             {resume?.text && resume.parserStatus === 'PARSED' ? (
               <>
                 <p className="mt-1 text-xs text-muted-foreground">{resume.fileName}</p>
-                <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap font-sans text-sm text-foreground">
-                  {resume.text}
-                </pre>
+                <ResumeText text={resume.text} />
                 {reviewHref ? (
                   <Link
                     href={reviewHref}
@@ -419,9 +507,56 @@ export default async function CandidateDetailPage({
               </p>
             )}
           </Card>
-        </aside>
+
+          {candidate.summary ? (
+            <Section title="Summary">
+              <p className="whitespace-pre-wrap text-sm text-foreground">{candidate.summary}</p>
+            </Section>
+          ) : null}
+
+          {timeline.length > 0 ? (
+            <Section title="Timeline">
+              <ol className="space-y-3 text-sm" role="list">
+                {timeline.map((t) => (
+                  <li key={t.id}>
+                    <p className="text-caption text-muted-foreground">
+                      {new Date(t.createdAt).toLocaleString('en-US', { timeZone: FIRM_TIME_ZONE })}
+                    </p>
+                    <p className="mt-1 font-medium text-foreground">{t.summary ?? t.entryType}</p>
+                    {t.fromValue || t.toValue ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t.fromValue ?? '—'} → {t.toValue ?? '—'}
+                        {t.actorRole ? ` · ${t.actorRole.toLowerCase()}` : ''}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          ) : null}
+        </div>
       </div>
     </RecruiterShell>
+  );
+}
+
+/** The resume as written; its own capital-letter headings are set as headings to read faster. */
+function ResumeText({ text }: { text: string }) {
+  return (
+    <div className="mt-4 max-w-prose text-[15px] leading-6">
+      {text.split('\n').map((line, i) => (
+        <p
+          key={i}
+          className={
+            /^[A-Z][A-Z &/]{3,}$/.test(line.trim())
+              ? 'mt-5 font-bold'
+              : 'min-h-3 whitespace-pre-wrap break-words'
+          }
+        >
+          {line}
+        </p>
+      ))}
+    </div>
   );
 }
 

@@ -96,6 +96,7 @@ export default async function ReportsPage() {
       {gp && gp.length ? (
         <section
           aria-labelledby="gp-heading"
+          tabIndex={0}
           className="mt-6 overflow-x-auto rounded-xl bg-card p-4 shadow-card"
         >
           <h2 id="gp-heading" className="text-base font-semibold">

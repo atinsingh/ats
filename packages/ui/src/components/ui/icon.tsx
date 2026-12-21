@@ -5,6 +5,18 @@ import * as React from 'react';
  * icon dependency. Add names here as screens need them.
  */
 const paths = {
+  eye: (
+    <>
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  'chevrons-up-down': (
+    <>
+      <path d="m7 15 5 5 5-5" />
+      <path d="m7 9 5-5 5 5" />
+    </>
+  ),
   dashboard: (
     <>
       <rect width="7" height="9" x="3" y="3" rx="1" />

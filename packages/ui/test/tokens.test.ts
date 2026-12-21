@@ -48,18 +48,26 @@ for (const [name, theme] of Object.entries(themes)) {
     }
   });
 
-  test(`${name}: no pure white or pure black`, () => {
+  test(`${name}: no pure black`, () => {
     for (const token of semanticNames) {
-      assert.ok(!['#ffffff', '#000000'].includes(primitives[theme[token]]), token);
+      assert.ok(primitives[theme[token]] !== '#000000', token);
     }
   });
 }
 
-test('brand ink is the human decision and indigo is the agent', () => {
+test('ink is the human decision and the agent never wears it', () => {
+  assert.match(light.primary, /^ink-/);
   for (const theme of [light, dark]) {
-    assert.match(theme.primary, /^(aubergine|cream)-/);
-    assert.match(theme.agent, /^indigo-/);
-    assert.doesNotMatch(theme['primary-foreground'], /^indigo-/);
+    assert.match(theme.agent, /^slate-/);
+    assert.notEqual(theme.agent, theme.primary);
+  }
+});
+
+test('blush and sienna are the only hue', () => {
+  for (const [name, hex] of Object.entries(primitives)) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+    if (/^(blush|sienna)-/.test(name)) assert.ok(r > g && g > b, `${name} is not warm`);
+    else assert.ok(Math.max(r, g, b) - Math.min(r, g, b) <= 14, `${name} is not neutral`);
   }
 });
 
@@ -67,10 +75,10 @@ test('spacing is a 4pt grid', () => {
   for (const [k, v] of Object.entries(space)) assert.equal(v % 4, 0, `space-${k} = ${v}`);
 });
 
-test('radii are 8, 10, 12 and 16 only', () => {
+test('radii are 8, 12, 16 and 24 only', () => {
   assert.deepEqual(
     Object.values(radius).sort((a, b) => a - b),
-    [8, 10, 12, 16],
+    [8, 12, 16, 24],
   );
 });
 
@@ -87,11 +95,11 @@ test('motion durations stay inside their bands', () => {
   assert.ok(duration.emphasis >= 800 && duration.emphasis <= 2000, `emphasis ${duration.emphasis}ms`);
 });
 
-test('type uses weights 400 to 600, 700 only for display headings, nothing under 12px', () => {
+test('app type is one sans, 13 to 24px, and stops at weight 500', () => {
   for (const [name, [size, , weight, , family]] of Object.entries(typeScale)) {
-    const allowed = family === 'display' ? [400, 500, 600, 700] : [400, 500, 600];
-    assert.ok(allowed.includes(weight), `${name} weight ${weight}`);
-    assert.ok(size >= 12, `${name} size ${size}`);
+    assert.equal(family, 'sans', name);
+    assert.ok([400, 450, 500].includes(weight), `${name} weight ${weight}`);
+    assert.ok(size >= 13 && size <= 24, `${name} size ${size}`);
   }
 });
 
@@ -112,5 +120,5 @@ test('Tailwind preset maps every semantic colour and only the allowed radii', ()
   const px = Object.values(radii)
     .filter((v) => v.endsWith('px'))
     .map((v) => parseInt(v, 10));
-  for (const v of px) assert.ok([0, 8, 10, 12, 16, 9999].includes(v), `radius ${v}px`);
+  for (const v of px) assert.ok([0, 8, 12, 16, 24, 9999].includes(v), `radius ${v}px`);
 });

@@ -50,7 +50,7 @@ export default async function SavedJobsPage() {
         cta={
           <Link
             href="/jobs"
-            className="rounded-full bg-jobocate-coral px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-coralHover"
+            className="rounded-full bg-jobocate-action px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-actionHover"
           >
             Browse jobs
           </Link>
@@ -69,7 +69,7 @@ export default async function SavedJobsPage() {
           <div>
             <Link
               href={`/jobs/${s.jobId}`}
-              className="font-medium text-slate-900 hover:text-jobocate-coral"
+              className="font-medium text-slate-900 hover:text-jobocate-action"
             >
               {s.jobTitle ?? 'Untitled role'}
             </Link>
@@ -82,7 +82,7 @@ export default async function SavedJobsPage() {
           </div>
           <Link
             href={`/jobs/${s.jobId}`}
-            className="rounded-full bg-jobocate-coral px-4 py-1.5 text-sm font-semibold text-white hover:bg-jobocate-coralHover"
+            className="rounded-full bg-jobocate-action px-4 py-1.5 text-sm font-semibold text-white hover:bg-jobocate-actionHover"
           >
             View role
           </Link>

@@ -56,7 +56,13 @@ export function decisionsHeadline(count: number): string {
  * The Command center headline. An empty Review queue is not an all-clear when something else needs
  * the recruiter, so the headline says so (outside review, packet 3).
  */
-export function homeHeadline(decisions: number, attention: number): string {
+export function homeHeadline(decisions: number, attention: number, replies = 0): string {
+  // A client who has answered is waiting on you, so it comes before anything internal.
+  if (replies > 0) {
+    const n = replies < WORDS.length ? WORDS[replies]! : String(replies);
+    const also = decisions > 0 ? ` ${decisionsHeadline(decisions)}` : '';
+    return `${n} client ${replies === 1 ? 'reply needs' : 'replies need'} you.${also}`;
+  }
   if (decisions > 0) return decisionsHeadline(decisions);
   if (attention <= 0) return 'Nothing waits for you.';
   const n = attention < WORDS.length ? WORDS[attention]! : String(attention);

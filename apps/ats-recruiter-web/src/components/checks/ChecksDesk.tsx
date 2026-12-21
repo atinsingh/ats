@@ -154,8 +154,8 @@ export function ChecksDesk({
       {prefill && openCheckFor(checks, prefill.applicationId) ? (
         notice ? null : (
           <p className="rounded-lg bg-info-soft px-4 py-3 text-sm text-foreground">
-            {prefill.name} already has a check in progress for this offer. Follow it below under With
-            the partner or Needs a person.
+            {prefill.name} already has a check in progress for this offer. Follow it below under
+            With the partner or Needs a person.
           </p>
         )
       ) : prefill ? (
@@ -195,7 +195,7 @@ export function ChecksDesk({
               className="flex flex-col gap-4 p-5 sm:p-6"
               aria-labelledby={`checks-${s.bucket}`}
             >
-              <h2 id={`checks-${s.bucket}`} className="font-display text-[22px] leading-7">
+              <h2 id={`checks-${s.bucket}`} className="text-section-title">
                 {s.title}{' '}
                 {rows.length ? (
                   <span className="text-muted-foreground">({rows.length})</span>
@@ -308,7 +308,7 @@ function OrderForm({
   return (
     <Card asChild>
       <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="checks-order">
-        <h2 id="checks-order" className="font-display text-[22px] leading-7">
+        <h2 id="checks-order" className="text-section-title">
           {identityOnly
             ? `Confirm ${prefill.name}'s identity before the final interview`
             : `Order a check for ${prefill.name}`}
@@ -608,7 +608,7 @@ function SettingsCard({
   return (
     <Card asChild>
       <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="checks-settings">
-        <h2 id="checks-settings" className="font-display text-[22px] leading-7">
+        <h2 id="checks-settings" className="text-section-title">
           Settings
         </h2>
         <p className="text-sm text-muted-foreground">

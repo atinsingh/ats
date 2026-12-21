@@ -122,7 +122,6 @@ export function submittalToProposal(
   return {
     id: s.id,
     kind: 'submittal',
-    agent: 'Submittal',
     title: `Submit ${candidate} to ${client ?? 'a client'}`,
     summary: `${parts.filter(Boolean).join(' ')}.`,
     editable: false,

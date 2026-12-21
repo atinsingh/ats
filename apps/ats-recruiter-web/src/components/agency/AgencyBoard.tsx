@@ -135,7 +135,7 @@ export function AgencyBoard({
         ].map((t) => (
           <Card key={t.label} className="p-4">
             <p className="text-caption text-muted-foreground">{t.label}</p>
-            <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{t.value}</p>
+            <p className="mt-1 text-metric">{t.value}</p>
             {t.note ? (
               <p
                 className={cn(
@@ -153,7 +153,7 @@ export function AgencyBoard({
       <Card asChild>
         <section aria-labelledby="desks-title" className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
           <div>
-            <h2 id="desks-title" className="font-display text-[22px] leading-7">
+            <h2 id="desks-title" className="text-section-title">
               Desks this week
             </h2>
             <p className="text-caption text-muted-foreground">
@@ -249,7 +249,7 @@ export function AgencyBoard({
             className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
           >
             <div>
-              <h2 id="policy-title" className="font-display text-[22px] leading-7">
+              <h2 id="policy-title" className="text-section-title">
                 AI policy, set by the firm
               </h2>
               <p className="text-caption text-muted-foreground">
@@ -289,7 +289,7 @@ export function AgencyBoard({
 
         <Card asChild>
           <section aria-labelledby="needs-title" className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
-            <h2 id="needs-title" className="font-display text-[22px] leading-7">
+            <h2 id="needs-title" className="text-section-title">
               Needs a manager
             </h2>
             {needs.length ? (

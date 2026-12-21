@@ -6,13 +6,17 @@ import com.jobocate.job.domain.JobErrorCodes;
 import com.jobocate.job.domain.JobException;
 import com.jobocate.job.domain.model.Job;
 import com.jobocate.job.domain.model.JobStatus;
+import com.jobocate.platform.security.JobocateAuthentication;
+import com.jobocate.platform.security.Role;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,14 +41,19 @@ public class JobController {
     public List<JobResponse> list(
             @RequestParam(name = "limit", defaultValue = "25") int limit,
             @RequestParam(name = "offset", defaultValue = "0") int offset,
-            @RequestParam(name = "status", required = false) JobStatus status) {
-        return jobs.listJobs(status, limit, offset).stream().map(JobResponse::from).toList();
+            @RequestParam(name = "status", required = false) JobStatus status,
+            @RequestParam(name = "q", required = false) String q,
+            @RequestParam(name = "ids", defaultValue = "") List<UUID> ids) {
+        boolean staff = isStaff();
+        return jobs.listJobs(status, q, staff, ids, limit, offset).stream()
+                .map(j -> JobResponse.from(j, staff))
+                .toList();
     }
 
     @GetMapping("/{id}")
     public JobResponse get(@PathVariable("id") UUID id) {
         return jobs.get(id)
-                .map(JobResponse::from)
+                .map(j -> JobResponse.from(j, isStaff()))
                 .orElseThrow(
                         () ->
                                 new JobException(
@@ -57,36 +66,48 @@ public class JobController {
     @ResponseStatus(HttpStatus.CREATED)
     public JobResponse create(@Valid @RequestBody CreateJobRequest request) {
         Job created = jobs.createDraft(request.toInput(), null);
-        return JobResponse.from(created);
+        return JobResponse.forStaff(created);
     }
 
     @PatchMapping("/{id}")
     public JobResponse update(
             @PathVariable("id") UUID id, @RequestBody UpdateJobRequest request) {
         Job updated = jobs.updateJob(id, request.toInput(), null);
-        return JobResponse.from(updated);
+        return JobResponse.forStaff(updated);
     }
 
     @PostMapping("/{id}/publish")
     public JobResponse publish(@PathVariable("id") UUID id) {
-        return JobResponse.from(jobs.publish(id, null));
+        return JobResponse.forStaff(jobs.publish(id, null));
     }
 
     @PostMapping("/{id}/unpublish")
     public JobResponse unpublish(@PathVariable("id") UUID id) {
-        return JobResponse.from(jobs.unpublish(id, null));
+        return JobResponse.forStaff(jobs.unpublish(id, null));
     }
 
     @PostMapping("/{id}/close")
     public JobResponse close(@PathVariable("id") UUID id) {
-        return JobResponse.from(jobs.close(id, null));
+        return JobResponse.forStaff(jobs.close(id, null));
     }
 
     @PostMapping("/{id}/clone")
     public ResponseEntity<JobResponse> clone(@PathVariable("id") UUID id) {
         Job clone = jobs.clone(id, null);
         return ResponseEntity.created(java.net.URI.create("/api/v1/jobs/" + clone.id()))
-                .body(JobResponse.from(clone));
+                .body(JobResponse.forStaff(clone));
+    }
+
+    /** Candidates can read jobs too; which client a job is for stays between the firm's staff. */
+    private static boolean isStaff() {
+        return SecurityContextHolder.getContext().getAuthentication()
+                        instanceof JobocateAuthentication who
+                && Stream.of(
+                                Role.RECRUITER,
+                                Role.HIRING_MANAGER,
+                                Role.TENANT_ADMIN,
+                                Role.SUPER_ADMIN)
+                        .anyMatch(who::hasRole);
     }
 
     public record CreateJobRequest(
@@ -201,8 +222,13 @@ public class JobController {
             Integer experienceMaxYears,
             String locationCity,
             String locationRegion,
-            String locationCountry) {
-        static JobResponse from(Job j) {
+            String locationCountry,
+            UUID organizationId) {
+        static JobResponse forStaff(Job j) {
+            return from(j, true);
+        }
+
+        static JobResponse from(Job j, boolean staff) {
             return new JobResponse(
                     j.id(),
                     j.tenantId(),
@@ -226,7 +252,8 @@ public class JobController {
                     j.experienceMaxYears(),
                     j.locationCity(),
                     j.locationRegion(),
-                    j.locationCountry());
+                    j.locationCountry(),
+                    staff ? j.organizationId() : null);
         }
     }
 }

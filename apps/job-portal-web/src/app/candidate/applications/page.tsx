@@ -64,7 +64,7 @@ export default async function ApplicationsPage() {
         cta={
           <Link
             href="/jobs"
-            className="rounded-full bg-jobocate-coral px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-coralHover"
+            className="rounded-full bg-jobocate-action px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-actionHover"
           >
             Browse jobs
           </Link>
@@ -84,7 +84,7 @@ export default async function ApplicationsPage() {
             <div>
               <Link
                 href={`/jobs/${a.jobId}`}
-                className="font-medium text-slate-900 hover:text-jobocate-coral"
+                className="font-medium text-slate-900 hover:text-jobocate-action"
               >
                 {a.jobTitle ?? 'Untitled role'}
               </Link>

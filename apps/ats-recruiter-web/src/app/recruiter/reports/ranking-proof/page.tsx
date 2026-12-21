@@ -134,7 +134,7 @@ export default async function RankingProofPage({
 
       {report ? (
         <section className="mt-6 flex flex-col gap-4" aria-labelledby="proof-result">
-          <h2 id="proof-result" className="font-display text-[22px] leading-7">
+          <h2 id="proof-result" className="text-section-title">
             {headline(report.summary)}
           </h2>
           <ul className="flex flex-col gap-1 text-sm text-muted-foreground">

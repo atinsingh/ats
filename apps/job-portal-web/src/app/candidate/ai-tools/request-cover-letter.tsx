@@ -89,7 +89,7 @@ export function RequestCoverLetterForm({
         <button
           type="submit"
           disabled={submitting || pending}
-          className="rounded-full bg-jobocate-coral px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-coralHover disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded-full bg-jobocate-action px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-actionHover disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting || pending ? 'Requesting…' : 'Generate draft'}
         </button>
@@ -119,7 +119,7 @@ function Field({
         required={required}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-jobocate-coral focus:outline-none focus:ring-1 focus:ring-jobocate-coral"
+        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-jobocate-action focus:outline-none focus:ring-1 focus:ring-jobocate-action"
       />
     </label>
   );

@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
-import { DM_Sans, JetBrains_Mono } from 'next/font/google';
+import { Inter, JetBrains_Mono } from 'next/font/google';
+import { Toaster } from '@jobocate/ui';
 import './globals.css';
 
-// Brand kit type: DM Sans, Bold for headings and Regular for body.
-const dmSans = DM_Sans({
+// The stand-in the style reference names for Sohne, a licensed face.
+const ui = Inter({
   subsets: ['latin'],
-  variable: '--font-dm-sans',
-  weight: ['400', '500', '600', '700'],
+  variable: '--font-ui',
   display: 'swap',
 });
 const mono = JetBrains_Mono({
@@ -22,8 +22,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${mono.variable}`}>
-      <body className="min-h-dvh bg-background text-foreground antialiased">{children}</body>
+    <html lang="en" className={`${ui.variable} ${mono.variable}`}>
+      <body className="min-h-dvh bg-background text-foreground antialiased">
+        {children}
+        <Toaster />
+      </body>
     </html>
   );
 }

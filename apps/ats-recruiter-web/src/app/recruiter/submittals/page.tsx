@@ -1,11 +1,17 @@
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { SubmittalsBoard } from '../../../components/submittals/SubmittalsBoard';
+import { draftNotes } from '../../../lib/ai-recruiter/live';
+import { loadContacts } from '../../../lib/clients/contacts-live';
 import { loadSubmittals } from '../../../lib/live/loaders';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 import { representativeSubmittals } from '../../../lib/submittals/representative';
 import { ShortlistLinks } from '../../../components/shortlists/ShortlistLinks';
 import { loadSubmittalNames, recruiterClient } from '../../../lib/submittals/names';
-import { shortlistGroups, type LinkSummary, type ShortlistGroup } from '../../../lib/shortlists/shortlists';
+import {
+  shortlistGroups,
+  type LinkSummary,
+  type ShortlistGroup,
+} from '../../../lib/shortlists/shortlists';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,12 +26,25 @@ export default async function SubmittalsPage() {
   let links: LinkSummary[] = [];
   if (cfg.applicationServiceUrl && live) {
     try {
-      const rows = await recruiterClient(cfg, cfg.applicationServiceUrl).submittals.list({ limit: 200 });
-      groups = shortlistGroups(rows, await loadSubmittalNames(cfg, rows));
-      const res = await fetch(`${cfg.applicationServiceUrl.replace(/\/$/, '')}/api/v1/submittals/shortlists`, {
-        headers: cfg.headers,
-        cache: 'no-store',
+      const rows = await recruiterClient(cfg, cfg.applicationServiceUrl).submittals.list({
+        limit: 200,
       });
+      groups = shortlistGroups(rows, await loadSubmittalNames(cfg, rows));
+      const [contacts] = await Promise.all([
+        loadContacts(
+          cfg,
+          groups.map((g) => g.clientId),
+        ),
+        draftNotes(cfg, groups),
+      ]);
+      for (const g of groups) g.contacts = contacts.get(g.clientId);
+      const res = await fetch(
+        `${cfg.applicationServiceUrl.replace(/\/$/, '')}/api/v1/submittals/shortlists`,
+        {
+          headers: cfg.headers,
+          cache: 'no-store',
+        },
+      );
       if (res.ok) links = (await res.json()) as LinkSummary[];
     } catch {
       groups = [];
@@ -40,8 +59,15 @@ export default async function SubmittalsPage() {
         submittals={live ?? representativeSubmittals(now)}
         now={now.toISOString()}
         representative={live === null}
+        api={live ? { apiBase: cfg.browser.application, tenantId: cfg.tenantId } : null}
       />
-      <ShortlistLinks baseUrl={cfg.browser.application} portalUrl={cfg.jobPortalUrl} groups={groups} links={links} />
+      <ShortlistLinks
+        baseUrl={cfg.browser.application}
+        portalUrl={cfg.jobPortalUrl}
+        ai={cfg.aiDrafts}
+        groups={groups}
+        links={links}
+      />
     </RecruiterShell>
   );
 }

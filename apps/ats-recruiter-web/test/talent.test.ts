@@ -2,18 +2,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  addToShortlist,
   buildString,
   cleanTerms,
+  openUrl,
   orGroup,
   partsProblem,
-  sortMatches,
+  splitMust,
   splitTerms,
+  toParts,
+  toText,
   type SearchParts,
 } from '../src/lib/talent/talent.ts';
-import { representativeTalentJobs } from '../src/lib/talent/representative.ts';
 
-const parts = representativeTalentJobs()[0]!.parts;
+const parts: SearchParts = {
+  titles: ['java developer', 'java engineer', 'backend engineer'],
+  skills: [['spring boot', 'springboot'], ['kafka']],
+  exclude: ['intern', 'student', 'principal architect'],
+  locations: ['Mississauga, ON', 'Toronto, ON'],
+};
 
 test('terms are cleaned, quoted when they have spaces, and grouped with OR', () => {
   assert.deepEqual(cleanTerms(['  Kafka ', 'kafka', '"spring  boot', '']), [
@@ -28,12 +34,6 @@ test('terms are cleaned, quoted when they have spaces, and grouped with OR', () 
 
 test('each source gets its own syntax from the same parts', () => {
   assert.equal(
-    buildString(parts, 'db'),
-    '(title:("java developer" OR "java engineer" OR "backend engineer") AND skill:("spring boot" OR springboot) AND skill:kafka)\n' +
-      'AND location:within(50km, "Mississauga, ON") AND available:<=2026-12-31 AND NOT keyword:(intern OR student OR "principal architect")\n' +
-      'NOT status:(placed_active OR do_not_contact)',
-  );
-  assert.equal(
     buildString(parts, 'linkedin'),
     '("java developer" OR "java engineer" OR "backend engineer") AND ("spring boot" OR springboot) AND kafka NOT (intern OR student OR "principal architect")',
   );
@@ -45,29 +45,24 @@ test('each source gets its own syntax from the same parts', () => {
   assert.match(buildString(parts, 'dice'), /AND \("Mississauga, ON" OR "Toronto, ON"\)$/);
 });
 
-test('the database string always leaves out people placed now and do-not-contact', () => {
-  const bare: SearchParts = {
-    titles: [],
-    skills: [['kafka']],
-    exclude: [],
-    locations: [],
-    radiusKm: 50,
-  };
-  assert.equal(
-    buildString(bare, 'db'),
-    '(skill:kafka)\nNOT status:(placed_active OR do_not_contact)',
-  );
-  const single: SearchParts = { ...bare, titles: ['sdet'] };
-  assert.match(buildString(single, 'db'), /^\(title:\(sdet\) AND skill:kafka\)/);
+test('LinkedIn and Google open with the search in the address, safely encoded', () => {
+  const url = new URL(openUrl('linkedin', '"c++" AND (r&d OR java)'));
+  assert.equal(url.searchParams.get('keywords'), '"c++" AND (r&d OR java)');
+  assert.equal(new URL(openUrl('xray', 'a&b=c #1')).searchParams.get('q'), 'a&b=c #1');
+});
+
+test('a search needs at least one title or must-have', () => {
+  const bare: SearchParts = { titles: [], skills: [['kafka']], exclude: [], locations: [] };
   assert.equal(partsProblem({ ...bare, skills: [[' ']] }), 'Add at least one title or skill.');
+  assert.equal(partsProblem(bare), null);
   assert.equal(partsProblem(parts), null);
 });
 
-test('matches sort by must-haves found, then soonest available', () => {
-  const sorted = sortMatches(representativeTalentJobs()[0]!.matches);
-  assert.deepEqual(
-    sorted.map((m) => m.name),
-    ['Wei L.', 'Amara K.', 'Daniel O.', 'Sofia R.', 'Tom B.'],
-  );
-  assert.deepEqual(addToShortlist(['m1'], ['m2', 'm1']), ['m1', 'm2']);
+test('what is typed becomes must-haves, with "or" for alternatives', () => {
+  assert.deepEqual(splitMust('Java, spring boot or springboot,, Oracle OR Postgres '), [
+    ['Java'],
+    ['spring boot', 'springboot'],
+    ['Oracle', 'Postgres'],
+  ]);
+  assert.deepEqual(toParts(toText(parts)), parts);
 });

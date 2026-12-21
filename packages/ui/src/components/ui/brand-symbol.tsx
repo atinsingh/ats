@@ -3,14 +3,14 @@
  * Insyght makes. Geometry is fixed by the kit (100 x 100 grid, tile radius 28); only the
  * colourway changes. Kit rule: below 24px tall, use the symbol without the wordmark.
  *
- * - `light`: aubergine tile, coral and apricot people (for light surfaces).
- * - `dark`:  coral tile, cream and aubergine people (for aubergine surfaces).
+ * - `light`: ink tile, blush and white people (for light surfaces).
+ * - `dark`:  blush tile, ink and sienna people (for ink surfaces).
  */
 export type BrandSymbolTone = 'light' | 'dark';
 
 const colourways: Record<BrandSymbolTone, { tile: string; left: string; right: string }> = {
-  light: { tile: '#2B1B2E', left: '#E5553B', right: '#F6A77B' },
-  dark: { tile: '#E5553B', left: '#FBF3E9', right: '#2B1B2E' },
+  light: { tile: '#17191C', left: '#FBE1D1', right: '#FFFFFF' },
+  dark: { tile: '#FBE1D1', left: '#17191C', right: '#5D2A1A' },
 };
 
 export type BrandSymbolProps = {

@@ -167,7 +167,7 @@ export default async function JobApplicationsPage({
         <div className="flex items-center gap-2">
           <Link
             href={`/recruiter/applications?job=${id}`}
-            className="inline-flex h-control-sm items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-control-sm items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Review applications
           </Link>

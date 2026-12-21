@@ -10,6 +10,7 @@ import com.jobocate.platform.tenant.TenantContext;
 import java.text.Normalizer;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,13 +32,20 @@ public class JobCommandService {
 
     @Transactional(readOnly = true)
     public List<Job> listPublishedJobs(int limit, int offset) {
-        return listJobs(JobStatus.PUBLISHED, limit, offset);
+        return listJobs(JobStatus.PUBLISHED, null, false, List.of(), limit, offset);
     }
 
-    /** The tenant's jobs, newest first. A null status means every status. */
+    /** The tenant's jobs, newest first. See {@link JobRepository#searchByTenant}. */
     @Transactional(readOnly = true)
-    public List<Job> listJobs(JobStatus status, int limit, int offset) {
-        return jobs.searchByTenant(TenantContext.requireTenant(), status, limit, offset);
+    public List<Job> listJobs(
+            JobStatus status,
+            String text,
+            boolean matchClient,
+            List<UUID> ids,
+            int limit,
+            int offset) {
+        return jobs.searchByTenant(
+                TenantContext.requireTenant(), status, text, matchClient, ids, limit, offset);
     }
 
     @Transactional(readOnly = true)
@@ -48,6 +56,7 @@ public class JobCommandService {
     @Transactional
     public Job createDraft(JobInput input, UUID actorUserId) {
         UUID tenant = TenantContext.requireTenant();
+        requireClient(tenant, input.organizationId());
         Instant now = Instant.now();
         Job job =
                 new Job(
@@ -88,11 +97,21 @@ public class JobCommandService {
     public Job updateJob(UUID id, JobInput input, UUID actorUserId) {
         UUID tenant = TenantContext.requireTenant();
         Job existing = loadOrThrow(tenant, id);
+        UUID client = firstNonNull(input.organizationId(), existing.organizationId());
+        if (!Objects.equals(client, existing.organizationId())) {
+            requireClient(tenant, client);
+            if (jobs.hasRequester(tenant, id)) {
+                throw new JobException(
+                        JobErrorCodes.VALIDATION_FAILED,
+                        HttpStatus.CONFLICT,
+                        "Clear who requested this job before you change its client");
+            }
+        }
         Job updated =
                 new Job(
                         existing.id(),
                         existing.tenantId(),
-                        existing.organizationId(),
+                        client,
                         existing.slug(),
                         nonBlankOr(input.title(), existing.title()),
                         firstNonNull(input.department(), existing.department()),
@@ -318,6 +337,14 @@ public class JobCommandService {
             slug = slug.substring(0, 240);
         }
         return slug.isEmpty() ? null : slug + "-" + Long.toUnsignedString(System.nanoTime(), 36);
+    }
+
+    /** A job may only point at a client of the same firm. */
+    private void requireClient(UUID tenant, UUID clientId) {
+        if (clientId != null && !jobs.clientExists(tenant, clientId)) {
+            throw new JobException(
+                    JobErrorCodes.CLIENT_NOT_FOUND, HttpStatus.NOT_FOUND, "Client not found");
+        }
     }
 
     /** Mutable input for create / update flows. */

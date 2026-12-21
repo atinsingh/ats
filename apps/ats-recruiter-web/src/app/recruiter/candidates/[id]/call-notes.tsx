@@ -44,20 +44,32 @@ export function CallNotes({
     if (problem) return;
     setBusy(true);
     try {
-      const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now());
-      await client.aiArtifacts.request(callNoteRequest(candidateId, text, { applicationId, jobId, key }));
+      const key =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : String(Date.now());
+      await client.aiArtifacts.request(
+        callNoteRequest(candidateId, text, { applicationId, jobId, key }),
+      );
       setText('');
       setSent(true);
       router.refresh();
     } catch (err) {
-      setError(err instanceof JobocateHttpError ? 'Could not save the notes. Try again.' : (err as Error).message);
+      setError(
+        err instanceof JobocateHttpError
+          ? 'Could not save the notes. Try again.'
+          : (err as Error).message,
+      );
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section aria-labelledby="call-notes" className="rounded-xl border border-border bg-card p-5 shadow-sm">
+    <section
+      aria-labelledby="call-notes"
+      className="rounded-xl border border-border bg-card p-5 shadow-sm"
+    >
       <h2 id="call-notes" className="text-base font-semibold">
         Call notes
       </h2>
@@ -92,7 +104,7 @@ export function CallNotes({
         <button
           type="submit"
           disabled={busy}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
+          className="rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
         >
           {busy ? 'Saving…' : 'Sort my notes'}
         </button>
@@ -102,7 +114,10 @@ export function CallNotes({
           {notes.map((n) => (
             <li key={n.id} className="rounded-lg bg-background p-3 text-sm">
               <p className="text-caption text-muted-foreground">
-                {new Date(n.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}
+                {new Date(n.at).toLocaleString('en-US', {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })}
                 {n.state === 'waiting' ? ' · waiting for your approval' : ''}
               </p>
               <p className="mt-1 whitespace-pre-wrap text-foreground">{n.text}</p>

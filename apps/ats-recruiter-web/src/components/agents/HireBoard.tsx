@@ -84,7 +84,7 @@ export function HireBoard({
             className="flex min-w-0 flex-col gap-4 p-5 sm:p-6"
           >
             <div>
-              <h2 id="hire-questions" className="font-display text-[22px] leading-7">
+              <h2 id="hire-questions" className="text-section-title">
                 Three questions
               </h2>
               <p className="text-caption text-muted-foreground">
@@ -147,7 +147,7 @@ export function HireBoard({
             className="flex min-w-0 flex-col gap-4 p-5 sm:p-6"
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <h2 id="playbook-title" className="font-display text-[22px] leading-7">
+              <h2 id="playbook-title" className="text-section-title">
                 {playbook
                   ? `${playbook.profile.name}, your ${playbook.profile.role}`
                   : 'Draft playbook'}
@@ -286,7 +286,7 @@ export function HireBoard({
           className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
         >
           <div>
-            <h2 id="coverage-title" className="font-display text-[22px] leading-7">
+            <h2 id="coverage-title" className="text-section-title">
               How much of the job it does today
             </h2>
             <p className="text-caption text-muted-foreground">

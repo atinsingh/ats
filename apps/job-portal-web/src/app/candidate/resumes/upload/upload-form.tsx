@@ -87,7 +87,7 @@ export function UploadForm({
           type="file"
           accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm file:mr-3 file:rounded-md file:border-0 file:bg-jobocate-coral file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white"
+          className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm file:mr-3 file:rounded-md file:border-0 file:bg-jobocate-action file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white"
         />
         {file ? (
           <p className="mt-2 text-xs text-slate-500">
@@ -120,7 +120,7 @@ export function UploadForm({
         <button
           type="submit"
           disabled={!ready || stage === 'reserving' || stage === 'uploading' || stage === 'finalizing'}
-          className="rounded-md bg-jobocate-coral px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-jobocate-coralHover disabled:opacity-60"
+          className="rounded-md bg-jobocate-action px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-jobocate-actionHover disabled:opacity-60"
         >
           {stage === 'reserving' && 'Reserving slot…'}
           {stage === 'uploading' && 'Uploading…'}

@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@jobocate/ui';
+import { SendLink } from '../SendLink';
 import type { InterviewBookingLink, InterviewKit, InterviewType } from '@jobocate/api-sdk';
 import { zonedToIso } from '../../lib/interviews/interviews';
 import {
@@ -74,7 +75,6 @@ export function OfferTimes(props: Props) {
   const [rows, setRows] = useState([{ date: '', time: '' }]);
   const [days, setDays] = useState(14);
   const [made, setMade] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   function chooseKit(id: string) {
     setKitId(id);
@@ -111,7 +111,6 @@ export function OfferTimes(props: Props) {
     if (!r) return;
     setLinks((l) => [r.link, ...l]);
     setMade(bookingUrl(portalUrl ?? '', r.token));
-    setCopied(false);
     setRows([{ date: '', time: '' }]);
   }
 
@@ -145,29 +144,18 @@ export function OfferTimes(props: Props) {
         {made ? (
           <Card asChild>
             <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="link-title">
-              <h2 id="link-title" className="font-display text-lg">
+              <h2 id="link-title" className="text-heading">
                 Send this link to {candidateName}
               </h2>
               <p className="text-sm text-muted-foreground">
                 It is shown once. Anyone with it can book, so send it only to the candidate.
                 {!portalUrl ? ' Set NEXT_PUBLIC_JOB_PORTAL_URL to show the full address.' : ''}
               </p>
-              <code className="break-all rounded-lg bg-muted p-3 text-caption">{made}</code>
-              <div>
-                <Button
-                  variant="secondary"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(made);
-                      setCopied(true);
-                    } catch {
-                      setCopied(false);
-                    }
-                  }}
-                >
-                  {copied ? 'Copied' : 'Copy link'}
-                </Button>
-              </div>
+              <SendLink
+                url={made}
+                subject="Pick a time for your interview"
+                message={`Hi ${candidateName},\n\nPlease pick the time that suits you best for your interview. No account is needed.`}
+              />
             </section>
           </Card>
         ) : null}
@@ -178,7 +166,7 @@ export function OfferTimes(props: Props) {
             onSubmit={offer}
             aria-labelledby="offer-title"
           >
-            <h2 id="offer-title" className="font-display text-lg">
+            <h2 id="offer-title" className="text-heading">
               Offer times
             </h2>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -336,7 +324,7 @@ export function OfferTimes(props: Props) {
 
       <Card asChild>
         <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="links-title">
-          <h2 id="links-title" className="font-display text-lg">
+          <h2 id="links-title" className="text-heading">
             Links sent
           </h2>
           {links.length === 0 ? (

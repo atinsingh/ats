@@ -34,3 +34,58 @@ body {
   to { opacity: 1; }
 }
 .pane-in { animation: pane-in var(--duration-base) var(--ease-enter) both; }
+
+/*
+ * The stage: the one surface per screen for the thing that matters most. Flat mist by default;
+ * `stage-float` lifts it off the page as the product artifact. Blush is the only colour on it.
+ */
+.stage {
+  --stage-raised: var(--card);
+  background: rgb(var(--secondary));
+  color: rgb(var(--foreground));
+}
+.stage-float { --stage-raised: var(--secondary); background: rgb(var(--card)); box-shadow: var(--shadow-float); }
+.stage :focus-visible { outline: 2px solid rgb(var(--ring)); outline-offset: 2px; }
+.stage-muted { color: rgb(var(--muted-foreground)); }
+.stage-line { border-color: rgb(var(--secondary-hover)); }
+.stage-float .stage-line { border-color: rgb(var(--border)); }
+.stage-raised { background: rgb(var(--stage-raised)); }
+.stage-button { background: rgb(var(--primary)); color: rgb(var(--primary-foreground)); }
+.stage-button:hover { background: rgb(var(--primary-hover)); }
+.stage-button-quiet { border: 1px solid rgb(var(--foreground)); color: rgb(var(--foreground)); }
+.stage-button-quiet:hover { background: rgb(var(--secondary)); }
+.stage .stage-button-quiet:hover { background: rgb(var(--card)); }
+
+/* Blush paper with sienna ink. One per page, for the thing to act on. */
+.accent-card { background: rgb(var(--danger-soft)); color: rgb(var(--danger)); }
+
+/* Filled, outlined and dashed, so the three states differ without colour. */
+.figure-review { fill: rgb(var(--danger-soft)); stroke: rgb(var(--danger)); stroke-width: 3; }
+.figure-moving { color: rgb(var(--foreground)); }
+.figure-quiet { color: rgb(var(--muted-foreground)); }
+
+.evidence-found { background: rgb(var(--danger-soft)); color: rgb(var(--danger)); }
+.evidence-found:hover, .evidence-found[aria-expanded='true'] { background: rgb(var(--danger)); color: rgb(var(--danger-soft)); }
+.evidence-none { border: 1px dashed rgb(var(--input)); color: rgb(var(--muted-foreground)); }
+/* Beside the column headings a miss is a hairline; the target stays 44px. */
+@media (min-width: 1280px) {
+  .stage .evidence-none.min-h-target { border: 0; background: linear-gradient(rgb(var(--input) / 0.5) 0 0) center / 60% 1px no-repeat; }
+}
+
+/* With Today's entrance, people walk on stage by stage. */
+@keyframes step-in { from { opacity: 0; transform: translateY(10px); } }
+.floor-entrance [class*='figure-'] { animation: step-in 500ms var(--ease-out) backwards; animation-delay: 320ms; }
+.floor-entrance li > div:nth-of-type(n + 2) [class*='figure-'] { animation-delay: 380ms; }
+.floor-entrance li > div:nth-of-type(n + 3) [class*='figure-'] { animation-delay: 440ms; }
+.floor-entrance li > div:nth-of-type(n + 4) [class*='figure-'] { animation-delay: 500ms; }
+.floor-entrance li > div:nth-of-type(n + 5) [class*='figure-'] { animation-delay: 560ms; }
+@media (prefers-reduced-motion: reduce) { .floor-entrance [class*='figure-'] { animation: none; } }
+
+/* One reveal per ranking: rows settle in order while the evidence fills in from the left. */
+@keyframes board-row { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes board-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.board-row { animation: board-row var(--duration-slow) var(--ease-enter) both; animation-delay: calc(min(var(--row), 8) * 55ms); }
+.board-row .evidence-found { animation: board-fill 320ms var(--ease-standard) backwards; animation-delay: calc(min(var(--row), 8) * 55ms + var(--cell) * 35ms + 90ms); }
+@media (prefers-reduced-motion: reduce) {
+  .board-row, .board-row .evidence-found { animation: none; }
+}

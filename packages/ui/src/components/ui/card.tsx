@@ -4,7 +4,8 @@ import { Slot } from '@radix-ui/react-slot';
 import { cn } from '../../lib/utils';
 
 /**
- * shadcn/ui Card in the Insyght soft-depth style (no border, card shadow). Pass `asChild` to keep
+ * shadcn/ui Card as a flat mist block (`.surface` in tokens.css); one that
+ * holds a table is white paper with a hairline. Pass `asChild` to keep
  * the right element, for example `<Card asChild><section aria-labelledby=…>`.
  */
 export const Card = React.forwardRef<
@@ -15,7 +16,7 @@ export const Card = React.forwardRef<
   return (
     <Comp
       ref={ref}
-      className={cn('rounded-xl bg-card text-card-foreground shadow-card', className)}
+      className={cn('surface rounded-xl text-card-foreground', className)}
       {...props}
     />
   );

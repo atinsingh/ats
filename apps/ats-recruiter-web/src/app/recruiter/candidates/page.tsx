@@ -1,57 +1,65 @@
-import { createJobocateClient, type CandidateSummary } from '@jobocate/api-sdk';
+import Link from 'next/link';
+import { Button } from '@jobocate/ui';
 
-import { CandidateList } from '../../../components/candidates/CandidateList';
+import { CandidateWorkbench } from '../../../components/candidates/CandidateWorkbench';
 import {
   EmptyState,
   ErrorBanner,
   MissingConfig,
   RecruiterShell,
 } from '../../../components/RecruiterShell';
+import { loadPeopleAndJobs } from '../../../lib/candidates/load';
+import { pickable } from '../../../lib/jobs/pick';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CandidatesPage() {
   const cfg = await readRecruiterConfig();
-  const title = 'Candidates';
-  const subtitle = 'Everyone in your firm’s talent database.';
   if (!cfg.candidateServiceUrl) {
     return (
-      <RecruiterShell title={title} subtitle={subtitle}>
-        <MissingConfig
-          envName="NEXT_PUBLIC_CANDIDATE_SERVICE_URL"
-          example="http://localhost:8083"
-        />
+      <RecruiterShell title="Candidates">
+        <MissingConfig envName="CANDIDATE_SERVICE_URL" example="http://localhost:8083" />
       </RecruiterShell>
     );
   }
 
-  // Tenant comes from server config (later the session), never from the browser.
-  const client = createJobocateClient({
-    baseUrl: cfg.candidateServiceUrl,
-    getTenantId: () => cfg.tenantId,
-    getAccessToken: () => cfg.accessToken,
-  });
-
-  let candidates: CandidateSummary[] = [];
-  let error: string | null = null;
-  try {
-    candidates = await client.recruiterCandidates.list();
-  } catch (e) {
-    error = e instanceof Error ? e.message : 'Could not load candidates';
+  const loaded = await loadPeopleAndJobs(cfg);
+  if (!loaded) {
+    return (
+      <RecruiterShell title="Candidates">
+        <ErrorBanner message="Candidates could not be loaded. Reload the page to try again." />
+      </RecruiterShell>
+    );
   }
+  const { people, total, jobs } = loaded;
 
   return (
-    <RecruiterShell title={title} subtitle={subtitle}>
-      {error ? (
-        <ErrorBanner message={`Could not load candidates: ${error}`} />
-      ) : candidates.length === 0 ? (
-        <EmptyState
-          title="No candidates yet"
-          hint="Candidates appear here when they apply to a job or you import them."
-        />
+    <RecruiterShell
+      title="Candidates"
+      width="full"
+      actions={
+        <Button asChild variant="outline">
+          <Link href="/recruiter/import">Import resumes</Link>
+        </Button>
+      }
+    >
+      {people.length === 0 ? (
+        <div className="p-6">
+          <EmptyState
+            title="No candidates yet"
+            hint="Candidates appear here when they apply to a job or you import them."
+          />
+        </div>
       ) : (
-        <CandidateList candidates={candidates} />
+        <CandidateWorkbench
+          people={people}
+          total={total}
+          jobs={(jobs ?? []).map(pickable)}
+          candidateBase={cfg.browser.candidate}
+          applicationBase={cfg.browser.application}
+          jobBase={cfg.browser.job}
+        />
       )}
     </RecruiterShell>
   );

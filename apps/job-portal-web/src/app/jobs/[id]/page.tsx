@@ -1,21 +1,23 @@
 import Link from 'next/link';
 import { JobocateHttpError, createJobocateClient } from '@jobocate/api-sdk';
-import { readPortalServerConfig } from '../../../lib/portal-config';
 import { ConfigMissingNotice } from '../../../components/portal/ConfigMissingNotice';
+import { FOCUS, PortalShell } from '../../../components/portal/PortalShell';
+import { isJobId } from '../../../lib/apply/apply';
+import { lookupApplyTarget, readApplyServerConfig } from '../../../lib/apply/server';
+import { employmentLabel, remoteLabel, salaryText } from '../../../lib/jobs/labels';
+import { readPortalServerConfig } from '../../../lib/portal-config';
 
 type JobPayload = {
-  id?: string;
   title?: string;
-  description?: string;
+  description?: string | null;
   responsibilities?: string;
   qualifications?: string;
-  status?: string;
-  location?: string;
+  location?: string | null;
   locationCity?: string;
   locationRegion?: string;
   locationCountry?: string;
-  employmentType?: string;
-  remotePolicy?: string;
+  employmentType?: string | null;
+  remotePolicy?: string | null;
   salaryMinCents?: number;
   salaryMaxCents?: number;
   currencyCode?: string;
@@ -24,143 +26,120 @@ type JobPayload = {
 
 export const dynamic = 'force-dynamic';
 
-export default async function JobDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const cfg = readPortalServerConfig();
-
-  if (!cfg.jobServiceUrl) {
-    return (
-      <Shell>
-        <ConfigMissingNotice
-          envName="NEXT_PUBLIC_JOB_SERVICE_URL"
-          example="http://localhost:8082"
-        />
-      </Shell>
-    );
-  }
-
-  const client = createJobocateClient({
-    baseUrl: cfg.jobServiceUrl,
-    getTenantId: () => cfg.tenantId,
-  });
-
-  let job: JobPayload | null = null;
-  let notFound = false;
-  try {
-    job = (await client.jobs.get(id)) as JobPayload;
-  } catch (e) {
-    if (e instanceof JobocateHttpError && e.status === 404) {
-      notFound = true;
+/**
+ * The published job. Visitors have no account, so this reads it the way the apply link does, with
+ * the portal's own token. Without that token (a laptop in demo mode) it asks job-service directly.
+ */
+async function loadJob(id: string): Promise<JobPayload | null | 'unavailable'> {
+  if (!isJobId(id)) return null;
+  const portal = readApplyServerConfig();
+  if (portal) {
+    try {
+      return await lookupApplyTarget(portal, id);
+    } catch {
+      return 'unavailable';
     }
   }
+  const cfg = readPortalServerConfig();
+  if (!cfg.jobServiceUrl) return 'unavailable';
+  try {
+    const client = createJobocateClient({
+      baseUrl: cfg.jobServiceUrl,
+      getTenantId: () => cfg.tenantId,
+    });
+    return (await client.jobs.get(id)) as JobPayload;
+  } catch (e) {
+    return e instanceof JobocateHttpError && e.status === 404 ? null : 'unavailable';
+  }
+}
 
-  if (notFound || !job) {
+export default async function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+
+  if (!readPortalServerConfig().jobServiceUrl) {
     return (
-      <Shell>
-        <h1 className="text-xl font-semibold">Job not found</h1>
-        <Link href="/jobs" className="mt-6 inline-block text-jobocate-coral hover:underline">
-          Back to jobs
-        </Link>
-      </Shell>
+      <PortalShell>
+        <ConfigMissingNotice envName="JOB_SERVICE_URL" example="http://localhost:8082" />
+      </PortalShell>
     );
   }
 
-  const composedLocation =
+  const job = await loadJob(id);
+  if (!job || job === 'unavailable') {
+    return (
+      <PortalShell>
+        <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.017em]">
+          {job ? 'This job could not be loaded' : 'This job is closed'}
+        </h1>
+        <p className="mt-2 text-jobocate-muted">
+          {job
+            ? 'Something went wrong on our side. Reload the page to try again.'
+            : 'It was filled or taken down, or the link is wrong.'}
+        </p>
+        <Link
+          href="/jobs"
+          className="mt-4 inline-flex min-h-11 items-center font-semibold text-jobocate-action underline underline-offset-4"
+        >
+          See open jobs
+        </Link>
+      </PortalShell>
+    );
+  }
+
+  const location =
     job.location ??
     [job.locationCity, job.locationRegion, job.locationCountry].filter(Boolean).join(', ');
+  const facts = [
+    location,
+    job.employmentType ? employmentLabel(job.employmentType) : '',
+    job.remotePolicy ? remoteLabel(job.remotePolicy) : '',
+    salaryText(job.salaryMinCents, job.salaryMaxCents, job.currencyCode),
+  ].filter(Boolean);
 
   return (
-    <Shell>
-      <article>
-        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{job.status}</p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight">{job.title}</h1>
-        <div className="mt-3 flex flex-wrap gap-2 text-sm text-slate-600">
-          {composedLocation ? <span>{composedLocation}</span> : null}
-          {job.employmentType ? (
-            <span className="rounded-full bg-rose-50 px-2 py-0.5">{job.employmentType}</span>
-          ) : null}
-          {job.remotePolicy ? (
-            <span className="rounded-full bg-slate-100 px-2 py-0.5">{job.remotePolicy}</span>
-          ) : null}
-          {job.salaryMinCents && job.salaryMaxCents ? (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">
-              {(job.salaryMinCents / 100).toLocaleString()} –{' '}
-              {(job.salaryMaxCents / 100).toLocaleString()} {job.currencyCode}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="mt-8 flex flex-wrap gap-3">
+    <PortalShell
+      band={
+        <>
+          <h1 className="max-w-4xl text-balance text-[28px] font-semibold leading-9 tracking-[-0.017em]">
+            {job.title}
+          </h1>
+          <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-1 text-lg">
+            {facts.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
           <Link
             href={`/jobs/${id}/apply`}
-            className="rounded-full bg-jobocate-coral px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-jobocate-coralHover"
+            className={`mt-5 inline-flex min-h-12 items-center rounded-full bg-jobocate-ink px-8 text-white transition-colors hover:bg-jobocate-actionHover ${FOCUS}`}
           >
-            Apply now
+            Apply for this job
           </Link>
-          <Link
-            href="/candidate/saved-jobs"
-            className="rounded-full border border-slate-200 bg-white px-6 py-2.5 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
-          >
-            Save for later
-          </Link>
-        </div>
-
-        {job.description ? (
-          <Section title="About the role" body={job.description} />
-        ) : null}
+        </>
+      }
+    >
+      <article className="flex max-w-2xl flex-col gap-8">
+        {job.description ? <Section title="About the role" body={job.description} /> : null}
         {job.responsibilities ? (
-          <Section title="Responsibilities" body={job.responsibilities} />
+          <Section title="What you will do" body={job.responsibilities} />
         ) : null}
-        {job.qualifications ? (
-          <Section title="Qualifications" body={job.qualifications} />
-        ) : null}
-        {job.skills && job.skills.length > 0 ? (
-          <section className="mt-8">
-            <h2 className="text-base font-semibold">Skills</h2>
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {job.skills.map((s) => (
-                <li
-                  key={s}
-                  className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700"
-                >
-                  {s}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        {job.qualifications ? <Section title="What you need" body={job.qualifications} /> : null}
+        {job.skills?.length ? <Section title="Skills" body={job.skills.join(', ')} /> : null}
+        <Link
+          href="/jobs"
+          className="inline-flex min-h-11 items-center self-start font-semibold text-jobocate-action underline underline-offset-4"
+        >
+          See all open jobs
+        </Link>
       </article>
-    </Shell>
+    </PortalShell>
   );
 }
 
 function Section({ title, body }: { title: string; body: string }) {
   return (
-    <section className="mt-8">
-      <h2 className="text-base font-semibold">{title}</h2>
-      <p className="mt-2 whitespace-pre-wrap text-base leading-relaxed text-slate-700">{body}</p>
+    <section>
+      <h2 className="text-xl font-bold">{title}</h2>
+      <p className="mt-2 whitespace-pre-wrap text-lg leading-relaxed">{body}</p>
     </section>
-  );
-}
-
-function Shell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="min-h-dvh bg-landing-gradient text-jobocate-ink">
-      <header className="border-b border-rose-100/60 bg-white/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-          <Link href="/" className="text-lg font-bold text-jobocate-coral">
-            Insyght
-          </Link>
-          <Link href="/jobs" className="text-sm font-medium text-jobocate-coral hover:underline">
-            ← All jobs
-          </Link>
-        </div>
-      </header>
-      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">{children}</main>
-    </div>
   );
 }

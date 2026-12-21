@@ -4,6 +4,7 @@ import {
   EmptyState,
   ErrorBanner,
   MissingConfig,
+  Pager,
   RecruiterShell,
   StatusPill,
 } from '../../../components/RecruiterShell';
@@ -29,7 +30,10 @@ import {
   TableRow,
 } from '@jobocate/ui';
 
-type SP = { status?: string; q?: string };
+type SP = { status?: string; q?: string; page?: string };
+
+/** One application-service call per job, so a page stays small. */
+const PAGE_SIZE = 50;
 
 export const dynamic = 'force-dynamic';
 
@@ -50,12 +54,18 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
     getAccessToken: () => cfg.accessToken,
   });
 
+  const q = (sp.q ?? '').trim().slice(0, 80);
+  const page = Math.max(1, Math.trunc(Number(sp.page)) || 1);
+  const pageHref = (n: number) =>
+    `/recruiter/jobs?${new URLSearchParams({ ...(sp.status && { status: sp.status }), ...(q && { q }), page: String(n) })}`;
   let jobs: Job[] = [];
   let error: string | null = null;
   try {
     jobs = await client.jobs.listForRecruiter({
       status: (sp.status as Job['status']) || undefined,
-      limit: 50,
+      q,
+      limit: PAGE_SIZE,
+      offset: (page - 1) * PAGE_SIZE,
     });
   } catch (e) {
     if (e instanceof JobocateHttpError && e.status === 404) {
@@ -86,17 +96,8 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
       }),
     );
   }
-  const q = (sp.q ?? '').trim().slice(0, 80).toLowerCase();
-  const shown = byWaiting(
-    q
-      ? jobs.filter((j) =>
-          [j.title, j.department, j.location, composeLocation(j)]
-            .filter(Boolean)
-            .some((v) => v!.toLowerCase().includes(q)),
-        )
-      : jobs,
-    (j) => stats.get(j.id)?.needsReview ?? 0,
-  );
+  // Newest first across pages; on a page, the jobs with people waiting lead.
+  const shown = byWaiting(jobs, (j) => stats.get(j.id)?.needsReview ?? 0);
   const now = new Date();
   const waitingTotal = [...stats.values()].reduce((n, s) => n + s.needsReview, 0);
 
@@ -105,8 +106,8 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
       title="Jobs"
       subtitle={
         waitingTotal
-          ? `${waitingTotal} ${waitingTotal === 1 ? 'person is' : 'people are'} waiting for review. Jobs with the most waiting come first.`
-          : 'Every job at your firm. Jobs with people waiting for review come first.'
+          ? `${waitingTotal} ${waitingTotal === 1 ? 'person is' : 'people are'} waiting for review on these jobs. They come first.`
+          : 'Every job at your firm, newest first.'
       }
       actions={
         <Button asChild>
@@ -130,7 +131,7 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
             id="jobs-q"
             name="q"
             defaultValue={sp.q ?? ''}
-            placeholder="Title, team or place"
+            placeholder="Title, client or place"
             className="sm:w-64"
           />
           <Button type="submit" variant="outline">
@@ -141,7 +142,7 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
 
       {error ? <ErrorBanner message={error} /> : null}
 
-      {jobs.length === 0 && !error ? (
+      {jobs.length === 0 && !error && !q && page === 1 ? (
         <EmptyState
           title="No jobs yet"
           hint="Create your first job to start receiving applications."
@@ -154,11 +155,13 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
       ) : shown.length === 0 && !error ? (
         <EmptyState
           title="No jobs match"
-          hint={`Nothing matches “${sp.q}”. Try a shorter word.`}
+          hint={
+            q ? `Nothing matches “${q}”. Try a shorter word.` : 'There are no jobs on this page.'
+          }
           cta={
             <Button asChild variant="outline">
               <Link href={sp.status ? `/recruiter/jobs?status=${sp.status}` : '/recruiter/jobs'}>
-                Clear search
+                Show all jobs
               </Link>
             </Button>
           }
@@ -256,7 +259,7 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
                       <TableCell className="px-4 py-3">
                         <StatusPill status={j.status} />
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-right tabular-nums">
+                      <TableCell className="px-4 py-1.5 text-right tabular-nums">
                         {st === undefined ? (
                           '–'
                         ) : st.needsReview ? (
@@ -271,7 +274,7 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
                           <span className="text-muted-foreground">0</span>
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-right tabular-nums">
+                      <TableCell className="px-4 py-1.5 text-right tabular-nums">
                         {st === undefined ? '–' : st.inProgress}
                         {st ? (
                           <span className="block text-caption text-muted-foreground">
@@ -279,10 +282,10 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
                           </span>
                         ) : null}
                       </TableCell>
-                      <TableCell className="px-4 py-3 whitespace-nowrap">
+                      <TableCell className="px-4 py-1.5 whitespace-nowrap">
                         {daysAgo(st?.lastActivity, now)}
                       </TableCell>
-                      <TableCell className="px-4 py-3 whitespace-nowrap">
+                      <TableCell className="px-4 py-1.5 whitespace-nowrap">
                         {j.status === 'PUBLISHED' ? openFor(j.publishedAt, now) : '–'}
                       </TableCell>
                     </TableRow>
@@ -293,6 +296,7 @@ export default async function JobsListPage({ searchParams }: { searchParams: Pro
           </Card>
         </>
       )}
+      <Pager page={page} more={jobs.length === PAGE_SIZE} href={pageHref} />
     </RecruiterShell>
   );
 }

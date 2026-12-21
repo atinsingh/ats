@@ -1,7 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { STATUS_TEXT, waitingCount, type Decision, type ShortlistView } from '../../../lib/shortlist/shortlist';
+import {
+  MAX_NOTE,
+  PASS_REASONS,
+  STATUS_TEXT,
+  waitingCount,
+  type Decision,
+  type PassReason,
+  type ShortlistView,
+} from '../../../lib/shortlist/shortlist';
 
 export function ShortlistAnswers({
   token,
@@ -14,21 +22,38 @@ export function ShortlistAnswers({
 }) {
   const [view, setView] = useState(initial);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [changing, setChanging] = useState<string | null>(null);
+  // The pass is already saved by then, so leaving the page here loses nothing.
+  const [why, setWhy] = useState<string | null>(null);
+  const [fit, setFit] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
 
-  async function answer(submittalId: string, decision: Decision) {
+  async function answer(submittalId: string, decision: Decision, reason?: PassReason) {
+    if (decision === 'MORE_INFO' && !notes[submittalId]?.trim()) {
+      setProblem('Write your question in the note first.');
+      document.getElementById(`note-${submittalId}`)?.focus();
+      return;
+    }
     setBusy(submittalId);
     setProblem('');
     try {
       const res = await fetch('/api/shortlist/respond', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, submittalId, decision, note: notes[submittalId] ?? '' }),
+        body: JSON.stringify({ token, submittalId, decision, reason, note: notes[submittalId] ?? '' }),
       });
       const body = (await res.json().catch(() => ({}))) as ShortlistView & { error?: string };
       if (!res.ok) setProblem(body.error ?? 'Your answer was not saved. Please try again.');
-      else setView(body);
+      else {
+        setView(body);
+        setChanging(null);
+        const ask = decision === 'PASS' && !reason;
+        setWhy(ask ? submittalId : null);
+        setFit(false);
+        // Kept while asking why: saving the reason sends the same note again.
+        if (!ask) setNotes((n) => ({ ...n, [submittalId]: '' }));
+      }
     } catch {
       setProblem('We could not reach the server. Check your connection and try again.');
     } finally {
@@ -39,7 +64,7 @@ export function ShortlistAnswers({
   const waiting = waitingCount(view);
   return (
     <div>
-      <h1 className="text-2xl font-semibold">{jobTitle ? `Shortlist for ${jobTitle}` : 'Your shortlist'}</h1>
+      <h1 className="text-balance text-[28px] font-semibold leading-9 tracking-[-0.017em]">{jobTitle ? `Shortlist for ${jobTitle}` : 'Your shortlist'}</h1>
       <p className="mt-2 text-sm text-slate-600">
         Hi {view.contactName}. {waiting === 0
           ? 'You have answered for everyone here. Thank you.'
@@ -51,30 +76,97 @@ export function ShortlistAnswers({
       {problem ? <p role="alert" className="mt-3 text-sm text-red-700">{problem}</p> : null}
       <ul className="mt-6 flex flex-col gap-4">
         {view.people.map((p) => (
-          <li key={p.submittalId} className="rounded-xl border border-slate-200 bg-white p-5">
+          <li key={p.submittalId} className="rounded-xl bg-jobocate-soft p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="font-semibold">{p.name}</p>
               <p className="text-xs text-slate-500">{STATUS_TEXT[p.status]}</p>
             </div>
-            {p.summary ? <p className="mt-1 text-sm text-slate-700">{p.summary}</p> : null}
-            {p.canAnswer ? (
+            {p.summary ? <p className="mt-1 whitespace-pre-line text-sm text-slate-700">{p.summary}</p> : null}
+            {why === p.submittalId && p.status === 'PASSED' ? (
+              <div className="mt-4 flex flex-col gap-3">
+                <p className="text-sm font-semibold" role="status">
+                  Your pass is saved. What was the main reason?
+                </p>
+                {fit ? (
+                  <>
+                    <label className="text-sm text-slate-700" htmlFor={`fit-${p.submittalId}`}>
+                      What did not fit? For example, pace, team size or ways of working.
+                    </label>
+                    <textarea
+                      id={`fit-${p.submittalId}`}
+                      autoFocus
+                      className="min-h-[64px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                      maxLength={MAX_NOTE}
+                      value={notes[p.submittalId] ?? ''}
+                      onChange={(e) => setNotes((n) => ({ ...n, [p.submittalId]: e.target.value }))}
+                    />
+                  </>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {fit ? (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => answer(p.submittalId, 'PASS', 'FIT')}
+                      className="min-h-[44px] rounded-full bg-jobocate-action px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-actionHover disabled:opacity-60"
+                    >
+                      Save reason
+                    </button>
+                  ) : (
+                    PASS_REASONS.map(([reason, label]) => (
+                      <button
+                        key={reason}
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => (reason === 'FIT' ? setFit(true) : answer(p.submittalId, 'PASS', reason))}
+                        className="min-h-[44px] rounded-full border border-jobocate-ink px-4 py-2 text-sm font-semibold text-jobocate-ink hover:bg-white disabled:opacity-60"
+                      >
+                        {label}
+                      </button>
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWhy(null);
+                      setFit(false);
+                      setNotes((n) => ({ ...n, [p.submittalId]: '' }));
+                    }}
+                    className="min-h-[44px] px-2 py-2 text-sm font-semibold text-jobocate-ink underline underline-offset-4"
+                  >
+                    Skip
+                  </button>
+                </div>
+              </div>
+            ) : p.canAnswer && (p.status === 'INTERVIEW' || p.status === 'PASSED') && changing !== p.submittalId ? (
+              <button
+                type="button"
+                onClick={() => setChanging(p.submittalId)}
+                className="mt-3 min-h-[44px] text-sm font-semibold text-jobocate-ink underline underline-offset-4"
+              >
+                Change my answer<span className="sr-only"> about {p.name}</span>
+              </button>
+            ) : p.canAnswer ? (
               <div className="mt-4 flex flex-col gap-3">
                 <label className="text-sm text-slate-700" htmlFor={`note-${p.submittalId}`}>
-                  Note for your recruiter (optional)
+                  Note or question for your recruiter
                 </label>
                 <textarea
                   id={`note-${p.submittalId}`}
-                  className="min-h-[64px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  maxLength={1000}
+                  className="min-h-[64px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  maxLength={MAX_NOTE}
                   value={notes[p.submittalId] ?? ''}
-                  onChange={(e) => setNotes((n) => ({ ...n, [p.submittalId]: e.target.value }))}
+                  onChange={(e) => {
+                    setProblem('');
+                    setNotes((n) => ({ ...n, [p.submittalId]: e.target.value }));
+                  }}
                 />
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={busy !== null}
                     onClick={() => answer(p.submittalId, 'INTERVIEW')}
-                    className="rounded-full bg-jobocate-coral px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-coralHover disabled:opacity-60"
+                    className="rounded-full bg-jobocate-action px-5 py-2 text-sm font-semibold text-white hover:bg-jobocate-actionHover disabled:opacity-60"
                   >
                     Interview
                   </button>
@@ -82,9 +174,17 @@ export function ShortlistAnswers({
                     type="button"
                     disabled={busy !== null}
                     onClick={() => answer(p.submittalId, 'PASS')}
-                    className="rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+                    className="rounded-full border border-jobocate-ink px-5 py-2 text-sm font-semibold text-jobocate-ink hover:bg-white disabled:opacity-60"
                   >
                     Pass
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => answer(p.submittalId, 'MORE_INFO')}
+                    className="rounded-full px-2 py-2 text-sm font-semibold text-jobocate-ink underline underline-offset-4 hover:bg-white disabled:opacity-60"
+                  >
+                    Need more info
                   </button>
                 </div>
               </div>

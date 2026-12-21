@@ -1,6 +1,10 @@
+import { cookies } from 'next/headers';
 import Link from 'next/link';
-import { Button, Card, cn } from '@jobocate/ui';
+import { Card, cn, RisingWords } from '@jobocate/ui';
 
+import { Floor } from '../../../components/home/Floor';
+import { ENTRANCE_COOKIE } from '../../../lib/home/entrance';
+import { SeenToday } from '../../../components/home/SeenToday';
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { disconnected, formatCost, formatRunTime } from '../../../lib/agents/agents';
 import {
@@ -26,6 +30,7 @@ import { placementFlags, placementTotals } from '../../../lib/placements/placeme
 import { representativePlacements } from '../../../lib/placements/representative';
 import {
   loadAgenda,
+  loadFloor,
   loadLiveProposals,
   loadPlacements,
   loadSubmittals,
@@ -40,7 +45,14 @@ import {
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 import { isBlocked } from '../../../lib/review/queue';
 import { representativeProposals } from '../../../lib/review/representative';
-import { followUpDue, submittalStats } from '../../../lib/submittals/submittals';
+import {
+  candidateHref,
+  followUpDue,
+  repliesWaiting,
+  replyStep,
+  REPLY_VERB,
+  submittalStats,
+} from '../../../lib/submittals/submittals';
 import { representativeSubmittals } from '../../../lib/submittals/representative';
 
 export const dynamic = 'force-dynamic';
@@ -61,29 +73,44 @@ const TONE: Record<Tone, string> = {
   info: 'bg-info',
 };
 
-function Tile({
+const STAGE_BUTTON =
+  'inline-flex min-h-target items-center rounded-full px-5 text-sm transition-colors';
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** One figure in the quiet strip under the stage. */
+function Fact({
   label,
   value,
   note,
   href,
 }: {
   label: string;
-  value: string;
+  value: number;
   note: string;
   href: string;
 }) {
   return (
-    <Card asChild>
+    <li className="min-w-0 flex-1">
       <Link
         href={href}
         prefetch={false}
-        className="p-4 outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-h-target items-baseline gap-3 rounded-lg px-4 py-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <p className="text-caption text-muted-foreground">{label}</p>
-        <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
-        <p className="text-caption text-muted-foreground">{note}</p>
+        <span
+          className={cn(
+            'text-title tabular-nums',
+            value === 0 && 'font-normal text-muted-foreground',
+          )}
+        >
+          {value}
+        </span>
+        <span className="min-w-0">
+          <span className="block text-subheading">{label}</span>
+          <span className="block text-caption text-muted-foreground">{note}</span>
+        </span>
       </Link>
-    </Card>
+    </li>
   );
 }
 
@@ -92,13 +119,14 @@ export default async function CommandCenterPage() {
   // samples otherwise. Agent runs and connections have no service yet, so they stay samples.
   // It only links to the modules; every decision is still made in the Review queue.
   const cfg = await readRecruiterConfig();
-  const [liveProposals, liveAgenda, liveSubmittals, livePlacements] = await Promise.all([
+  const now = new Date();
+  const [liveProposals, liveAgenda, liveSubmittals, livePlacements, floor] = await Promise.all([
     loadLiveProposals(cfg),
     loadAgenda(cfg),
     loadSubmittals(cfg),
     loadPlacements(cfg),
+    loadFloor(cfg, now),
   ]);
-  const now = new Date();
   const today = localDay(now, FIRM_TIME_ZONE);
   const days = businessDays(now, FIRM_TIME_ZONE, 5);
   const toIso = (day: string, time: string) => zonedToIso(day, time, FIRM_TIME_ZONE);
@@ -143,8 +171,21 @@ export default async function CommandCenterPage() {
   // IATS-246: connections have no service yet, so their alerts are samples. Once any module is
   // live, a made-up "disconnected" alarm would read as real, so samples only show in demo mode.
   const allSample = !liveProposals && !liveAgenda && !liveSubmittals && !livePlacements;
-  const attention = attentionList(
-    openOrders
+  const replies = repliesWaiting(submittals).map(
+    (s): Attention => ({
+      id: `reply-${s.id}`,
+      tone: s.status === 'client-passed' ? 'info' : 'warning',
+      title: `${s.client} ${REPLY_VERB[s.status]} ${s.candidate}`,
+      detail: [s.latest, replyStep(s)!.text]
+        .filter(Boolean)
+        .join('. ')
+        .replace(/([?.!])\. /g, '$1 '),
+      href: candidateHref(s) ?? '/recruiter/submittals',
+      sample: liveSubmittals === null,
+    }),
+  );
+  const others = attentionList(
+    (allSample ? openOrders : [])
       .filter((o) => o.state === 'missed' || o.state === 'at-risk')
       .map(
         (o): Attention => ({
@@ -208,9 +249,15 @@ export default async function CommandCenterPage() {
     ),
   );
 
-  const next = decisions.next;
-  /** An empty queue with something else waiting: that thing becomes the main action. */
-  const queueClearButAttention = decisions.total === 0 && attention.length > 0;
+  const attention = [...replies, ...others];
+
+  // A client who has answered comes before your own approvals.
+  const next = replies.length ? null : decisions.next;
+  const hello = `${greeting(now, FIRM_TIME_ZONE)}.`;
+  // The page makes its entrance once a day; after that it opens still.
+  const entrance = !(await cookies()).has(ENTRANCE_COOKIE);
+  /** A client reply, or an empty queue with something else waiting, becomes the main action. */
+  const leadWithAttention = replies.length > 0 || (decisions.total === 0 && attention.length > 0);
   const note = sampleNote([
     { label: 'the Review queue', live: liveProposals !== null },
     { label: 'interviews', live: liveAgenda !== null },
@@ -221,90 +268,102 @@ export default async function CommandCenterPage() {
   ]);
 
   return (
-    <RecruiterShell title="Command center" subtitle={longDate(now, FIRM_TIME_ZONE)}>
-      <div className="flex flex-col gap-5">
-        {note ? (
+    <RecruiterShell title="Command center" subtitle={longDate(now, FIRM_TIME_ZONE)} hero>
+      <div className="flex flex-col gap-10">
+        <SeenToday />
+        {allSample && note ? (
           <p role="note" className="rounded-lg bg-info-soft px-4 py-3 text-sm text-info">
             {note}
           </p>
         ) : null}
 
-        <Card asChild>
+        <>
           <section
             aria-labelledby="decisions-title"
-            className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+            className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-center"
           >
-            <div className="flex flex-col gap-3">
-              <h2 id="decisions-title" className="font-display text-[28px] leading-9">
-                {greeting(now, FIRM_TIME_ZONE)}. {homeHeadline(decisions.total, attention.length)}
+            <div className="flex flex-col gap-4">
+              <h2 id="decisions-title" className="text-balance text-display">
+                <span className="stage-muted">
+                  <RisingWords text={hello} play={entrance} />
+                </span>
+                <br />
+                <RisingWords
+                  text={homeHeadline(decisions.total, attention.length, replies.length)}
+                  play={entrance}
+                  from={hello.split(' ').length}
+                />
               </h2>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                <li>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    {decisions.urgent}
-                  </span>{' '}
-                  due within 3 hours
-                </li>
-                <li>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    {decisions.blocked}
-                  </span>{' '}
-                  blocked by a check
-                </li>
-                <li>All prepared by agents, decided by you</li>
-              </ul>
-              <div className="mt-1 flex flex-wrap gap-2">
-                {queueClearButAttention ? (
-                  <Button asChild className="min-h-target">
-                    <Link href={attention[0]!.href} prefetch={false}>
-                      {attention.length === 1 ? 'Open it' : 'Open the most urgent'}
-                      <span className="sr-only">: {attention[0]!.title}</span>
-                    </Link>
-                  </Button>
+              {decisions.urgent || decisions.blocked ? (
+                <p className="text-sm stage-muted">
+                  {[
+                    decisions.urgent ? `${decisions.urgent} due within 3 hours` : '',
+                    decisions.blocked ? `${decisions.blocked} blocked by a check` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                {leadWithAttention ? (
+                  <Link
+                    href={attention[0]!.href}
+                    prefetch={false}
+                    className={cn(STAGE_BUTTON, 'stage-button')}
+                  >
+                    {replies.length
+                      ? 'Open the reply'
+                      : attention.length === 1
+                        ? 'Open it'
+                        : 'Open the most urgent'}
+                    <span className="sr-only">: {attention[0]!.title}</span>
+                  </Link>
                 ) : null}
-                <Button
-                  asChild
-                  variant={queueClearButAttention ? 'outline' : 'default'}
-                  className="min-h-target"
+                <Link
+                  href="/recruiter/review"
+                  prefetch={false}
+                  className={cn(
+                    STAGE_BUTTON,
+                    leadWithAttention ? 'stage-button-quiet' : 'stage-button',
+                  )}
                 >
-                  <Link href="/recruiter/review" prefetch={false}>
-                    Start review
-                  </Link>
-                </Button>
-                <Button asChild variant="outline" className="min-h-target">
-                  <Link href="/recruiter/inbox" prefetch={false}>
-                    Open inbox
-                  </Link>
-                </Button>
+                  Start review
+                </Link>
               </div>
             </div>
             {next ? (
-              <div className="flex flex-col gap-2 rounded-lg bg-muted p-4">
-                <p className="text-caption font-semibold text-muted-foreground">
-                  Up next · {next.dueLabel}
-                </p>
-                <p className="font-medium">{next.title}</p>
-                <p className="text-sm text-muted-foreground">{next.summary}</p>
-                <p className="text-caption text-muted-foreground">
-                  Drafted by the {next.agent} agent. Goes {next.destination} once you approve.
+              <div className="accent-card flex flex-col gap-2 rounded-xl p-6">
+                <p className="text-caption">Up next, {lowerFirst(next.dueLabel)}</p>
+                <p className="text-heading">{next.title}</p>
+                <p className="text-sm">{next.summary}</p>
+                <p className="text-caption">
+                  {next.destination.startsWith('nowhere')
+                    ? 'Approving records your decision. Nothing is sent from here.'
+                    : `${next.agent ? `Drafted by the ${next.agent} agent.` : 'Prepared by your team.'} Goes ${next.destination} once you approve.`}
                 </p>
               </div>
             ) : attention[0] ? (
-              <div className="flex flex-col gap-2 rounded-lg bg-muted p-4">
-                <p className="text-caption font-semibold text-muted-foreground">
-                  Most urgent{attention[0].sample ? ' · Sample' : ''}
+              <div className="accent-card flex flex-col gap-2 rounded-xl p-6">
+                <p className="text-caption">
+                  {replies.length ? 'Client reply' : 'Most urgent'}
+                  {attention[0].sample ? ' (sample)' : ''}
                 </p>
-                <p className="font-medium">{attention[0].title}</p>
-                <p className="text-sm text-muted-foreground">{attention[0].detail}</p>
+                <p className="text-heading">{attention[0].title}</p>
+                <p className="text-sm">{attention[0].detail}</p>
               </div>
             ) : null}
           </section>
-        </Card>
+          {floor?.length ? (
+            <div className="stage stage-float rounded-xl p-5 sm:p-8">
+              <Floor rows={floor} entrance={entrance} />
+            </div>
+          ) : null}
+        </>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Tile
+        <ul className="flex flex-col gap-1 sm:flex-row">
+          <Fact
             label="Interviews today"
-            value={String(interviews.list.length)}
+            value={interviews.list.length}
             note={
               interviews.next
                 ? `Next at ${clock(interviews.next.startsAt, FIRM_TIME_ZONE)}`
@@ -312,98 +371,19 @@ export default async function CommandCenterPage() {
             }
             href="/recruiter/interviews"
           />
-          <Tile
+          <Fact
             label="Submittals this week"
-            value={String(subStats.submittedThisWeek)}
+            value={subStats.submittedThisWeek}
             note={`${subStats.waitingOnClients} waiting on clients`}
             href="/recruiter/submittals"
           />
-          <Tile
+          <Fact
             label="Contractors on assignment"
-            value={String(placeTotals.onAssignment)}
+            value={placeTotals.onAssignment}
             note={`${placeTotals.endingSoon} ending within 30 days`}
             href="/recruiter/placements"
           />
-        </div>
-
-        <Card asChild>
-          <section aria-labelledby="promise-title" className="flex flex-col gap-3 p-5 sm:p-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="promise-title" className="font-display text-[22px] leading-7">
-                Shortlist promise this month
-                <span className="ml-2 rounded bg-info-soft px-1.5 py-0.5 align-middle text-caption font-medium text-info">
-                  Sample
-                </span>
-              </h2>
-              <p className="text-caption text-muted-foreground">
-                A ranked shortlist from your own vault within one business day of every new order.
-              </p>
-            </div>
-            <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
-              <li>
-                <span className="font-semibold text-foreground tabular-nums">{promise.orders}</span>{' '}
-                new orders
-              </li>
-              <li>
-                <span className="font-semibold text-foreground tabular-nums">{promise.met}</span>{' '}
-                shortlisted in time
-              </li>
-              <li>
-                <span className="font-semibold text-foreground tabular-nums">{promise.open}</span>{' '}
-                on the clock
-              </li>
-              <li>
-                <span
-                  className={cn(
-                    'font-semibold tabular-nums',
-                    promise.missed ? 'text-danger' : 'text-foreground',
-                  )}
-                >
-                  {promise.missed}
-                </span>{' '}
-                missed
-              </li>
-            </ul>
-            {promise.nextMonthFree ? (
-              <p role="status" className="text-sm font-medium text-danger">
-                An order missed the promise, so next month is free for your firm.
-              </p>
-            ) : null}
-            {openOrders.length ? (
-              <ul className="divide-y divide-border">
-                {openOrders.map((o) => (
-                  <li key={o.id}>
-                    <Link
-                      href={o.href}
-                      prefetch={false}
-                      className="flex flex-wrap items-baseline justify-between gap-2 rounded-md py-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <span className="min-w-0 text-sm">
-                        <span className="font-medium">{o.title}</span>
-                        <span className="text-muted-foreground"> · {o.client}</span>
-                      </span>
-                      <span
-                        className={cn(
-                          'text-caption font-semibold tabular-nums',
-                          o.state === 'on-track' ? 'text-muted-foreground' : 'text-danger',
-                        )}
-                      >
-                        {o.state === 'missed'
-                          ? 'Missed · '
-                          : o.state === 'at-risk'
-                            ? 'At risk · '
-                            : ''}
-                        {timeLeft(o.dueAt, now)}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">Every new order has its shortlist.</p>
-            )}
-          </section>
-        </Card>
+        </ul>
 
         <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card asChild>
@@ -411,7 +391,7 @@ export default async function CommandCenterPage() {
               aria-labelledby="attention-title"
               className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
             >
-              <h2 id="attention-title" className="font-display text-[22px] leading-7">
+              <h2 id="attention-title" className="text-section-title">
                 Needs your attention
               </h2>
               {attention.length ? (
@@ -461,7 +441,7 @@ export default async function CommandCenterPage() {
           <div className="flex min-w-0 flex-col gap-5">
             <Card asChild>
               <section aria-labelledby="schedule-title" className="flex flex-col gap-3 p-5 sm:p-6">
-                <h2 id="schedule-title" className="font-display text-[22px] leading-7">
+                <h2 id="schedule-title" className="text-section-title">
                   Today&apos;s interviews
                 </h2>
                 {interviews.list.length ? (
@@ -485,11 +465,117 @@ export default async function CommandCenterPage() {
                 )}
               </section>
             </Card>
+          </div>
+        </div>
+
+        {/* Made-up figures stay out of the way of real ones: closed unless everything is a sample. */}
+        <details open={allSample} className="group">
+          <summary className="flex min-h-target cursor-pointer items-center rounded-md text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <svg
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              className="mr-2 size-4 transition-transform group-open:rotate-90"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path d="m6 3 5 5-5 5" />
+            </svg>
+            Preview with sample data: shortlist promise and agent activity
+          </summary>
+          <div className="mt-3 grid gap-5 xl:grid-cols-2">
+            <Card asChild>
+              <section aria-labelledby="promise-title" className="flex flex-col gap-3 p-5 sm:p-6">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 id="promise-title" className="text-section-title">
+                    Shortlist promise this month
+                    <span className="ml-2 rounded bg-info-soft px-1.5 py-0.5 align-middle text-caption font-medium text-info">
+                      Sample
+                    </span>
+                  </h2>
+                  <p className="text-caption text-muted-foreground">
+                    A ranked shortlist from your own vault within one business day of every new
+                    order.
+                  </p>
+                </div>
+                <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                  <li>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {promise.orders}
+                    </span>{' '}
+                    new orders
+                  </li>
+                  <li>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {promise.met}
+                    </span>{' '}
+                    shortlisted in time
+                  </li>
+                  <li>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {promise.open}
+                    </span>{' '}
+                    on the clock
+                  </li>
+                  <li>
+                    <span
+                      className={cn(
+                        'font-semibold tabular-nums',
+                        promise.missed ? 'text-danger' : 'text-foreground',
+                      )}
+                    >
+                      {promise.missed}
+                    </span>{' '}
+                    missed
+                  </li>
+                </ul>
+                {promise.nextMonthFree ? (
+                  <p role="status" className="text-sm font-medium text-danger">
+                    An order missed the promise, so next month is free for your firm.
+                  </p>
+                ) : null}
+                {openOrders.length ? (
+                  <ul className="divide-y divide-border">
+                    {openOrders.map((o) => (
+                      <li key={o.id}>
+                        <Link
+                          href={o.href}
+                          prefetch={false}
+                          className="flex flex-wrap items-baseline justify-between gap-2 rounded-md py-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span className="min-w-0 text-sm">
+                            <span className="font-medium">{o.title}</span>
+                            <span className="text-muted-foreground"> · {o.client}</span>
+                          </span>
+                          <span
+                            className={cn(
+                              'text-caption font-semibold tabular-nums',
+                              o.state === 'on-track' ? 'text-muted-foreground' : 'text-danger',
+                            )}
+                          >
+                            {o.state === 'missed'
+                              ? 'Missed · '
+                              : o.state === 'at-risk'
+                                ? 'At risk · '
+                                : ''}
+                            {timeLeft(o.dueAt, now)}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Every new order has its shortlist.
+                  </p>
+                )}
+              </section>
+            </Card>
 
             <Card asChild>
               <section aria-labelledby="overnight-title" className="flex flex-col gap-3 p-5 sm:p-6">
                 <div className="flex items-baseline justify-between gap-3">
-                  <h2 id="overnight-title" className="font-display text-[22px] leading-7">
+                  <h2 id="overnight-title" className="text-section-title">
                     Agents in the last 24 hours
                   </h2>
                   <Link
@@ -525,7 +611,7 @@ export default async function CommandCenterPage() {
               </section>
             </Card>
           </div>
-        </div>
+        </details>
       </div>
     </RecruiterShell>
   );

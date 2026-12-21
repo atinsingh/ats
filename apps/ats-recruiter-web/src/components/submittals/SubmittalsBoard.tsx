@@ -30,17 +30,26 @@ import {
 import {
   FOLLOW_UP_BUSINESS_DAYS,
   NEEDS_YOU,
+  PASS_REASONS,
   STATUS_LABEL,
+  askedQuestion,
+  candidateHref,
   clientSilence,
   clientsOf,
   filterSubmittals,
   followUpDue,
   formatBillRate,
+  repliesWaiting,
+  replyStep,
   sortSubmittals,
   submittalStats,
   type Submittal,
   type SubmittalStatus,
 } from '../../lib/submittals/submittals';
+import { Stat, StatStrip } from '../StatStrip';
+import { AddPassReason } from './AddPassReason';
+import { AnswerClient } from './AnswerClient';
+import { RecordReply, type ApiTarget } from './RecordReply';
 
 const STATUS_TONE: Record<SubmittalStatus, string> = {
   'awaiting-approval': 'bg-info-soft text-info',
@@ -54,25 +63,18 @@ const STATUS_TONE: Record<SubmittalStatus, string> = {
 
 const STATUSES = Object.keys(STATUS_LABEL) as SubmittalStatus[];
 
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <Card className="p-4">
-      <p className="text-caption text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
-      {note ? <p className="text-caption text-muted-foreground">{note}</p> : null}
-    </Card>
-  );
-}
-
 export function SubmittalsBoard({
   submittals,
   now,
   representative,
+  api,
 }: {
   submittals: Submittal[];
   /** ISO time the page was rendered, so server and client agree on ages. */
   now: string;
   representative: boolean;
+  /** Where replies are saved. Null on samples. */
+  api: ApiTarget | null;
 }) {
   const at = useMemo(() => new Date(now), [now]);
   const [query, setQuery] = useState('');
@@ -85,6 +87,7 @@ export function SubmittalsBoard({
     () => sortSubmittals(filterSubmittals(submittals, { query, status, client }), at),
     [submittals, query, status, client, at],
   );
+  const replies = useMemo(() => new Set(repliesWaiting(submittals)), [submittals]);
   const duplicates = submittals.filter((s) => s.block?.kind === 'duplicate');
   const filtered = query.trim() !== '' || status !== 'all' || client !== 'all';
 
@@ -97,7 +100,7 @@ export function SubmittalsBoard({
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <StatStrip>
         <Stat label="Submitted this week" value={String(stats.submittedThisWeek)} />
         <Stat
           label="Submit to interview"
@@ -117,7 +120,7 @@ export function SubmittalsBoard({
           }
           note="From shortlist"
         />
-      </div>
+      </StatStrip>
 
       {duplicates.map((s) => (
         <Alert key={s.id} variant="destructive" className="flex-row gap-3">
@@ -233,8 +236,11 @@ export function SubmittalsBoard({
                   <TableHead scope="col" className="px-3 py-3 font-semibold">
                     Latest
                   </TableHead>
-                  <TableHead scope="col" className="px-4 py-3 font-semibold">
+                  <TableHead scope="col" className="px-3 py-3 font-semibold">
                     Owner
+                  </TableHead>
+                  <TableHead scope="col" className="px-4 py-3">
+                    <span className="sr-only">Record a reply</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -242,8 +248,11 @@ export function SubmittalsBoard({
                 {rows.map((s) => {
                   const needsYou = NEEDS_YOU.includes(s.status);
                   const due = followUpDue(s, at);
+                  const answered = replies.has(s);
+                  const profile = candidateHref(s);
+                  const withClient = ['client-reviewing', 'interview', 'offer'].includes(s.status);
                   return (
-                    <TableRow key={s.id} className={cn(needsYou && 'bg-muted/40')}>
+                    <TableRow key={s.id} className={cn((needsYou || answered) && 'bg-muted/40')}>
                       <th scope="row" className="whitespace-nowrap px-4 py-3 text-left font-medium">
                         {needsYou ? (
                           <Link
@@ -252,6 +261,13 @@ export function SubmittalsBoard({
                           >
                             {s.candidate}
                             <span className="sr-only">, review and decide</span>
+                          </Link>
+                        ) : profile ? (
+                          <Link
+                            href={profile}
+                            className="inline-flex min-h-target items-center underline decoration-border underline-offset-4 hover:decoration-foreground"
+                          >
+                            {s.candidate}
                           </Link>
                         ) : (
                           s.candidate
@@ -266,12 +282,20 @@ export function SubmittalsBoard({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className={cn(
-                              'rounded-sm px-2 py-0.5 text-caption font-semibold',
+                              'whitespace-nowrap rounded-full px-2.5 py-0.5 text-caption font-semibold',
                               STATUS_TONE[s.status],
                             )}
                           >
                             {STATUS_LABEL[s.status]}
                           </span>
+                          {answered ? (
+                            <Badge
+                              variant="warning"
+                              className="rounded-sm text-caption font-semibold"
+                            >
+                              Reply needs you
+                            </Badge>
+                          ) : null}
                           {due ? (
                             <Badge
                               variant="warning"
@@ -292,13 +316,43 @@ export function SubmittalsBoard({
                       </TableCell>
                       <TableCell className="px-3 py-3 text-muted-foreground">
                         {s.block?.kind === 'margin' ? s.block.detail : s.latest}
+                        {s.status === 'client-passed' && s.passReason ? (
+                          <span className="block text-foreground">
+                            Why: {PASS_REASONS.find(([r]) => r === s.passReason)?.[1]}
+                          </span>
+                        ) : null}
                         {due ? (
                           <span className="block text-caption">
                             Silent {clientSilence(s, at)} business days
                           </span>
                         ) : null}
+                        {answered ? (
+                          <span className="block font-medium text-foreground">
+                            {replyStep(s)!.text}
+                          </span>
+                        ) : null}
                       </TableCell>
-                      <TableCell className="px-4 py-3">{s.owner}</TableCell>
+                      <TableCell className="px-3 py-3">{s.owner}</TableCell>
+                      <TableCell className="px-4 py-3 text-right">
+                        {api && askedQuestion(s) ? (
+                          <AnswerClient
+                            {...api}
+                            submittalId={s.id}
+                            candidate={s.candidate}
+                            client={s.client}
+                            question={s.latest}
+                          />
+                        ) : api && withClient ? (
+                          <RecordReply
+                            {...api}
+                            submittalId={s.id}
+                            candidate={s.candidate}
+                            client={s.client}
+                          />
+                        ) : api && s.status === 'client-passed' && s.passReason === 'NOT_SAID' ? (
+                          <AddPassReason {...api} submittalId={s.id} candidate={s.candidate} />
+                        ) : null}
+                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -308,9 +362,9 @@ export function SubmittalsBoard({
         </section>
       </Card>
       <p className="text-caption text-muted-foreground">
-        Waiting for you and Blocked open the Review queue, where you approve, edit or override with
-        a reason. A follow-up flag only suggests a nudge; the Outreach agent drafts it there for
-        your approval.
+        Waiting for you and Blocked open Approvals. Every other name opens the person on that job.
+        Answers from a shortlist link land here by themselves; record the ones that come by phone or
+        email.
       </p>
     </div>
   );

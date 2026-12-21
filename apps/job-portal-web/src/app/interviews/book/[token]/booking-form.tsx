@@ -61,7 +61,7 @@ export function BookingForm({
   const heading = (
     <header>
       <p className="text-sm font-medium text-slate-500">{TYPE_TEXT[view.type]}, {view.durationMinutes} minutes</p>
-      <h1 className="mt-1 text-2xl font-bold tracking-tight">{jobTitle ? `Interview for ${jobTitle}` : 'Your interview'}</h1>
+      <h1 className="mt-1 text-[28px] font-semibold leading-9 tracking-[-0.017em]">{jobTitle ? `Interview for ${jobTitle}` : 'Your interview'}</h1>
       {view.location ? <p className="mt-2 text-sm text-slate-600">Where: {view.location}</p> : null}
     </header>
   );

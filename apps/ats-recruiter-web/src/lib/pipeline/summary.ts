@@ -54,7 +54,7 @@ export interface PipelineRow {
 
 const emptyCounts = (): StageCounts => Object.fromEntries(STAGES.map((s) => [s, 0])) as StageCounts;
 
-function stageOf(status: string): Stage | null {
+export function stageOf(status: string): Stage | null {
   if (status === 'INTERVIEW_SCHEDULED' || status === 'INTERVIEWED') return 'INTERVIEW';
   return (STAGES as readonly string[]).includes(status) ? (status as Stage) : null;
 }

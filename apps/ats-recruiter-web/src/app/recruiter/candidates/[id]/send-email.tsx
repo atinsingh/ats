@@ -134,7 +134,7 @@ function EmailRow({
             type="button"
             onClick={send}
             disabled={busy}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
+            className="rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
           >
             {busy ? 'Sending…' : 'Send from Outlook'}
           </button>

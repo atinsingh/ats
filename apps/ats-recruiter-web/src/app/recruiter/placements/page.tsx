@@ -33,6 +33,7 @@ import { loadRedeployMatches } from '../../../lib/placements/redeploy-live';
 import { representativePlacements } from '../../../lib/placements/representative';
 import { loadPlacements } from '../../../lib/live/loaders';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
+import { Stat, StatStrip } from '../../../components/StatStrip';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,16 +52,6 @@ const FLAG_TONE: Record<Flag['tone'], string> = {
   danger: 'bg-danger-soft text-danger',
   info: 'bg-info-soft text-info',
 };
-
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <Card className="p-4">
-      <p className="text-caption text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
-      {note ? <p className="text-caption text-muted-foreground">{note}</p> : null}
-    </Card>
-  );
-}
 
 export default async function PlacementsPage() {
   // Real placements whenever application-service answers; otherwise labelled representative
@@ -87,7 +78,7 @@ export default async function PlacementsPage() {
           </p>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatStrip>
           <Stat label="On assignment" value={String(totals.onAssignment)} />
           <Stat label="Starting soon" value={String(totals.starting)} />
           <Stat
@@ -100,7 +91,7 @@ export default async function PlacementsPage() {
             value={totals.averageMargin === null ? '–' : formatPercent(totals.averageMargin)}
             note={`Floor ${Math.round(MARGIN_FLOOR * 100)}%`}
           />
-        </div>
+        </StatStrip>
 
         <Card asChild>
           <section aria-label="Placements" className="overflow-x-auto">

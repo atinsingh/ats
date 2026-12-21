@@ -8,31 +8,56 @@ import { AppShell, type CommandItem, type NavItem } from '@jobocate/ui';
 // IATS-257: daily work sits on the rail; everything else is one click away under More and in ⌘K.
 const NAV: NavItem[] = [
   { href: '/recruiter/today', label: 'Today', icon: 'home', section: 'rail' },
-  { href: '/recruiter/desk', label: 'My desk', icon: 'briefcase', section: 'rail' },
+  { href: '/recruiter/ai-recruiter', label: 'AI Recruiter', icon: 'bot', section: 'rail' },
   { href: '/recruiter/applications', label: 'Applications', icon: 'review', section: 'rail' },
   { href: '/recruiter/review', label: 'Approvals', icon: 'check', section: 'rail' },
-  { href: '/recruiter/inbox', label: 'Inbox', icon: 'inbox', section: 'rail' },
   { href: '/recruiter/jobs', label: 'Jobs', icon: 'briefcase', section: 'rail' },
   { href: '/recruiter/candidates', label: 'Candidates', icon: 'users', section: 'rail' },
+  { href: '/recruiter/talent', label: 'Talent search', icon: 'search', section: 'rail' },
   { href: '/recruiter/interviews', label: 'Interviews', icon: 'calendar', section: 'rail' },
   { href: '/recruiter/submittals', label: 'Submittals', icon: 'send', section: 'rail' },
   { href: '/recruiter/clients', label: 'Clients', icon: 'building', section: 'rail' },
-  { href: '/recruiter/reports', label: 'Reports', icon: 'chart', section: 'rail' },
+  { href: '/recruiter/reports', label: 'Reports', icon: 'chart', section: 'Business' },
   { href: '/recruiter/pipeline', label: 'Pipeline', icon: 'columns', section: 'Hiring' },
-  { href: '/recruiter/talent', label: 'Talent search', icon: 'search', section: 'Hiring' },
   { href: '/recruiter/trust', label: 'Trust review', icon: 'alert', section: 'Hiring' },
-  { href: '/recruiter/screens', label: 'AI screens', icon: 'phone', section: 'Hiring' },
-  { href: '/recruiter/sequences', label: 'Sequences', icon: 'repeat', section: 'Hiring' },
   { href: '/recruiter/placements', label: 'Placements', icon: 'handshake', section: 'Hiring' },
   { href: '/recruiter/vms', label: 'VMS orders', icon: 'briefcase', section: 'Hiring' },
   { href: '/recruiter/checks', label: 'Background checks', icon: 'check', section: 'Hiring' },
   { href: '/recruiter/import', label: 'Import', icon: 'upload', section: 'Hiring' },
-  { href: '/recruiter/sourcing', label: 'Client sourcing', icon: 'target', section: 'Business' },
-  { href: '/recruiter/dashboard', label: 'Dashboard', icon: 'dashboard', section: 'Business' },
   { href: '/recruiter/agency', label: 'Agency view', icon: 'network', section: 'Business' },
-  { href: '/recruiter/agents', label: 'AI Employees', icon: 'bot', section: 'Business' },
   { href: '/recruiter/privacy', label: 'Privacy', icon: 'check', section: 'Admin' },
   { href: '/recruiter/activity', label: 'Activity log', icon: 'history', section: 'Admin' },
+  {
+    href: '/recruiter/desk',
+    label: 'My desk',
+    icon: 'dashboard',
+    section: 'Samples, not live yet',
+  },
+  { href: '/recruiter/inbox', label: 'Inbox', icon: 'inbox', section: 'Samples, not live yet' },
+  {
+    href: '/recruiter/screens',
+    label: 'AI screens',
+    icon: 'phone',
+    section: 'Samples, not live yet',
+  },
+  {
+    href: '/recruiter/sequences',
+    label: 'Sequences',
+    icon: 'repeat',
+    section: 'Samples, not live yet',
+  },
+  {
+    href: '/recruiter/sourcing',
+    label: 'Client sourcing',
+    icon: 'target',
+    section: 'Samples, not live yet',
+  },
+  {
+    href: '/recruiter/agents',
+    label: 'AI Employees preview',
+    icon: 'bot',
+    section: 'Samples, not live yet',
+  },
   {
     href: '/recruiter/settings',
     label: 'Settings',
@@ -42,12 +67,19 @@ const NAV: NavItem[] = [
   },
 ];
 
+const SIGN_OUT = '/auth/logout';
+const NAV_SIGNED_IN: NavItem[] = [
+  ...NAV,
+  { href: SIGN_OUT, label: 'Sign out', icon: 'arrow-right', section: 'rail', footer: true },
+];
+
 const KEYWORDS: Record<string, string[]> = {
   '/recruiter/desk': ['my orders', 'workload', 'next action', 'aging', 'desk'],
   '/recruiter/talent': ['boolean', 'search string', 'x-ray', 'linkedin', 'sourcing', 'shortlist'],
   '/recruiter/sequences': ['follow-up', 'templates', 'drip', 'cadence', 'outreach', 'casl'],
   '/recruiter/agency': ['manager', 'desks', 'team', 'firm', 'ai policy', 'territory'],
   '/recruiter/activity': ['audit', 'history', 'log', 'overrides', 'compliance', 'who did what'],
+  '/recruiter/ai-recruiter': ['agent', 'ai', 'who to call', 'chase', 'outreach', 'find people'],
   '/recruiter/today': ['home', 'today', 'priorities', 'overview', 'start'],
   '/recruiter/candidates': ['people', 'talent', 'resumes', 'profiles'],
   '/recruiter/review': ['approvals', 'approve', 'proposals', 'agents', 'review queue', 'drafts'],
@@ -123,22 +155,34 @@ const COMMANDS: CommandItem[] = [
 ];
 
 /** Client wrapper that binds the shared AppShell to Next routing. */
-export function RecruiterAppShell({ children }: { children: ReactNode }) {
+export function RecruiterAppShell({
+  children,
+  signOut = false,
+}: {
+  children: ReactNode;
+  /** Sign-in is on, so offer the way out. */
+  signOut?: boolean;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   return (
     <AppShell
       product="Recruiter"
       homeHref="/recruiter/today"
-      nav={NAV}
+      nav={signOut ? NAV_SIGNED_IN : NAV}
       currentPath={pathname}
       commands={COMMANDS}
       onNavigate={(href) => router.push(href)}
-      renderLink={({ children: label, onClick, ...props }) => (
-        <Link {...props} onClick={onClick} prefetch={false}>
-          {label}
-        </Link>
-      )}
+      renderLink={({ children: label, onClick, ...props }) =>
+        props.href === SIGN_OUT ? (
+          // A server route that clears the session and ends Keycloak's, so not a client-side move.
+          <a {...props}>{label}</a>
+        ) : (
+          <Link {...props} onClick={onClick} prefetch={false}>
+            {label}
+          </Link>
+        )
+      }
     >
       {children}
     </AppShell>

@@ -3,69 +3,39 @@
  * and elevation. `scripts/build-tokens.ts` renders them to `src/styles/tokens.css`, and
  * `tailwind-preset.ts` maps the semantic names onto those CSS variables.
  *
- * Palette: the Insyght brand kit (2026-12): Aubergine #2B1B2E, Coral #E5553B,
- * Apricot #F6A77B, Cream #FBF3E9, Stone #6B5E66. Neutrals are a warm stone scale tinted
- * towards aubergine. Type is DM Sans throughout.
+ * Style (2026-12, owner's "Steep" reference): white paper, near-black ink for
+ * every action, quiet greys, and one warm pair, blush and sienna, for the thing to look at.
+ * Screens are working tools, so one sans (Inter) does everything and page titles stay at 24px.
+ * The reference's serif is for the public home page only, which sets it itself.
  *
  * Rules (enforced by test/tokens.test.ts):
- * - Aubergine ink (`primary`) is the human decision. Indigo (`agent-*`) marks agent work
- *   only; it stays a cool hue so it never reads as brand coral or danger red.
- * - Coral is the brand accent (focus ring, logo dot). Coral #E5553B is under 4.5:1 on light
- *   surfaces, so text and rings use the deeper coral shade.
- * - Every text/surface pair meets WCAG 2.2 AA in light and dark.
- * - Spacing is a 4pt grid. Radii are 8, 10, 12 and 16 only (plus full).
- * - Motion lasts 200 to 300ms.
+ * - Ink (`primary`) is the human decision. Agent work is slate, never ink.
+ * - The only hue is blush and sienna. No blue, green, purple or yellow.
+ * - Every text/surface pair meets WCAG 2.2 AA in light and dark. The reference's link grey
+ *   (#777b86) misses that on white, so text uses slate-600.
+ * - Spacing is a 4pt grid. Radii are 8, 12, 16 and 24 only (plus full).
+ * - Weights stop at 500, and no type role is larger than 24px.
  */
 
 export const primitives = {
-  'stone-0': '#fefcfa',
-  'stone-50': '#faf6f2',
-  'stone-100': '#f4eee8',
-  'stone-200': '#e7dfd8',
-  'stone-300': '#d3c8c2',
-  'stone-400': '#ab9da4',
-  'stone-500': '#7a6c74',
-  'stone-600': '#5e5158',
-  'stone-700': '#4a3a4c',
-  'stone-800': '#3a2a3d',
-  /** Brand kit Aubergine. */
-  'aubergine-900': '#2b1b2e',
-  'aubergine-950': '#1b111e',
-  /** Brand kit Cream. */
-  'cream-50': '#fbf3e9',
-  /** Brand kit Coral, for marks and large shapes only (3.7:1 on white). */
-  'coral-500': '#e5553b',
-  'coral-300': '#f58a6c',
-  'coral-700': '#b93a24',
-  /** Brand kit Apricot. */
-  'apricot-300': '#f6a77b',
-  /** Citation highlight grounds (IATS-257). */
-  'apricot-100': '#fde3d2',
-  'apricot-900': '#5b3122',
-  'indigo-50': '#eef2ff',
-  'indigo-200': '#c7d2fe',
-  'indigo-300': '#a5b4fc',
-  'indigo-600': '#4f46e5',
-  'indigo-800': '#3730a3',
-  'indigo-950': '#1e1b4b',
-  'green-50': '#f0fdf4',
-  'green-400': '#4ade80',
-  'green-700': '#15803d',
-  'green-800': '#166534',
-  'green-925': '#1f3429',
-  'amber-50': '#fffbeb',
-  'amber-400': '#fbbf24',
-  'amber-700': '#b45309',
-  'amber-800': '#92400e',
-  'amber-925': '#382f1c',
-  'red-50': '#fef2f2',
-  'red-400': '#f87171',
-  'red-700': '#b91c1c',
-  'red-925': '#372427',
-  'sky-50': '#f0f9ff',
-  'sky-400': '#38bdf8',
-  'sky-700': '#0369a1',
-  'sky-925': '#1c2f3a',
+  paper: '#ffffff',
+  'fog-50': '#fafafb',
+  'mist-100': '#f2f2f3',
+  'mist-200': '#e9e9eb',
+  'mist-300': '#dedee1',
+  'slate-400': '#a3a6af',
+  'slate-450': '#878a94',
+  'slate-600': '#5f636d',
+  'ink-700': '#2f3237',
+  'ink-800': '#24272b',
+  'ink-900': '#17191c',
+  'ink-950': '#0e0f11',
+  'blush-50': '#fdf1e9',
+  'blush-100': '#fbe1d1',
+  'blush-300': '#f0b795',
+  'sienna-700': '#7a3a26',
+  'sienna-800': '#5d2a1a',
+  'sienna-950': '#33180f',
 } as const;
 
 export type Primitive = keyof typeof primitives;
@@ -116,87 +86,85 @@ export type SemanticName = (typeof semanticNames)[number];
 export type Theme = Record<SemanticName, Primitive>;
 
 export const light: Theme = {
-  background: 'stone-100',
-  foreground: 'aubergine-900',
-  card: 'stone-0',
-  'card-foreground': 'aubergine-900',
-  popover: 'stone-0',
-  'popover-foreground': 'aubergine-900',
-  muted: 'stone-50',
-  'muted-foreground': 'stone-600',
-  border: 'stone-200',
-  input: 'stone-500',
-  ring: 'coral-700',
-  primary: 'aubergine-900',
-  'primary-foreground': 'cream-50',
-  'primary-hover': 'stone-700',
-  secondary: 'stone-100',
-  'secondary-foreground': 'aubergine-900',
-  'secondary-hover': 'stone-200',
-  accent: 'stone-100',
-  'accent-foreground': 'aubergine-900',
-  destructive: 'red-700',
-  'destructive-foreground': 'stone-0',
-  agent: 'indigo-600',
-  'agent-soft': 'indigo-50',
-  'agent-foreground': 'indigo-800',
-  'agent-border': 'indigo-200',
-  // 800 shades keep status text at AA on the cream page background as well as on cards.
-  success: 'green-800',
-  'success-soft': 'green-50',
-  warning: 'amber-800',
-  'warning-soft': 'amber-50',
-  danger: 'red-700',
-  'danger-soft': 'red-50',
-  info: 'sky-700',
-  'info-soft': 'sky-50',
-  brand: 'aubergine-900',
-  'brand-foreground': 'cream-50',
-  'accent-ink': 'coral-700',
-  highlight: 'apricot-100',
-  selected: 'stone-200',
+  background: 'paper',
+  foreground: 'ink-900',
+  card: 'paper',
+  'card-foreground': 'ink-900',
+  popover: 'paper',
+  'popover-foreground': 'ink-900',
+  muted: 'fog-50',
+  'muted-foreground': 'slate-600',
+  border: 'mist-200',
+  input: 'slate-450',
+  ring: 'ink-900',
+  primary: 'ink-900',
+  'primary-foreground': 'paper',
+  'primary-hover': 'ink-700',
+  secondary: 'mist-100',
+  'secondary-foreground': 'ink-900',
+  'secondary-hover': 'mist-300',
+  accent: 'mist-100',
+  'accent-foreground': 'ink-900',
+  destructive: 'sienna-800',
+  'destructive-foreground': 'paper',
+  agent: 'slate-600',
+  'agent-soft': 'mist-200',
+  'agent-foreground': 'ink-700',
+  'agent-border': 'mist-300',
+  success: 'ink-800',
+  'success-soft': 'mist-200',
+  warning: 'sienna-700',
+  'warning-soft': 'blush-50',
+  danger: 'sienna-800',
+  'danger-soft': 'blush-100',
+  info: 'slate-600',
+  'info-soft': 'mist-200',
+  brand: 'ink-900',
+  'brand-foreground': 'paper',
+  'accent-ink': 'ink-900',
+  highlight: 'blush-100',
+  selected: 'mist-100',
 };
 
 export const dark: Theme = {
-  background: 'aubergine-950',
-  foreground: 'cream-50',
-  card: 'aubergine-900',
-  'card-foreground': 'cream-50',
-  popover: 'aubergine-900',
-  'popover-foreground': 'cream-50',
-  muted: 'stone-800',
-  'muted-foreground': 'stone-400',
-  border: 'stone-800',
-  // stone-500 measured 3.25:1 on the dark card: a pass with little margin (outside review, packet 3).
-  input: 'stone-400',
-  ring: 'coral-300',
-  primary: 'cream-50',
-  'primary-foreground': 'aubergine-900',
-  'primary-hover': 'stone-300',
-  secondary: 'stone-800',
-  'secondary-foreground': 'cream-50',
-  'secondary-hover': 'stone-700',
-  accent: 'stone-800',
-  'accent-foreground': 'cream-50',
-  destructive: 'red-400',
-  'destructive-foreground': 'aubergine-950',
-  agent: 'indigo-300',
-  'agent-soft': 'indigo-950',
-  'agent-foreground': 'indigo-200',
-  'agent-border': 'indigo-800',
-  success: 'green-400',
-  'success-soft': 'green-925',
-  warning: 'amber-400',
-  'warning-soft': 'amber-925',
-  danger: 'red-400',
-  'danger-soft': 'red-925',
-  info: 'sky-400',
-  'info-soft': 'sky-925',
-  brand: 'cream-50',
-  'brand-foreground': 'aubergine-900',
-  'accent-ink': 'coral-300',
-  highlight: 'apricot-900',
-  selected: 'stone-800',
+  background: 'ink-950',
+  foreground: 'fog-50',
+  card: 'ink-900',
+  'card-foreground': 'fog-50',
+  popover: 'ink-900',
+  'popover-foreground': 'fog-50',
+  muted: 'ink-800',
+  'muted-foreground': 'slate-400',
+  border: 'ink-700',
+  input: 'slate-400',
+  ring: 'fog-50',
+  primary: 'fog-50',
+  'primary-foreground': 'ink-950',
+  'primary-hover': 'mist-300',
+  secondary: 'ink-800',
+  'secondary-foreground': 'fog-50',
+  'secondary-hover': 'ink-700',
+  accent: 'ink-800',
+  'accent-foreground': 'fog-50',
+  destructive: 'blush-300',
+  'destructive-foreground': 'ink-950',
+  agent: 'slate-400',
+  'agent-soft': 'ink-800',
+  'agent-foreground': 'mist-200',
+  'agent-border': 'ink-700',
+  success: 'mist-200',
+  'success-soft': 'ink-800',
+  warning: 'blush-100',
+  'warning-soft': 'sienna-950',
+  danger: 'blush-300',
+  'danger-soft': 'sienna-950',
+  info: 'slate-400',
+  'info-soft': 'ink-800',
+  brand: 'fog-50',
+  'brand-foreground': 'ink-900',
+  'accent-ink': 'fog-50',
+  highlight: 'sienna-800',
+  selected: 'ink-700',
 };
 
 /** Text pairs that must reach 4.5:1: [text, surface]. */
@@ -211,6 +179,9 @@ export const textPairs: ReadonlyArray<readonly [SemanticName, SemanticName]> = [
   ['muted-foreground', 'muted'],
   ['primary-foreground', 'primary'],
   ['primary-foreground', 'primary-hover'],
+  ['muted-foreground', 'secondary'],
+  ['warning', 'secondary'],
+  ['danger', 'secondary'],
   ['secondary-foreground', 'secondary'],
   ['secondary-foreground', 'secondary-hover'],
   ['accent-foreground', 'accent'],
@@ -260,7 +231,7 @@ export const space = {
 } as const;
 
 /** The only radii, in px. */
-export const radius = { sm: 8, md: 10, lg: 12, xl: 16 } as const;
+export const radius = { sm: 8, md: 12, lg: 16, xl: 24 } as const;
 
 /** Control heights, in px. Every target is at least 44px. */
 export const control = { sm: 36, md: 44, lg: 48, target: 44 } as const;
@@ -277,6 +248,8 @@ export const duration = { fast: 110, base: 170, slow: 230, emphasis: 1600 } as c
 
 export const easing = {
   standard: 'cubic-bezier(0.2, 0, 0, 1)',
+  /** Menus, sheets and panes: fast off the mark, long settle. */
+  out: 'cubic-bezier(0.23, 1, 0.32, 1)',
   /** Things arriving: decelerate. */
   enter: 'cubic-bezier(0, 0, 0.2, 1)',
   /** Things leaving: accelerate. */
@@ -288,38 +261,43 @@ export const easing = {
 export const density = { compact: 40, comfortable: 48 } as const;
 
 export const fonts = {
-  sans: 'var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-  /** Brand kit: DM Sans Bold for headings. Same family as body, heavier weight. */
-  display: 'var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  sans: 'var(--font-ui), Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   mono: 'var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
 } as const;
 
+/** Half steps between regular and medium, so hierarchy never needs bold. */
+export const weight = { regular: 400, medium: 450, semibold: 500, bold: 500 } as const;
+
 /** Type scale: [size px, line-height px, weight, letter-spacing em, family]. */
 export const typeScale = {
-  display: [40, 44, 700, -0.03, 'display'],
-  metric: [40, 44, 600, -0.02, 'display'],
-  'section-title': [22, 28, 700, -0.015, 'display'],
-  title: [20, 28, 600, -0.012, 'sans'],
-  heading: [16, 24, 600, -0.006, 'sans'],
-  subheading: [14, 20, 600, 0, 'sans'],
-  body: [14, 20, 400, 0, 'sans'],
-  small: [13, 20, 400, 0, 'sans'],
-  caption: [12, 16, 400, 0, 'sans'],
-  label: [12, 16, 600, 0.02, 'sans'],
+  display: [24, 32, 500, -0.017, 'sans'],
+  metric: [24, 32, 450, -0.012, 'sans'],
+  'section-title': [18, 26, 500, -0.01, 'sans'],
+  title: [20, 28, 450, -0.009, 'sans'],
+  heading: [16, 24, 500, -0.005, 'sans'],
+  subheading: [15, 20, 500, 0, 'sans'],
+  body: [15, 22, 400, 0, 'sans'],
+  small: [14, 20, 400, 0, 'sans'],
+  caption: [13, 18, 400, 0, 'sans'],
+  label: [13, 18, 450, 0, 'sans'],
 } as const satisfies Record<
   string,
-  readonly [number, number, 400 | 500 | 600 | 700, number, keyof typeof fonts]
+  readonly [number, number, 400 | 450 | 500, number, keyof typeof fonts]
 >;
 
 export const shadows = {
   light: {
-    card: '0 1px 2px rgba(43, 27, 46, 0.05), 0 0 0 1px rgba(43, 27, 46, 0.06)',
-    raised:
-      '0 1px 2px rgba(43, 27, 46, 0.04), 0 8px 24px -8px rgba(43, 27, 46, 0.16), 0 0 0 1px rgba(43, 27, 46, 0.06)',
+    card: '0 0 0 1px rgba(4, 23, 43, 0.08)',
+    /** Menus, dialogs and sheets. */
+    raised: '0 0 0 1px rgba(0, 0, 0, 0.05), 0 8px 40px rgba(0, 0, 0, 0.1)',
+    /** The one product surface a page floats above its paper. */
+    float:
+      '0 0 0 1px rgba(4, 23, 43, 0.05), 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
   },
   dark: {
-    card: '0 0 0 1px #3a2a3d',
-    raised: '0 0 0 1px #3a2a3d, 0 16px 40px -16px rgba(0, 0, 0, 0.56)',
+    card: '0 0 0 1px #2f3237',
+    raised: '0 0 0 1px #2f3237, 0 16px 40px -16px rgba(0, 0, 0, 0.56)',
+    float: '0 0 0 1px #2f3237, 0 16px 40px -16px rgba(0, 0, 0, 0.56)',
   },
 } as const;
 
@@ -354,12 +332,14 @@ export function renderCss(): string {
     themeBlock(light),
     `  --shadow-card: ${shadows.light.card};`,
     `  --shadow-raised: ${shadows.light.raised};`,
+    `  --shadow-float: ${shadows.light.float};`,
     '  color-scheme: light;',
     '}',
     '.dark {',
     themeBlock(dark),
     `  --shadow-card: ${shadows.dark.card};`,
     `  --shadow-raised: ${shadows.dark.raised};`,
+    `  --shadow-float: ${shadows.dark.float};`,
     '  color-scheme: dark;',
     '}',
     ':root {',
@@ -376,9 +356,14 @@ export function renderCss(): string {
         `.text-${name} { font-family: var(--font-family-${family}); font-size: ${size}px; line-height: ${lh}px; font-weight: ${weight}; letter-spacing: ${tracking}em; }`,
     ),
     '.text-metric { font-variant-numeric: lining-nums tabular-nums; }',
-    '/* Brand kit: headings in DM Sans Bold. Figures set in the display face stay semibold. */',
-    '.font-display { font-weight: 700; letter-spacing: -0.015em; }',
-    '.font-display.tabular-nums { font-weight: 600; }',
+    '/* A mist block. Quiet fills inside it turn to paper, so chips and picked rows still show. */',
+    ':root { --surface: var(--secondary); }',
+    '.surface { background-color: rgb(var(--card)); box-shadow: var(--shadow-card); }',
+    '.surface:where(:not(:has(table))) { background-color: rgb(var(--surface)); box-shadow: none; --muted: var(--card); --accent: var(--card); --selected: var(--card); --border: var(--secondary-hover); }',
+    '/* Entrance, seen once: measured on the style reference (600ms, 80ms between words). */',
+    '@keyframes rise { from { opacity: 0; transform: translateY(var(--rise, 100%)); } }',
+    '.rise { display: inline-block; animation: rise 600ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 80ms); }',
+    '@media (prefers-reduced-motion: reduce) { .rise { animation: none; } }',
     '@media (prefers-reduced-motion: reduce) {',
     '  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }',
     '}',

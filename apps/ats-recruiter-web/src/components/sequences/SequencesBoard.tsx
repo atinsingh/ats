@@ -103,7 +103,7 @@ export function SequencesBoard({
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 id="sequence-title" className="font-display text-[22px] leading-7">
+                <h2 id="sequence-title" className="text-section-title">
                   Sequence: {sequence.name}
                 </h2>
                 <p className="text-caption text-muted-foreground">
@@ -165,7 +165,7 @@ export function SequencesBoard({
         <Card asChild>
           <section aria-labelledby="rules-title" className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
             <div>
-              <h2 id="rules-title" className="font-display text-[22px] leading-7">
+              <h2 id="rules-title" className="text-section-title">
                 Sending rules
               </h2>
               <p className="text-caption text-muted-foreground">
@@ -207,7 +207,7 @@ export function SequencesBoard({
 
       <Card asChild>
         <section aria-labelledby="people-title" className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
-          <h2 id="people-title" className="font-display text-[22px] leading-7">
+          <h2 id="people-title" className="text-section-title">
             People in this sequence
           </h2>
           <div className="overflow-x-auto">
@@ -255,7 +255,7 @@ export function SequencesBoard({
           className="grid min-w-0 gap-5 p-5 sm:p-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
         >
           <div className="flex min-w-0 flex-col gap-3">
-            <h2 id="templates-title" className="font-display text-[22px] leading-7">
+            <h2 id="templates-title" className="text-section-title">
               Templates
             </h2>
             <div className="overflow-x-auto">

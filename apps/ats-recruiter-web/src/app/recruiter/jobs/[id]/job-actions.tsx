@@ -60,7 +60,7 @@ export function JobActions({
     <Card className="space-y-3 p-5">
       <h2 className="text-base font-semibold">Actions</h2>
       {s.kind === 'error' ? <Alert variant="destructive">{s.message}</Alert> : null}
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
         {status === 'DRAFT' ? (
           <Button disabled={busy} onClick={() => run('publish', () => client.jobs.publish(jobId))}>
             {s.kind === 'busy' && s.verb === 'publish' ? 'Publishing…' : 'Publish'}

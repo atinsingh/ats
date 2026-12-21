@@ -7,7 +7,10 @@ import { JobocateHttpError, createJobocateClient } from '@jobocate/api-sdk';
 import { VMS_NAME, orderFromForm, type FormErrors } from '../../../lib/vms/vms';
 
 function useClient(apiBase: string, tenantId: string) {
-  return useMemo(() => createJobocateClient({ baseUrl: apiBase, getTenantId: () => tenantId }), [apiBase, tenantId]);
+  return useMemo(
+    () => createJobocateClient({ baseUrl: apiBase, getTenantId: () => tenantId }),
+    [apiBase, tenantId],
+  );
 }
 
 const FIELD = 'mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm';
@@ -44,7 +47,11 @@ export function VmsOrderForm({
       form.reset();
       router.refresh();
     } catch (err) {
-      setFailure(err instanceof JobocateHttpError ? 'Could not save the order. Try again.' : (err as Error).message);
+      setFailure(
+        err instanceof JobocateHttpError
+          ? 'Could not save the order. Try again.'
+          : (err as Error).message,
+      );
     } finally {
       setBusy(false);
     }
@@ -56,7 +63,8 @@ export function VmsOrderForm({
         {errors[k]}
       </p>
     ) : null;
-  const described = (k: keyof FormErrors) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `vms-${k}-error` } : {});
+  const described = (k: keyof FormErrors) =>
+    errors[k] ? { 'aria-invalid': true, 'aria-describedby': `vms-${k}-error` } : {};
 
   return (
     <section aria-labelledby="vms-add" className="rounded-xl bg-card p-5 shadow-card">
@@ -64,8 +72,8 @@ export function VmsOrderForm({
         Add a VMS order
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Copy the requisition from the VMS. The rate cap and submittal limit are checked on every
-        new submittal to the linked job.
+        Copy the requisition from the VMS. The rate cap and submittal limit are checked on every new
+        submittal to the linked job.
       </p>
       <form onSubmit={submit} noValidate className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="text-sm">
@@ -84,7 +92,12 @@ export function VmsOrderForm({
         </label>
         <label className="text-sm">
           Client program
-          <input name="program" className={FIELD} placeholder="Acme Bank contingent workforce" {...described('program')} />
+          <input
+            name="program"
+            className={FIELD}
+            placeholder="Acme Bank contingent workforce"
+            {...described('program')}
+          />
           {err('program')}
         </label>
         <label className="text-sm">
@@ -104,17 +117,32 @@ export function VmsOrderForm({
         </label>
         <label className="text-sm">
           Bill rate cap per hour
-          <input name="billRateMax" inputMode="decimal" className={FIELD} {...described('billRateMax')} />
+          <input
+            name="billRateMax"
+            inputMode="decimal"
+            className={FIELD}
+            {...described('billRateMax')}
+          />
           {err('billRateMax')}
         </label>
         <label className="text-sm">
           Submittal limit
-          <input name="submittalLimit" inputMode="numeric" className={FIELD} {...described('submittalLimit')} />
+          <input
+            name="submittalLimit"
+            inputMode="numeric"
+            className={FIELD}
+            {...described('submittalLimit')}
+          />
           {err('submittalLimit')}
         </label>
         <label className="text-sm">
           Positions
-          <input name="positions" inputMode="numeric" className={FIELD} {...described('positions')} />
+          <input
+            name="positions"
+            inputMode="numeric"
+            className={FIELD}
+            {...described('positions')}
+          />
           {err('positions')}
         </label>
         <label className="text-sm sm:col-span-2">
@@ -137,7 +165,7 @@ export function VmsOrderForm({
           <button
             type="submit"
             disabled={busy}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
+            className="rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
           >
             {busy ? 'Saving…' : 'Save order'}
           </button>
@@ -148,7 +176,15 @@ export function VmsOrderForm({
 }
 
 /** Close an order so no more submittals go to it. */
-export function CloseOrderButton({ apiBase, tenantId, id }: { apiBase: string; tenantId: string; id: string }) {
+export function CloseOrderButton({
+  apiBase,
+  tenantId,
+  id,
+}: {
+  apiBase: string;
+  tenantId: string;
+  id: string;
+}) {
   const router = useRouter();
   const client = useClient(apiBase, tenantId);
   const [busy, setBusy] = useState(false);
@@ -175,7 +211,11 @@ export function CloseOrderButton({ apiBase, tenantId, id }: { apiBase: string; t
       >
         {busy ? 'Closing…' : 'Close'}
       </button>
-      {failed ? <p role="alert" className="mt-1 text-caption text-danger">Could not close. Try again.</p> : null}
+      {failed ? (
+        <p role="alert" className="mt-1 text-caption text-danger">
+          Could not close. Try again.
+        </p>
+      ) : null}
     </>
   );
 }

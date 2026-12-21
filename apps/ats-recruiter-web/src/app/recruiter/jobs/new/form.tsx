@@ -17,11 +17,21 @@ import {
   Textarea,
 } from '@jobocate/ui';
 
+import { toCents } from '../../../../lib/jobs/money';
+
 const NONE = 'none';
 
 type Status = { kind: 'idle' } | { kind: 'saving' } | { kind: 'error'; message: string };
 
-export function NewJobForm({ apiBase, tenantId }: { apiBase: string; tenantId: string }) {
+export function NewJobForm({
+  apiBase,
+  tenantId,
+  clients,
+}: {
+  apiBase: string;
+  tenantId: string;
+  clients: { id: string; name: string }[];
+}) {
   const router = useRouter();
   const client = useMemo(
     () => createJobocateClient({ baseUrl: apiBase, getTenantId: () => tenantId }),
@@ -49,8 +59,9 @@ export function NewJobForm({ apiBase, tenantId }: { apiBase: string; tenantId: s
         locationRegion: stringOrUndef(data, 'locationRegion'),
         locationCountry: stringOrUndef(data, 'locationCountry'),
         currencyCode: stringOrUndef(data, 'currencyCode'),
-        salaryMinCents: numberOrUndef(data, 'salaryMinCents'),
-        salaryMaxCents: numberOrUndef(data, 'salaryMaxCents'),
+        salaryMinCents: toCents(stringOrUndef(data, 'salaryMin')),
+        salaryMaxCents: toCents(stringOrUndef(data, 'salaryMax')),
+        organizationId: stringOrUndef(data, 'organizationId'),
         experienceMinYears: numberOrUndef(data, 'experienceMinYears'),
         experienceMaxYears: numberOrUndef(data, 'experienceMaxYears'),
         skills: stringListOrUndef(data, 'skills'),
@@ -79,6 +90,13 @@ export function NewJobForm({ apiBase, tenantId }: { apiBase: string; tenantId: s
     <Card asChild>
       <form className="space-y-6 p-6" onSubmit={onSubmit}>
         <Field label="Title" name="title" required placeholder="Senior Backend Engineer" />
+        {clients.length ? (
+          <SelectField
+            label="Client"
+            name="organizationId"
+            options={clients.map((c) => [c.id, c.name])}
+          />
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Department" name="department" placeholder="Engineering" />
           <Field label="Currency" name="currencyCode" placeholder="USD" maxLength={3} />
@@ -127,8 +145,18 @@ export function NewJobForm({ apiBase, tenantId }: { apiBase: string; tenantId: s
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Salary min (cents)" name="salaryMinCents" inputMode="numeric" />
-          <Field label="Salary max (cents)" name="salaryMaxCents" inputMode="numeric" />
+          <Field
+            label="Lowest salary a year"
+            name="salaryMin"
+            inputMode="decimal"
+            placeholder="90,000"
+          />
+          <Field
+            label="Highest salary a year"
+            name="salaryMax"
+            inputMode="decimal"
+            placeholder="120,000"
+          />
         </div>
 
         <Field label="Skills (comma separated)" name="skills" placeholder="java,spring,postgres" />
@@ -198,7 +226,7 @@ function Field({
   name: string;
   required?: boolean;
   placeholder?: string;
-  inputMode?: 'numeric' | 'text';
+  inputMode?: 'numeric' | 'decimal' | 'text';
   maxLength?: number;
 }) {
   const id = useId();

@@ -49,7 +49,7 @@ export function DigestCard({
       <section aria-labelledby="digest-title" className="flex min-w-0 flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="digest-title" className="font-display text-[22px] leading-7">
+            <h2 id="digest-title" className="text-section-title">
               Morning digest
             </h2>
             <p className="text-caption text-muted-foreground">

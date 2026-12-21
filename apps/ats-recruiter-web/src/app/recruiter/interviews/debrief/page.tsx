@@ -111,7 +111,7 @@ export default async function DebriefPage({
               <Card asChild key={r.interviewId}>
                 <section className="flex flex-col gap-4 p-5 sm:p-6">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="font-display text-lg">
+                    <h2 className="text-heading">
                       <Link
                         href={`/recruiter/interviews/${r.interviewId}`}
                         className="hover:underline"

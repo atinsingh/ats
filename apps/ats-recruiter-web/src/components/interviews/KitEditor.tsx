@@ -119,7 +119,7 @@ export function KitEditor({ baseUrl, tenantId, userId, jobId, initialLoop, libra
       <Card asChild>
         <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="loop-title">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="loop-title" className="font-display text-[22px] leading-7">
+            <h2 id="loop-title" className="text-section-title">
               Interview loop
             </h2>
             <div className="flex flex-wrap items-center gap-2">
@@ -220,7 +220,7 @@ function KitForm({
   return (
     <Card asChild>
       <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="kit-form-title">
-        <h2 id="kit-form-title" className="font-display text-[22px] leading-7">
+        <h2 id="kit-form-title" className="text-section-title">
           {value.name.trim() || 'New round'}
         </h2>
         <div className="grid gap-3 sm:grid-cols-3">

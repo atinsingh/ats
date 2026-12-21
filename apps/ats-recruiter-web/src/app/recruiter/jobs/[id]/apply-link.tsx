@@ -9,11 +9,11 @@ import { useState } from 'react';
 export function ApplyLinkPanel({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+    <div className="p-5">
       <h2 className="text-base font-semibold">Apply link</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Share this on job boards and in posts. Every resume sent through it is kept in your
-        database with the candidate&apos;s consent.
+        Share this on job boards and in posts. Every resume sent through it is kept in your database
+        with the candidate&apos;s consent.
       </p>
       <label htmlFor="apply-link" className="sr-only">
         Apply link
@@ -36,11 +36,16 @@ export function ApplyLinkPanel({ url }: { url: string }) {
               setCopied(false);
             }
           }}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+          className="rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
         >
           Copy link
         </button>
-        <a href={url} target="_blank" rel="noreferrer" className="text-sm text-foreground underline">
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-sm text-foreground underline"
+        >
           Open
         </a>
         <span role="status" className="text-sm text-muted-foreground">

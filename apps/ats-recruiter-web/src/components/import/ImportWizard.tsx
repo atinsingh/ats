@@ -126,7 +126,7 @@ export function ImportWizard({
     <div className="flex flex-col gap-5">
       <Card asChild>
         <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="import-choose">
-          <h2 id="import-choose" className="font-display text-[22px] leading-7">
+          <h2 id="import-choose" className="text-section-title">
             1. Choose your files
           </h2>
           <label className="flex flex-col gap-1 text-sm">
@@ -165,7 +165,7 @@ export function ImportWizard({
       {headers.length > 0 ? (
         <Card asChild>
           <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="import-match">
-            <h2 id="import-match" className="font-display text-[22px] leading-7">
+            <h2 id="import-match" className="text-section-title">
               2. Check the columns
             </h2>
             <p className="text-sm text-muted-foreground">
@@ -297,7 +297,7 @@ function Results({
   return (
     <Card asChild>
       <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="import-results">
-        <h2 id="import-results" className="font-display text-[22px] leading-7">
+        <h2 id="import-results" className="text-section-title">
           {done ? 'Import finished' : `Importing ${outcomes.length} of ${total}…`}
         </h2>
         <div className="h-2 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
@@ -348,7 +348,7 @@ function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-lg bg-muted px-3 py-2">
       <dt className="text-caption text-muted-foreground">{label}</dt>
-      <dd className="font-display text-[22px] tabular-nums">{value}</dd>
+      <dd className="text-metric">{value}</dd>
     </div>
   );
 }

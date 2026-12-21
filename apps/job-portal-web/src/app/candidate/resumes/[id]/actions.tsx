@@ -61,7 +61,7 @@ export function ParsedFieldsActions({
           type="button"
           disabled={busy != null}
           onClick={apply}
-          className="rounded-md bg-jobocate-coral px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-jobocate-coralHover disabled:opacity-60"
+          className="rounded-md bg-jobocate-action px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-jobocate-actionHover disabled:opacity-60"
         >
           {busy === 'apply' ? 'Applying…' : 'Apply to profile'}
         </button>

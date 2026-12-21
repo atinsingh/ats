@@ -79,7 +79,7 @@ export function M365Connect({
                 window.location.assign(url);
               })
             }
-            className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
+            className="rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
           >
             {busy ? 'Opening Microsoft…' : 'Connect Microsoft 365'}
           </button>

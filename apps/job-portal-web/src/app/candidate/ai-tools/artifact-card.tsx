@@ -114,7 +114,7 @@ export function ArtifactCard({ artifact, applicationServiceUrl, tenantId }: Prop
               type="button"
               disabled={!!busy || pending}
               onClick={() => act('approve')}
-              className="rounded-full bg-jobocate-coral px-4 py-1.5 text-xs font-semibold text-white hover:bg-jobocate-coralHover disabled:opacity-60"
+              className="rounded-full bg-jobocate-action px-4 py-1.5 text-xs font-semibold text-white hover:bg-jobocate-actionHover disabled:opacity-60"
             >
               {busy === 'approve' ? 'Approving…' : 'Approve for use'}
             </button>

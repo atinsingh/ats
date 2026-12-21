@@ -63,7 +63,7 @@ export default async function ProfilePage() {
             <h2 className="mt-1 text-xl font-semibold">{profile.fullName || 'Unnamed candidate'}</h2>
             <p className="text-sm text-jobocate-muted">{profile.email}</p>
           </div>
-          <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-medium text-jobocate-coral">
+          <span className="rounded-full bg-jobocate-soft px-3 py-1 text-xs font-medium text-jobocate-action">
             {profile.visibility.replace('_', ' ').toLowerCase()}
           </span>
         </div>

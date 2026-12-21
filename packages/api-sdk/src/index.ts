@@ -126,10 +126,13 @@ export type TalentQuery = {
   /** Every group is one must-have; any term in a group counts. */
   skills: string[][];
   exclude?: string[];
+  /** City, province or country. Together they count as one must-have. */
+  places?: string[];
+  minYears?: number;
   limit?: number;
 };
 
-/** One of your own candidates, ranked by must-haves found. Searchable people only. */
+/** One of your own candidates, ranked by must-haves found. */
 export type TalentMatch = {
   id: string;
   fullName: string;
@@ -139,6 +142,10 @@ export type TalentMatch = {
   availability?: string | null;
   found: number;
   of: number;
+  /** The spelling found for each must-have found. */
+  matched: string[];
+  /** Must-haves not mentioned, which is not the same as not having them. */
+  missing: string[];
   updatedAt: string;
 };
 
@@ -283,6 +290,9 @@ export type SubmittalStatus =
   | 'CLIENT_PASSED'
   | 'WITHDRAWN';
 
+/** Why a client passed. NOT_SAID: they gave nothing to act on. */
+export type PassReason = 'SKILLS' | 'PAY' | 'LOCATION' | 'TIMING' | 'FIT' | 'NOT_SAID';
+
 /** A candidate put forward to a client (application-service). Approving records a person sent it. */
 export type SubmittalRecord = {
   id: string;
@@ -305,6 +315,8 @@ export type SubmittalRecord = {
   submittedAt?: string | null;
   lastClientActivityAt?: string | null;
   latestNote?: string | null;
+  /** Null unless the client passed, and on passes recorded before reasons were asked for. */
+  passReason?: PassReason | null;
   createdAt: string;
 };
 
@@ -780,8 +792,17 @@ export function createJobocateClient(options: JobocateClientOptions) {
     jobs: {
       listOpen: () => request<Job[]>(`/api/v1/jobs?status=PUBLISHED`),
       get: (id: string) => request<Job>(`/api/v1/jobs/${encodeURIComponent(id)}`),
-      listForRecruiter: (params?: { status?: Job['status']; limit?: number; offset?: number }) => {
+      /** Newest first, at most 100 a call. Every word of `q` must be in the title, team, place or client. */
+      listForRecruiter: (params?: {
+        status?: Job['status'];
+        q?: string;
+        ids?: readonly string[];
+        limit?: number;
+        offset?: number;
+      }) => {
         const qs = new URLSearchParams();
+        if (params?.q) qs.set('q', params.q);
+        if (params?.ids?.length) qs.set('ids', params.ids.join(','));
         if (params?.status) qs.set('status', params.status);
         if (params?.limit != null) qs.set('limit', String(params.limit));
         if (params?.offset != null) qs.set('offset', String(params.offset));
@@ -832,10 +853,19 @@ export function createJobocateClient(options: JobocateClientOptions) {
         request<TimelineEntry[]>(`/api/v1/applications/${encodeURIComponent(id)}/timeline`),
     },
     recruiterCandidates: {
-      /** The caller's tenant candidates, newest first. Tenant comes from the auth header. */
-      list: () => request<CandidateSummary[]>(`/api/v1/candidates`),
+      /** The newest people, at most 200: a firm can hold a million. `q` finds by name, email, headline or city. */
+      list: (params?: { q?: string; ids?: readonly string[]; limit?: number }) => {
+        const qs = new URLSearchParams();
+        if (params?.q) qs.set('q', params.q);
+        if (params?.ids) qs.set('ids', params.ids.join(','));
+        if (params?.limit != null) qs.set('limit', String(params.limit));
+        const s = qs.toString();
+        return request<CandidateSummary[]>(`/api/v1/candidates${s ? `?${s}` : ''}`);
+      },
+      /** Everyone the firm holds. Can be a few minutes old for a very large firm. */
+      count: () => request<{ people: number; unreadable: number }>(`/api/v1/candidates/count`),
       get: (id: string) => request<CandidateDetail>(`/api/v1/candidates/${encodeURIComponent(id)}`),
-      /** Ranks your own searchable candidates; contacts nobody. */
+      /** Ranks your own candidates; contacts nobody. */
       search: (query: TalentQuery) =>
         request<TalentMatch[]>(`/api/v1/candidates/search`, {
           method: 'POST',
@@ -1114,10 +1144,25 @@ export function createJobocateClient(options: JobocateClientOptions) {
         request<SubmittalRecord>(`/api/v1/submittals/${encodeURIComponent(id)}/approve`, {
           method: 'POST',
         }),
-      clientUpdate: (id: string, input: { status?: SubmittalStatus; note?: string }) =>
+      /** Adds or corrects why the client passed. FIT needs a note. Sends nothing. */
+      passReason: (id: string, input: { reason: PassReason; note?: string }) =>
+        request<SubmittalRecord>(`/api/v1/submittals/${encodeURIComponent(id)}/pass-reason`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      clientUpdate: (
+        id: string,
+        input: { status?: SubmittalStatus; passReason?: PassReason; note?: string },
+      ) =>
         request<SubmittalRecord>(`/api/v1/submittals/${encodeURIComponent(id)}/client-update`, {
           method: 'POST',
           body: JSON.stringify(input),
+        }),
+      /** Adds the answer to the shortlist links the client already holds. Sends nothing. */
+      answerClient: (submittalId: string, answer: string) =>
+        request<void>(`/api/v1/submittals/shortlists/answers`, {
+          method: 'POST',
+          body: JSON.stringify({ submittalId, answer }),
         }),
       withdraw: (id: string, reason?: string) =>
         request<SubmittalRecord>(`/api/v1/submittals/${encodeURIComponent(id)}/withdraw`, {

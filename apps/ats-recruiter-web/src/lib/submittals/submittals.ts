@@ -22,8 +22,29 @@ export const STATUS_LABEL: Record<SubmittalStatus, string> = {
   withdrawn: 'Withdrawn',
 };
 
+export type PassReason = 'SKILLS' | 'PAY' | 'LOCATION' | 'TIMING' | 'FIT' | 'NOT_SAID';
+
+export const PASS_REASONS: readonly [PassReason, string][] = [
+  ['SKILLS', 'Skills or experience'],
+  ['PAY', 'Pay or rate'],
+  ['LOCATION', 'Location'],
+  ['TIMING', 'Timing'],
+  ['FIT', 'Fit'],
+  ['NOT_SAID', "They didn't say"],
+];
+
+/** What still has to be filled in before a reason can be saved, or null when it is ready. */
+export function passReasonProblem(reason: PassReason | '', note: string): string | null {
+  if (!reason) return "Choose why they passed. If you don't know, choose “They didn't say”.";
+  if (reason === 'FIT' && !note.trim()) return 'Write what did not fit, in their words.';
+  return null;
+}
+
 export interface Submittal {
   id: string;
+  jobId?: string;
+  /** Set only when the client passed. Missing on passes from before reasons were asked for. */
+  passReason?: PassReason;
   candidate: string;
   job: string;
   client: string;
@@ -41,6 +62,13 @@ export interface Submittal {
   /** Short note on the latest event, e.g. "Interview Nov 27" or "Wants retail domain". */
   latest: string;
   owner: string;
+  /** Ids for links. Missing on sample rows. */
+  candidateId?: string;
+  applicationId?: string;
+  /** Where the person stands on the job, loaded only once the client has answered. */
+  stage?: string;
+  /** Start of their next booked interview on this job, if any. */
+  bookedAt?: string;
   /** Why it cannot go out. Set when status is "blocked". */
   block?: { kind: 'duplicate' | 'margin'; detail: string };
 }
@@ -79,6 +107,100 @@ export function followUpDue(s: Submittal, now: Date): boolean {
   return days !== null && days > FOLLOW_UP_BUSINESS_DAYS;
 }
 
+/** This many unclear passes in a row and another person is a guess. A starting point, not a rule. */
+export const UNCLEAR_PASSES = 3;
+
+/**
+ * The newest passes in a row on one order that came without a reason, or none when there are too
+ * few to matter. A clear reason, an interview or an offer ends the run. Passes from before reasons
+ * were asked for say nothing either way, so they are left out.
+ */
+export function unclearPasses(rows: readonly Submittal[], jobId: string): Submittal[] {
+  const answers = rows
+    .filter(
+      (s) =>
+        s.jobId === jobId &&
+        (s.status === 'interview' ||
+          s.status === 'offer' ||
+          (s.status === 'client-passed' && s.passReason)),
+    )
+    .sort((a, b) => (b.lastClientActivityAt ?? '').localeCompare(a.lastClientActivityAt ?? ''));
+  const end = answers.findIndex((s) => s.passReason !== 'NOT_SAID');
+  const run = end < 0 ? answers : answers.slice(0, end);
+  return run.length >= UNCLEAR_PASSES ? run : [];
+}
+
+/** How the service starts the note when a client asks for more info on their shortlist link. */
+const ASKED = 'Needs more info';
+
+export const askedQuestion = (s: Submittal) =>
+  s.status === 'client-reviewing' && s.latest.startsWith(ASKED);
+
+const BEFORE_INTERVIEW = ['APPLIED', 'SCREENING', 'SHORTLISTED'];
+
+/**
+ * What the client's answer asks of you, or null once the person's stage reflects it. Only suggests:
+ * a person makes the move. `to` is the stage that settles it.
+ */
+export function replyStep(s: Submittal): { to?: string; text: string } | null {
+  if (askedQuestion(s)) return { text: 'Answer the question; they decide after that.' };
+  if (!s.stage) return null;
+  // The stage could not be read: better to show an answered reply than to hide a waiting one.
+  const unknown = s.stage === 'UNKNOWN';
+  if (s.status === 'interview' && (unknown || BEFORE_INTERVIEW.includes(s.stage))) {
+    return {
+      to: 'INTERVIEW_SCHEDULED',
+      text: s.bookedAt
+        ? 'The interview is booked. Move them to interview scheduled.'
+        : 'Offer interview times, then move them to interview scheduled.',
+    };
+  }
+  if (
+    s.status === 'offer' &&
+    (unknown || [...BEFORE_INTERVIEW, 'INTERVIEW_SCHEDULED', 'INTERVIEWED'].includes(s.stage))
+  ) {
+    return { to: 'OFFERED', text: 'Agree the terms, then move them to offered.' };
+  }
+  if (
+    s.status === 'client-passed' &&
+    (unknown ||
+      [...BEFORE_INTERVIEW, 'INTERVIEW_SCHEDULED', 'INTERVIEWED', 'OFFERED'].includes(s.stage))
+  ) {
+    return { to: 'REJECTED', text: 'Close them out on this job, or put them forward elsewhere.' };
+  }
+  return null;
+}
+
+/** "wants to interview", for "Lakeshore wants to interview Alex". */
+export const REPLY_VERB: Partial<Record<SubmittalStatus, string>> = {
+  'client-reviewing': 'has a question about',
+  interview: 'wants to interview',
+  offer: 'wants to make an offer to',
+  'client-passed': 'passed on',
+};
+
+/** Answers still to act on: someone the client wants first, then newest first. A pass does not count while another client still has them. */
+export function repliesWaiting(rows: readonly Submittal[]): Submittal[] {
+  const open = new Set(
+    rows
+      .filter((s) => ['client-reviewing', 'interview', 'offer'].includes(s.status))
+      .map((s) => s.applicationId),
+  );
+  return rows
+    .filter((s) => replyStep(s) && !(s.status === 'client-passed' && open.has(s.applicationId)))
+    .sort(
+      (a, b) =>
+        Number(a.status === 'client-passed') - Number(b.status === 'client-passed') ||
+        (b.lastClientActivityAt ?? '').localeCompare(a.lastClientActivityAt ?? ''),
+    );
+}
+
+/** The candidate on this job, or undefined for a sample row. */
+export const candidateHref = (s: Submittal) =>
+  s.candidateId && s.applicationId
+    ? `/recruiter/candidates/${s.candidateId}?app=${s.applicationId}`
+    : undefined;
+
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export interface SubmittalFilter {
@@ -101,9 +223,11 @@ export function filterSubmittals(rows: readonly Submittal[], f: SubmittalFilter)
   });
 }
 
-/** People first who need you, then follow-ups due, then the most recently submitted. */
+/** Client answers to act on first, then your approvals, then follow-ups due, then the most recently submitted. */
 export function sortSubmittals(rows: readonly Submittal[], now: Date): Submittal[] {
-  const rank = (s: Submittal) => (NEEDS_YOU.includes(s.status) ? 0 : followUpDue(s, now) ? 1 : 2);
+  const replies = new Set(repliesWaiting(rows));
+  const rank = (s: Submittal) =>
+    replies.has(s) ? 0 : NEEDS_YOU.includes(s.status) ? 1 : followUpDue(s, now) ? 2 : 3;
   const t = (s: Submittal) => (s.submittedAt ? Date.parse(s.submittedAt) : Infinity);
   return [...rows].sort((a, b) => rank(a) - rank(b) || t(b) - t(a));
 }

@@ -25,8 +25,8 @@ export interface Evidence {
 export interface Proposal {
   id: string;
   kind: ProposalKind;
-  /** Which agent drafted it, e.g. "Submittal" or "Outreach". */
-  agent: string;
+  /** Which agent drafted it, e.g. "Outreach". Missing when a person prepared it. */
+  agent?: string;
   title: string;
   /** Why the agent proposes it. */
   summary: string;

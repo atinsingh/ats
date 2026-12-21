@@ -33,13 +33,13 @@ export default async function ShortlistPage({ params }: { params: Promise<{ toke
   }
 
   return (
-    <div className="min-h-dvh bg-slate-50 text-jobocate-ink">
+    <div className="min-h-dvh bg-white text-jobocate-ink">
       <main className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
         {view ? (
           <ShortlistAnswers token={token} initial={view} jobTitle={title} />
         ) : (
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <h1 className="text-xl font-semibold">Your shortlist</h1>
+          <div className="rounded-xl bg-jobocate-soft p-6">
+            <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.017em]">Your shortlist</h1>
             <p className="mt-2 text-sm text-slate-600">{problem}</p>
           </div>
         )}

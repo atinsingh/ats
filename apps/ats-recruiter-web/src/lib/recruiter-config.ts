@@ -19,6 +19,8 @@ export type RecruiterConfig = {
   searchGatewayUrl: string | null;
   /** The public job portal, for candidate booking and client scorecard links. */
   jobPortalUrl: string | null;
+  /** A real model writes drafts. False on the template stub, whose text is not worth offering. */
+  aiDrafts: boolean;
   tenantId: string;
   recruiterUserId: string;
   /** Bearer token when signed in; undefined in local demo mode. */
@@ -43,16 +45,29 @@ const BROWSER = {
 
 export async function readRecruiterConfig(): Promise<RecruiterConfig> {
   const urls = {
-    jobServiceUrl: nullIfEmpty(process.env.JOB_SERVICE_URL ?? process.env.NEXT_PUBLIC_JOB_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL),
+    jobServiceUrl: nullIfEmpty(
+      process.env.JOB_SERVICE_URL ??
+        process.env.NEXT_PUBLIC_JOB_SERVICE_URL ??
+        process.env.NEXT_PUBLIC_API_BASE_URL,
+    ),
     applicationServiceUrl: nullIfEmpty(
-      process.env.APPLICATION_SERVICE_URL ?? process.env.NEXT_PUBLIC_APPLICATION_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
+      process.env.APPLICATION_SERVICE_URL ??
+        process.env.NEXT_PUBLIC_APPLICATION_SERVICE_URL ??
+        process.env.NEXT_PUBLIC_API_BASE_URL,
     ),
     candidateServiceUrl: nullIfEmpty(
-      process.env.CANDIDATE_SERVICE_URL ?? process.env.NEXT_PUBLIC_CANDIDATE_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL,
+      process.env.CANDIDATE_SERVICE_URL ??
+        process.env.NEXT_PUBLIC_CANDIDATE_SERVICE_URL ??
+        process.env.NEXT_PUBLIC_API_BASE_URL,
     ),
-    authServiceUrl: nullIfEmpty(process.env.AUTH_SERVICE_URL ?? process.env.NEXT_PUBLIC_AUTH_SERVICE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL),
+    authServiceUrl: nullIfEmpty(
+      process.env.AUTH_SERVICE_URL ??
+        process.env.NEXT_PUBLIC_AUTH_SERVICE_URL ??
+        process.env.NEXT_PUBLIC_API_BASE_URL,
+    ),
     searchGatewayUrl: nullIfEmpty(process.env.SEARCH_GATEWAY_URL),
     jobPortalUrl: nullIfEmpty(process.env.NEXT_PUBLIC_JOB_PORTAL_URL),
+    aiDrafts: process.env.AI_GATEWAY?.trim().toLowerCase() === 'litellm',
   };
   const auth = readAuthConfig();
   if (auth) {

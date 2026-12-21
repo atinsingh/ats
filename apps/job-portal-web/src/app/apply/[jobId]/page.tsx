@@ -53,7 +53,7 @@ export default async function PublicApplyPage({
           <>
             <header>
               <p className="text-sm font-medium text-slate-500">Apply for</p>
-              <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{target.title}</h1>
+              <h1 className="mt-1 text-[28px] font-semibold leading-9 tracking-[-0.017em]">{target.title}</h1>
               <p className="mt-2 text-sm text-slate-600">
                 {[
                   target.location,

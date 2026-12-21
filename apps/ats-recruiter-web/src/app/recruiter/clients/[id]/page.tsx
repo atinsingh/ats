@@ -138,7 +138,7 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
           ].map(([label, value, note]) => (
             <Card key={label} className="p-4">
               <p className="text-caption text-muted-foreground">{label}</p>
-              <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
+              <p className="mt-1 text-metric">{value}</p>
               <p className="text-caption text-muted-foreground">{note}</p>
             </Card>
           ))}
@@ -146,7 +146,7 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
 
         <Card asChild>
           <section aria-labelledby="next-title" className="flex flex-col gap-3 p-5 sm:p-6">
-            <h2 id="next-title" className="font-display text-[22px] leading-7">
+            <h2 id="next-title" className="text-section-title">
               Do next on this account
             </h2>
             {actions.length ? (
@@ -190,7 +190,7 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
             className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
           >
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="contacts-title" className="font-display text-[22px] leading-7">
+              <h2 id="contacts-title" className="text-section-title">
                 People at {client.name}
               </h2>
               <p className="text-caption text-muted-foreground">
@@ -302,7 +302,7 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
             aria-labelledby="orders-title"
             className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
           >
-            <h2 id="orders-title" className="font-display text-[22px] leading-7">
+            <h2 id="orders-title" className="text-section-title">
               Orders from {client.name}
             </h2>
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Orders">

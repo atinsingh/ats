@@ -12,11 +12,14 @@ export function ApplicationStatusActions({
   tenantId,
   applicationId,
   current,
+  suggested,
 }: {
   apiBase: string;
   tenantId: string;
   applicationId: string;
   current: string;
+  /** The move the client's answer points to. Only highlighted: a person still makes it. */
+  suggested?: string;
 }) {
   const router = useRouter();
   const client = useMemo(
@@ -55,13 +58,13 @@ export function ApplicationStatusActions({
 
   return (
     <div className="space-y-3">
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">Move to</p>
+      <p className="text-sm font-semibold">Move to</p>
       <div className="flex flex-wrap gap-2">
         {next.map((n) => (
           <Button
             key={n}
             size="sm"
-            variant="outline"
+            variant={n === suggested && n !== 'REJECTED' ? 'default' : 'outline'}
             disabled={busy}
             onClick={() => transition(n)}
             className={
@@ -70,7 +73,7 @@ export function ApplicationStatusActions({
                 : undefined
             }
           >
-            {n.replace('_', ' ').toLowerCase()}
+            {n.replaceAll('_', ' ').toLowerCase()}
           </Button>
         ))}
       </div>

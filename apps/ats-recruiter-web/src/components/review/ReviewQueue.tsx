@@ -210,7 +210,7 @@ export function ReviewQueue({
                 aria-pressed={filter === f.value}
                 onClick={() => setFilter(f.value)}
                 className={cn(
-                  'min-h-target rounded-md px-3 text-sm transition-colors duration-fast',
+                  'min-h-target rounded-full px-4 text-sm transition-colors duration-fast',
                   filter === f.value
                     ? 'bg-primary font-semibold text-primary-foreground'
                     : 'text-muted-foreground hover:text-foreground',
@@ -254,7 +254,14 @@ export function ReviewQueue({
                         )}
                       >
                         <span className="flex items-center justify-between gap-2 text-caption">
-                          <span className="font-semibold text-agent">{p.agent} agent</span>
+                          <span
+                            className={cn(
+                              'font-semibold',
+                              p.agent ? 'text-agent' : 'text-foreground',
+                            )}
+                          >
+                            {p.agent ? `${p.agent} agent` : 'From your team'}
+                          </span>
                           <span
                             className={cn(
                               isBlocked(p) && !d ? 'text-danger' : 'text-muted-foreground',
@@ -280,12 +287,17 @@ export function ReviewQueue({
             <Card asChild>
               <article aria-labelledby="proposal-title" className="flex flex-col gap-4 p-5 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
-                  <Badge variant="agent" className="rounded-sm font-semibold">
-                    Drafted by the {selected.agent} agent
+                  <Badge
+                    variant={selected.agent ? 'agent' : 'secondary'}
+                    className="rounded-sm font-semibold"
+                  >
+                    {selected.agent
+                      ? `Drafted by the ${selected.agent} agent`
+                      : 'Prepared by your team'}
                   </Badge>
                   <span className="text-muted-foreground">{selected.dueLabel}</span>
                 </div>
-                <h2 id="proposal-title" className="font-display text-[22px] leading-7">
+                <h2 id="proposal-title" className="text-section-title">
                   {selected.title}
                 </h2>
                 <p className="text-sm text-muted-foreground">{selected.summary}</p>

@@ -102,7 +102,7 @@ export function ScreensBoard({
             aria-labelledby="screens-list"
             className="flex min-w-0 flex-col gap-3 p-5 sm:p-6"
           >
-            <h2 id="screens-list" className="font-display text-[22px] leading-7">
+            <h2 id="screens-list" className="text-section-title">
               Screens for {job.title}
             </h2>
             <ul className="flex flex-col gap-2">
@@ -144,7 +144,7 @@ export function ScreensBoard({
             aria-labelledby="screen-detail"
             className="flex min-w-0 flex-col gap-4 p-5 sm:p-6"
           >
-            <h2 id="screen-detail" className="font-display text-[22px] leading-7">
+            <h2 id="screen-detail" className="text-section-title">
               {row ? row.candidate : 'Choose a screen'}
             </h2>
             {row && !summary ? (
@@ -248,7 +248,7 @@ export function ScreensBoard({
       <Card asChild>
         <section aria-labelledby="screen-script" className="flex min-w-0 flex-col gap-4 p-5 sm:p-6">
           <div>
-            <h2 id="screen-script" className="font-display text-[22px] leading-7">
+            <h2 id="screen-script" className="text-section-title">
               What the AI will ask
             </h2>
             <p className="text-caption text-muted-foreground">

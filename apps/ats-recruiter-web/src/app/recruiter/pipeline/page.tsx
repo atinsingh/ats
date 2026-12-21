@@ -5,6 +5,7 @@ import {
   EmptyState,
   ErrorBanner,
   MissingConfig,
+  Pager,
   RecruiterShell,
 } from '../../../components/RecruiterShell';
 import { STAGES, STAGE_LABEL, STALL_DAYS, summarizePipeline } from '../../../lib/pipeline/summary';
@@ -26,7 +27,12 @@ export const dynamic = 'force-dynamic';
 
 const MAX_JOBS = 25;
 
-export default async function PipelinePage() {
+export default async function PipelinePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const page = Math.max(1, Math.trunc(Number((await searchParams).page)) || 1);
   const title = 'Pipeline';
   const subtitle = 'Every open job, stage by stage. Stalled people are where to act first.';
   const cfg = await readRecruiterConfig();
@@ -58,7 +64,11 @@ export default async function PipelinePage() {
 
   let jobs: Job[] = [];
   try {
-    jobs = await jobsClient.jobs.listForRecruiter({ status: 'PUBLISHED', limit: MAX_JOBS });
+    jobs = await jobsClient.jobs.listForRecruiter({
+      status: 'PUBLISHED',
+      limit: MAX_JOBS,
+      offset: (page - 1) * MAX_JOBS,
+    });
   } catch (e) {
     return (
       <RecruiterShell title={title} subtitle={subtitle}>
@@ -69,7 +79,7 @@ export default async function PipelinePage() {
     );
   }
 
-  if (jobs.length === 0) {
+  if (jobs.length === 0 && page === 1) {
     return (
       <RecruiterShell title={title} subtitle={subtitle}>
         <EmptyState title="No open jobs" hint="Publish a job and its pipeline shows up here." />
@@ -125,7 +135,7 @@ export default async function PipelinePage() {
             <TableBody>
               {rows.map((r) => (
                 <TableRow key={r.jobId}>
-                  <th scope="row" className="px-4 py-3 text-left font-medium">
+                  <th scope="row" className="px-4 py-1.5 text-left font-medium">
                     <Link
                       href={`/recruiter/jobs/${encodeURIComponent(r.jobId)}/applications`}
                       className="inline-flex min-h-target items-center hover:underline"
@@ -142,9 +152,15 @@ export default async function PipelinePage() {
                       {STAGES.map((s) => (
                         <TableCell
                           key={s}
-                          className={`px-3 py-3 text-right tabular-nums ${r.counts[s] ? '' : 'text-muted-foreground'}`}
+                          className={`px-3 py-1.5 text-right tabular-nums ${r.counts[s] ? '' : 'text-muted-foreground'}`}
                         >
-                          {r.counts[s] || '·'}
+                          {r.counts[s] ? (
+                            <span className="inline-flex min-w-9 justify-center rounded-md bg-selected px-2 py-1 font-semibold">
+                              {r.counts[s]}
+                            </span>
+                          ) : (
+                            <span aria-label="0">–</span>
+                          )}
                         </TableCell>
                       ))}
                       <TableCell className="px-4 py-3 text-right tabular-nums">
@@ -153,7 +169,9 @@ export default async function PipelinePage() {
                             {r.stalled}
                           </Badge>
                         ) : (
-                          <span className="text-muted-foreground">·</span>
+                          <span className="text-muted-foreground" aria-label="0">
+                            –
+                          </span>
                         )}
                       </TableCell>
                     </>
@@ -164,7 +182,7 @@ export default async function PipelinePage() {
             <TableFooter>
               <TableRow className="border-t border-border font-semibold">
                 <th scope="row" className="px-4 py-3 text-left">
-                  All open jobs
+                  {page > 1 || jobs.length === MAX_JOBS ? 'These jobs' : 'All open jobs'}
                 </th>
                 {STAGES.map((s) => (
                   <TableCell key={s} className="px-3 py-3 text-right tabular-nums">
@@ -181,8 +199,13 @@ export default async function PipelinePage() {
       </Card>
       <p className="mt-3 text-caption text-muted-foreground">
         Stalled: still in play with no update for {STALL_DAYS} or more days. Rejected, withdrawn and
-        expired applications are left out. Showing up to {MAX_JOBS} open jobs.
+        expired applications are left out.
       </p>
+      <Pager
+        page={page}
+        more={jobs.length === MAX_JOBS}
+        href={(n) => `/recruiter/pipeline?page=${n}`}
+      />
     </RecruiterShell>
   );
 }

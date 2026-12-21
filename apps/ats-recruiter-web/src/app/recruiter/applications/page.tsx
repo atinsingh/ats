@@ -33,6 +33,8 @@ export default async function ApplicationsPage({
       me={cfg.recruiterUserId}
       canMove={canMoveApplications(cfg.session?.roles)}
       nowIso={new Date().toISOString()}
+      jobBase={cfg.browser.job}
+      signOut={Boolean(process.env.RECRUITER_OIDC_ISSUER)}
     />
   );
 }

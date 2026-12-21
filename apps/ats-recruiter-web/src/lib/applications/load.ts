@@ -1,3 +1,6 @@
+import type { Job } from '@jobocate/api-sdk';
+
+import { pickable, type PickableJob } from '../jobs/pick.ts';
 import type { RecruiterConfig } from '../recruiter-config.ts';
 import type { Requirement } from './evidence.ts';
 import type { QueueRow, Stage } from './queue.ts';
@@ -8,11 +11,13 @@ import type { QueueRow, Stage } from './queue.ts';
  * reported, never papered over with made-up data.
  */
 
-export type JobOption = { id: string; title: string; status: string };
+/** Jobs offered before anyone types; the picker searches the rest. */
+const RECENT_JOBS = 20;
 
 export type WorkspaceData = {
-  jobs: JobOption[];
-  job: JobOption | null;
+  /** The newest jobs. */
+  jobs: PickableJob[];
+  job: PickableJob | null;
   requirements: Requirement[];
   requirementsDerived: boolean;
   rows: QueueRow[];
@@ -56,17 +61,23 @@ type App = { id: string; jobId: string; candidateProfileId: string; status: Stag
 
 export async function loadWorkspace(cfg: RecruiterConfig, jobId: string | null): Promise<WorkspaceData> {
   const problems: string[] = [];
-  let jobs: JobOption[] = [];
+  let jobs: PickableJob[] = [];
   try {
-    const all = await call<Array<{ id: string; title: string; status: string }>>(cfg, cfg.jobServiceUrl, '/api/v1/jobs?limit=200');
-    jobs = all
-      .filter((j) => j.status !== 'ARCHIVED')
-      .map((j) => ({ id: j.id, title: j.title, status: j.status }))
-      .sort((a, b) => (a.status === 'PUBLISHED' ? 0 : 1) - (b.status === 'PUBLISHED' ? 0 : 1) || a.title.localeCompare(b.title));
+    const list = (query: string) =>
+      call<Job[]>(cfg, cfg.jobServiceUrl, `/api/v1/jobs?limit=${RECENT_JOBS}${query}`);
+    const open = await list('&status=PUBLISHED');
+    jobs = (open.length ? open : await list('')).map(pickable);
   } catch {
     problems.push('Jobs could not be loaded.');
   }
-  const job = jobs.find((j) => j.id === jobId) ?? (jobId ? null : jobs[0] ?? null);
+  // A link can point at any job, not only the newest ones.
+  const job = !jobId
+    ? (jobs[0] ?? null)
+    : (jobs.find((j) => j.id === jobId) ??
+      (await call<Job>(cfg, cfg.jobServiceUrl, `/api/v1/jobs/${encodeURIComponent(jobId)}`).then(
+        pickable,
+        () => null,
+      )));
   const empty: WorkspaceData = { jobs, job, requirements: [], requirementsDerived: false, rows: [], others: {}, problems };
   if (!job) return empty;
 
@@ -104,10 +115,15 @@ export async function loadWorkspace(cfg: RecruiterConfig, jobId: string | null):
   if (namesR.status === 'rejected') problems.push('Names could not be loaded; people show by reference.');
   const sums = sumR.status === 'fulfilled' ? sumR.value : {};
   if (sumR.status === 'rejected') problems.push('Requirement progress could not be loaded; the progress column may be wrong.');
-  const titles = new Map(jobs.map((j) => [j.id, j.title]));
-  const others: WorkspaceData['others'] = {};
+    const others: WorkspaceData['others'] = {};
   if (othersR.status === 'rejected') problems.push('Other applications by the same people could not be checked.');
   if (othersR.status === 'fulfilled') {
+    const ids = [...new Set(othersR.value.map((o) => o.jobId))].filter((id) => id !== job.id);
+    const titles = new Map<string, string>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const found = await call<Job[]>(cfg, cfg.jobServiceUrl, `/api/v1/jobs?limit=100&ids=${ids.slice(i, i + 100).join(',')}`).catch(() => []);
+      for (const j of found) titles.set(j.id, j.title);
+    }
     for (const o of othersR.value) {
       if (o.jobId === job.id) continue;
       (others[o.candidateProfileId] ??= []).push({ applicationId: o.id, jobId: o.jobId, jobTitle: titles.get(o.jobId) ?? 'Another job', stage: o.status });

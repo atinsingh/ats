@@ -93,7 +93,7 @@ export function GuestScorecardForm({
       <p className="text-sm font-medium text-slate-500">
         {view.kitName ?? TYPE_TEXT[view.type]} · {whenText(view.scheduledStart, timeZone)}
       </p>
-      <h1 className="mt-1 text-2xl font-bold tracking-tight">{jobTitle ? `Scorecard: ${jobTitle}` : 'Interview scorecard'}</h1>
+      <h1 className="mt-1 text-[28px] font-semibold leading-9 tracking-[-0.017em]">{jobTitle ? `Scorecard: ${jobTitle}` : 'Interview scorecard'}</h1>
       <p className="mt-2 text-sm text-slate-600">
         For {view.guestName}. Your scorecard goes to the recruiting team. Other interviewers’ scores are not shown here.
       </p>

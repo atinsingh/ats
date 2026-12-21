@@ -118,7 +118,7 @@ export function InterviewsBoard({
       {/* The booked week comes first; the time finder helps with the next one (outside review, packet 3). */}
       <Card asChild>
         <section aria-labelledby="week-title" className="flex flex-col gap-3 p-5 sm:p-6">
-          <h2 id="week-title" className="font-display text-[22px] leading-7">
+          <h2 id="week-title" className="text-section-title">
             This week
           </h2>
           {agenda.length === 0 ? (
@@ -171,7 +171,7 @@ export function InterviewsBoard({
                   </span>
                 ) : null}
               </div>
-              <h2 id="finder-title" className="font-display text-[22px] leading-7">
+              <h2 id="finder-title" className="text-section-title">
                 Find a time: {meeting.title}
               </h2>
               <p className="-mt-2 text-caption text-muted-foreground">
@@ -286,7 +286,7 @@ export function InterviewsBoard({
 
           <Card asChild>
             <section aria-labelledby="feedback-title" className="flex flex-col gap-3 p-5 sm:p-6">
-              <h2 id="feedback-title" className="font-display text-[22px] leading-7">
+              <h2 id="feedback-title" className="text-section-title">
                 Feedback: Tom B., round 1
               </h2>
               <p className="text-caption text-muted-foreground">

@@ -1,5 +1,6 @@
 'use client';
 
+import { SendLink } from '../SendLink';
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -114,7 +115,7 @@ export function InterviewRoom(props: Props) {
 
         <Card asChild>
           <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="scorecards-title">
-            <h2 id="scorecards-title" className="font-display text-lg">
+            <h2 id="scorecards-title" className="text-heading">
               Scorecards
             </h2>
             {panel.hiddenUntilYouSubmit ? (
@@ -283,7 +284,7 @@ function ScorecardForm({
         aria-labelledby="your-scorecard"
       >
         <div className="flex flex-col gap-1">
-          <h2 id="your-scorecard" className="font-display text-lg">
+          <h2 id="your-scorecard" className="text-heading">
             Your scorecard
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -431,7 +432,7 @@ function PanelCard({
     <Card asChild>
       <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="panel-title">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="panel-title" className="font-display text-lg">
+          <h2 id="panel-title" className="text-heading">
             Panel
           </h2>
           {!editing ? (
@@ -521,14 +522,13 @@ function GuestsCard({
   const [name, setName] = useState('');
   const [organization, setOrganization] = useState('');
   const [link, setLink] = useState<{ who: string; url: string } | null>(null);
-  const [copied, setCopied] = useState(false);
   const active = guests.filter((g) => !g.revokedAt);
 
   return (
     <Card asChild>
       <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="guests-title">
         <div className="flex flex-col gap-1">
-          <h2 id="guests-title" className="font-display text-lg">
+          <h2 id="guests-title" className="text-heading">
             Client interviewers
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -542,22 +542,11 @@ function GuestsCard({
               Link for {link.who}. It is shown once; copy it now.
               {!portalUrl ? ' Set NEXT_PUBLIC_JOB_PORTAL_URL to show the full address.' : ''}
             </p>
-            <code className="break-all text-caption">{link.url}</code>
-            <div>
-              <Button
-                variant="secondary"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(link.url);
-                    setCopied(true);
-                  } catch {
-                    setCopied(false);
-                  }
-                }}
-              >
-                {copied ? 'Copied' : 'Copy link'}
-              </Button>
-            </div>
+            <SendLink
+              url={link.url}
+              subject="Your interview scorecard"
+              message={`Hi ${link.who},\n\nHere is your scorecard for the interview. It takes a few minutes and no account is needed.`}
+            />
           </div>
         ) : null}
         {guests.length ? (
@@ -595,7 +584,6 @@ function GuestsCard({
               if (!name.trim()) return;
               const token = await onInvite(name.trim(), organization.trim());
               if (!token) return;
-              setCopied(false);
               setLink({ who: name.trim(), url: guestUrl(portalUrl ?? '', token) });
               setName('');
               setOrganization('');

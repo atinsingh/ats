@@ -38,22 +38,13 @@ import {
   type Client,
   type ClientStatus,
 } from '../../lib/clients/clients';
+import { Stat, StatStrip } from '../StatStrip';
 
 const STATUS_TONE: Record<ClientStatus, string> = {
   active: 'bg-success-soft text-success',
   dormant: 'bg-muted text-muted-foreground',
   prospect: 'bg-info-soft text-info',
 };
-
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <Card className="p-4">
-      <p className="text-caption text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-[28px] leading-9 tabular-nums">{value}</p>
-      {note ? <p className="text-caption text-muted-foreground">{note}</p> : null}
-    </Card>
-  );
-}
 
 export function ClientsBoard({
   clients,
@@ -91,7 +82,7 @@ export function ClientsBoard({
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <StatStrip>
         <Stat label="Clients" value={String(totals.clients)} note={`${totals.active} active`} />
         <Stat label="Open jobs" value={String(totals.openJobs)} />
         <Stat
@@ -104,7 +95,7 @@ export function ClientsBoard({
           value={String(totals.needsAttention)}
           note="MSA ending or gone quiet"
         />
-      </div>
+      </StatStrip>
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:max-w-xs">

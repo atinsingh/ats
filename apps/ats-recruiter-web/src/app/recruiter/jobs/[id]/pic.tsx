@@ -16,6 +16,7 @@ export function RequestedByPanel({
   tenantId,
   jobId,
   clientId,
+  clients,
   options,
   current,
   receivedAt,
@@ -24,6 +25,7 @@ export function RequestedByPanel({
   tenantId: string;
   jobId: string;
   clientId: string | null;
+  clients: PicOption[];
   options: PicOption[];
   current: { id: string; name: string; detail: string } | null;
   receivedAt: string | null;
@@ -34,15 +36,62 @@ export function RequestedByPanel({
     [apiBase, tenantId],
   );
   const [pick, setPick] = useState(current?.id ?? '');
+  const [clientPick, setClientPick] = useState(clientId ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function save(write: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await write();
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof JobocateHttpError ? e.message : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const clientName = clients.find((c) => c.id === clientId)?.label;
 
   return (
     <Card asChild>
       <section id="pic" aria-labelledby="pic-title" className="flex flex-col gap-3 p-5">
         <h2 id="pic-title" className="text-base font-semibold">
-          Requested by
+          Client
         </h2>
+        {/* Once a contact is recorded the client is settled; clear the contact to change it. */}
+        {current || !clients.length ? (
+          <p className="text-sm">{clientName ?? 'No client set'}</p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="client-select" className="sr-only">
+              Client this job is for
+            </label>
+            <select
+              id="client-select"
+              className="h-10 min-w-56 rounded-md border border-input bg-background px-3 text-sm"
+              value={clientPick}
+              onChange={(e) => setClientPick(e.target.value)}
+            >
+              {clientId ? null : <option value="">Choose a client</option>}
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              disabled={busy || !clientPick || clientPick === clientId}
+              onClick={() => save(() => client.jobs.update(jobId, { organizationId: clientPick }))}
+            >
+              {clientId ? 'Change client' : 'Save client'}
+            </Button>
+          </div>
+        )}
+        <h3 className="text-sm font-semibold">Requested by</h3>
         {current ? (
           <p className="text-sm">
             <span className="font-medium">{current.name}</span>
@@ -69,7 +118,7 @@ export function RequestedByPanel({
               value={pick}
               onChange={(e) => setPick(e.target.value)}
             >
-              <option value="">Choose a contact</option>
+              <option value="">{current ? 'Nobody recorded' : 'Choose a contact'}</option>
               {options.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.label}
@@ -78,19 +127,8 @@ export function RequestedByPanel({
             </select>
             <Button
               size="sm"
-              disabled={busy || !pick || pick === current?.id}
-              onClick={async () => {
-                setBusy(true);
-                setError(null);
-                try {
-                  await client.clients.setRequestedBy(jobId, pick);
-                  router.refresh();
-                } catch (e) {
-                  setError(e instanceof JobocateHttpError ? e.message : 'Could not save.');
-                } finally {
-                  setBusy(false);
-                }
-              }}
+              disabled={busy || pick === (current?.id ?? '')}
+              onClick={() => save(() => client.clients.setRequestedBy(jobId, pick || null))}
             >
               {current ? 'Change' : 'Save'}
             </Button>
@@ -106,7 +144,7 @@ export function RequestedByPanel({
                 , then pick one here.
               </>
             ) : (
-              'Link this job to a client first, then pick the contact who gave it.'
+              'Choose the client first, then the contact who gave this order.'
             )}
           </p>
         )}

@@ -37,9 +37,13 @@ export function toSubmittalRows(
   rows: readonly SubmittalRecord[],
   names: SubmittalNames,
   viewerUserId: string,
+  /** Stage and next interview by application id. */
+  stages: ReadonlyMap<string, { stage: string; bookedAt?: string }> = new Map(),
 ): Submittal[] {
   return rows.map((r) => ({
     id: r.id,
+    jobId: r.jobId,
+    passReason: r.passReason ?? undefined,
     candidate: names.candidates.get(r.candidateProfileId) ?? 'Candidate not found',
     job: names.jobs.get(r.jobId) ?? 'Job not found',
     client: r.clientId ? (names.clients.get(r.clientId) ?? 'Client not found') : 'No client set',
@@ -47,12 +51,20 @@ export function toSubmittalRows(
     status: STATUS[r.status] ?? 'awaiting-approval',
     billRate: r.billRate ?? undefined,
     ...(r.belowMarginFloor && r.margin != null
-      ? { block: { kind: 'margin' as const, detail: `Margin ${Math.round(r.margin * 1000) / 10}% is under your floor` } }
+      ? {
+          block: {
+            kind: 'margin' as const,
+            detail: `Margin ${Math.round(r.margin * 1000) / 10}% is under your floor`,
+          },
+        }
       : {}),
     submittedAt: r.submittedAt ?? undefined,
     lastClientActivityAt: r.lastClientActivityAt ?? undefined,
     latest: latestOf(r),
     owner: ownerLabel(r.ownerUserId, viewerUserId),
+    candidateId: r.candidateProfileId,
+    applicationId: r.applicationId,
+    ...stages.get(r.applicationId),
   }));
 }
 

@@ -9,6 +9,8 @@ import {
 import { checkJobOrder, orderCheckSummary } from '../../../../lib/jobs/order-quality';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { applyLink, employmentLabel, jobDate, remoteLabel } from '../../../../lib/jobs/display';
+import { JobFloor } from '../../../../components/home/Floor';
+import { floorFor } from '../../../../lib/live/loaders';
 import { ApplyLinkPanel } from './apply-link';
 import { JobActions } from './job-actions';
 import { RequestedByPanel, type PicOption } from './pic';
@@ -70,19 +72,29 @@ export default async function JobDetailPage({
   }
 
   const check = checkJobOrder(job);
+  const people = (await floorFor(cfg, [job], new Date()))?.[0] ?? null;
+  const written = [
+    { title: 'About', text: job.description },
+    { title: 'Responsibilities', text: job.responsibilities },
+    { title: 'Qualifications', text: job.qualifications },
+  ];
+  const missing = written.filter((w) => !w.text?.trim()).map((w) => w.title.toLowerCase());
 
   // Who gave this requisition (its PIC) and the client's contacts to choose from (IATS-259).
   // Extra: the page still shows when either call fails.
   let picOptions: PicOption[] = [];
   let pic: { id: string; name: string; detail: string } | null = null;
   let picReceivedAt: string | null = null;
+  let clients: PicOption[] = [];
   try {
-    const [by, contacts] = await Promise.all([
+    const [by, contacts, firmClients] = await Promise.all([
       client.clients.requestedBy(job.id).catch(() => null),
       job.organizationId
         ? client.clients.contacts(job.organizationId).catch(() => [])
         : Promise.resolve([]),
+      client.clients.list().catch(() => []),
     ]);
+    clients = firmClients.map((c) => ({ id: c.id, label: c.name }));
     picOptions = contacts
       .filter((c) => c.active)
       .map((c) => ({ id: c.id, label: `${c.fullName}${c.title ? `, ${c.title}` : ''}` }));
@@ -102,11 +114,16 @@ export default async function JobDetailPage({
   return (
     <RecruiterShell
       title={job.title}
-      subtitle={[job.department, composeLocation(job)].filter(Boolean).join(' · ')}
+      subtitle={[job.department, composeLocation(job), employmentLabel(job.employmentType)]
+        .filter(Boolean)
+        .join(', ')}
       actions={
         <>
           <Button asChild>
             <Link href={`/recruiter/jobs/${job.id}/vault`}>Find in your database</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href={`/recruiter/talent?job=${job.id}`}>Talent search</Link>
           </Button>
           <Button asChild variant="outline">
             <Link href={`/recruiter/jobs/${job.id}/applications`}>View applicants</Link>
@@ -125,34 +142,51 @@ export default async function JobDetailPage({
         </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          <Section title="About">{job.description ?? <Empty />}</Section>
-          <Section title="Responsibilities">{job.responsibilities ?? <Empty />}</Section>
-          <Section title="Qualifications">{job.qualifications ?? <Empty />}</Section>
-          {job.skills && job.skills.length > 0 ? (
-            <Card className="p-5">
-              <h2 className="text-base font-semibold">Skills</h2>
+      {people ? (
+        <div className="mb-6">
+          <JobFloor row={people} />
+        </div>
+      ) : null}
+
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <Card className="flex flex-col gap-6 p-6 sm:p-8 lg:col-span-2">
+          {job.skills?.length ? (
+            <section>
+              <h2 className="text-section-title">Skills</h2>
               <ul className="mt-3 flex flex-wrap gap-2">
                 {job.skills.map((s) => (
-                  <li
-                    key={s}
-                    className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground"
-                  >
+                  <li key={s} className="rounded-md bg-selected px-3 py-1 text-sm font-medium">
                     {s}
                   </li>
                 ))}
               </ul>
-            </Card>
+            </section>
           ) : null}
-        </div>
+          {written.map((w) =>
+            w.text?.trim() ? (
+              <section key={w.title}>
+                <h2 className="text-section-title">{w.title}</h2>
+                <p className="mt-2 max-w-prose whitespace-pre-wrap text-[15px] leading-6">
+                  {w.text}
+                </p>
+              </section>
+            ) : null,
+          )}
+          {missing.length ? (
+            <p className="text-small text-muted-foreground">
+              Not written yet: {missing.join(', ')}.
+            </p>
+          ) : null}
+        </Card>
 
-        <aside className="space-y-6">
+        {/* One sheet with rules between, not a stack of boxes. */}
+        <aside className="divide-y divide-border rounded-xl bg-card shadow-card [&>*]:rounded-none [&>*]:bg-transparent [&>*]:shadow-none">
           <RequestedByPanel
             apiBase={cfg.browser.job}
             tenantId={cfg.tenantId}
             jobId={job.id}
             clientId={job.organizationId ?? null}
+            clients={clients}
             options={picOptions}
             current={pic}
             receivedAt={picReceivedAt}
@@ -184,8 +218,6 @@ export default async function JobDetailPage({
           <Card className="p-5">
             <h2 className="text-base font-semibold">Details</h2>
             <dl className="mt-3 space-y-2 text-sm">
-              <Row label="Status" value={<StatusPill status={job.status} />} />
-              <Row label="Employment" value={employmentLabel(job.employmentType)} />
               <Row label="Remote" value={remoteLabel(job.remotePolicy)} />
               <Row
                 label="Salary"
@@ -203,7 +235,6 @@ export default async function JobDetailPage({
                     : '—'
                 }
               />
-              <Row label="Slug" value={job.slug ?? '—'} />
               <Row label="Published" value={jobDate(job.publishedAt, FIRM_TIME_ZONE)} />
             </dl>
           </Card>
@@ -218,21 +249,6 @@ export default async function JobDetailPage({
       </div>
     </RecruiterShell>
   );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <Card className="p-5">
-      <h2 className="text-base font-semibold">{title}</h2>
-      <div className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-        {children}
-      </div>
-    </Card>
-  );
-}
-
-function Empty() {
-  return <span className="text-muted-foreground">Not provided</span>;
 }
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {

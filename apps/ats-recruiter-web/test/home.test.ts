@@ -41,6 +41,8 @@ test('an empty queue is not an all-clear while something needs attention', () =>
   assert.equal(homeHeadline(0, 1), 'Your Review queue is clear. One thing needs your attention.');
   assert.equal(homeHeadline(0, 3), 'Your Review queue is clear. Three things need your attention.');
   assert.equal(homeHeadline(2, 5), 'Two decisions wait.');
+  assert.equal(homeHeadline(0, 2, 1), 'One client reply needs you.');
+  assert.equal(homeHeadline(1, 4, 3), 'Three client replies need you. One decision waits.');
 });
 
 test('decision summary counts urgent and blocked and picks the soonest', () => {

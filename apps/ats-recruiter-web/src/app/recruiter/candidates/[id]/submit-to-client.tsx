@@ -15,16 +15,24 @@ export function SubmitToClient({
   tenantId,
   applicationId,
   clients,
+  jobClientId,
 }: {
   apiBase: string;
   tenantId: string;
   applicationId: string;
   clients: Pick<ClientRecord, 'id' | 'name' | 'channel'>[];
+  /** The client this job is for, preselected. */
+  jobClientId?: string | null;
 }) {
   const router = useRouter();
   const ids = useId();
-  const client = useMemo(() => createJobocateClient({ baseUrl: apiBase, getTenantId: () => tenantId }), [apiBase, tenantId]);
-  const [clientId, setClientId] = useState(clients[0]?.id ?? '');
+  const client = useMemo(
+    () => createJobocateClient({ baseUrl: apiBase, getTenantId: () => tenantId }),
+    [apiBase, tenantId],
+  );
+  const [clientId, setClientId] = useState(
+    (clients.find((c) => c.id === jobClientId) ?? clients[0])?.id ?? '',
+  );
   const [channel, setChannel] = useState<string>(CHANNELS[0]);
   const [bill, setBill] = useState('');
   const [pay, setPay] = useState('');
@@ -36,7 +44,10 @@ export function SubmitToClient({
 
   const billRate = parseRate(bill);
   const payRate = parseRate(pay);
-  const note = marginNote(typeof billRate === 'number' ? billRate : null, typeof payRate === 'number' ? payRate : null);
+  const note = marginNote(
+    typeof billRate === 'number' ? billRate : null,
+    typeof payRate === 'number' ? payRate : null,
+  );
   const invalid = billRate === 'invalid' || payRate === 'invalid';
 
   async function submit(e: React.FormEvent) {
@@ -59,7 +70,8 @@ export function SubmitToClient({
       setDone(true);
       router.refresh();
     } catch (err) {
-      const r = err instanceof JobocateHttpError ? submitError(err.status, err.body) : submitError(0, '');
+      const r =
+        err instanceof JobocateHttpError ? submitError(err.status, err.body) : submitError(0, '');
       setError(r.message);
       if (r.needsResubmitConfirm) setAskConfirm(true);
     } finally {
@@ -88,7 +100,12 @@ export function SubmitToClient({
       <div className="grid gap-3 sm:grid-cols-2">
         <label htmlFor={`${ids}-client`} className="text-sm text-muted-foreground">
           Client
-          <select id={`${ids}-client`} className={field} value={clientId} onChange={(e) => setClientId(e.target.value)}>
+          <select
+            id={`${ids}-client`}
+            className={field}
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+          >
             {clients.length === 0 ? <option value="">No clients yet</option> : null}
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
@@ -99,7 +116,12 @@ export function SubmitToClient({
         </label>
         <label htmlFor={`${ids}-channel`} className="text-sm text-muted-foreground">
           How it goes to the client
-          <select id={`${ids}-channel`} className={field} value={channel} onChange={(e) => setChannel(e.target.value)}>
+          <select
+            id={`${ids}-channel`}
+            className={field}
+            value={channel}
+            onChange={(e) => setChannel(e.target.value)}
+          >
             {CHANNELS.map((c) => (
               <option key={c}>{c}</option>
             ))}
@@ -107,21 +129,48 @@ export function SubmitToClient({
         </label>
         <label htmlFor={`${ids}-bill`} className="text-sm text-muted-foreground">
           Bill rate ($/hr)
-          <input id={`${ids}-bill`} className={field} inputMode="decimal" value={bill} onChange={(e) => setBill(e.target.value)} aria-invalid={billRate === 'invalid'} />
+          <input
+            id={`${ids}-bill`}
+            className={field}
+            inputMode="decimal"
+            value={bill}
+            onChange={(e) => setBill(e.target.value)}
+            aria-invalid={billRate === 'invalid'}
+          />
         </label>
         <label htmlFor={`${ids}-pay`} className="text-sm text-muted-foreground">
           Pay rate ($/hr)
-          <input id={`${ids}-pay`} className={field} inputMode="decimal" value={pay} onChange={(e) => setPay(e.target.value)} aria-invalid={payRate === 'invalid'} />
+          <input
+            id={`${ids}-pay`}
+            className={field}
+            inputMode="decimal"
+            value={pay}
+            onChange={(e) => setPay(e.target.value)}
+            aria-invalid={payRate === 'invalid'}
+          />
         </label>
       </div>
       {note ? (
-        <p className={note.tone === 'ok' ? 'text-sm text-muted-foreground' : note.tone === 'warn' ? 'text-sm text-warning' : 'text-sm text-danger'}>
+        <p
+          className={
+            note.tone === 'ok'
+              ? 'text-sm text-muted-foreground'
+              : note.tone === 'warn'
+                ? 'text-sm text-warning'
+                : 'text-sm text-danger'
+          }
+        >
           {note.text}
         </p>
       ) : null}
       {askConfirm ? (
         <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-0.5" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={confirm}
+            onChange={(e) => setConfirm(e.target.checked)}
+          />
           I checked with the client and they want this person submitted again.
         </label>
       ) : null}
@@ -133,7 +182,7 @@ export function SubmitToClient({
       <button
         type="submit"
         disabled={busy || note?.tone === 'danger'}
-        className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
+        className="rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
       >
         {busy ? 'Saving…' : 'Save for approval'}
       </button>

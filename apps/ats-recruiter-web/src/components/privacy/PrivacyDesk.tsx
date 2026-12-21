@@ -243,7 +243,7 @@ export function PrivacyDesk({
       <Card asChild>
         <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="privacy-requests">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="privacy-requests" className="font-display text-[22px] leading-7">
+            <h2 id="privacy-requests" className="text-section-title">
               {showAll ? 'All requests' : 'Open requests'}
             </h2>
             <Button
@@ -284,7 +284,7 @@ export function PrivacyDesk({
 
       <Card asChild>
         <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="privacy-retention">
-          <h2 id="privacy-retention" className="font-display text-[22px] leading-7">
+          <h2 id="privacy-retention" className="text-section-title">
             Retention
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -513,7 +513,7 @@ function NewRequest({
   return (
     <Card asChild>
       <section className="flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="privacy-new">
-        <h2 id="privacy-new" className="font-display text-[22px] leading-7">
+        <h2 id="privacy-new" className="text-section-title">
           Log a request for {prefill.name}
         </h2>
         <div className="grid gap-3 sm:grid-cols-2">

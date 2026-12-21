@@ -51,7 +51,7 @@ export default async function ResumesPage() {
         </p>
         <Link
           href="/candidate/resumes/upload"
-          className="rounded-full bg-jobocate-coral px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-jobocate-coralHover"
+          className="rounded-full bg-jobocate-action px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-jobocate-actionHover"
         >
           Upload resume
         </Link>
@@ -84,7 +84,7 @@ export default async function ResumesPage() {
                 ) : null}
                 <Link
                   href={`/candidate/resumes/${r.id}`}
-                  className="text-sm font-medium text-jobocate-coral hover:underline"
+                  className="text-sm font-medium text-jobocate-action hover:underline"
                 >
                   View parsed fields
                 </Link>

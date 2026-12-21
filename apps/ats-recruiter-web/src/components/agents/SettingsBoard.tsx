@@ -172,7 +172,7 @@ function Panel({
     <Card asChild>
       <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4 p-5 sm:p-6">
         <div>
-          <h2 id={id} className="font-display text-[22px] leading-7">
+          <h2 id={id} className="text-section-title">
             {title}
           </h2>
           {hint ? <p className="text-caption text-muted-foreground">{hint}</p> : null}

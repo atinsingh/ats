@@ -1,34 +1,48 @@
 /**
- * Talent search logic: one search string per source, written from a job's parts, and the firm's
- * own database matches. External sources are copy-out only; Insyght never runs searches there.
+ * Talent search logic: what the recruiter typed as search parts, and one search string per outside
+ * source. The recruiter opens each one in their own account; Insyght never reads results there.
  * Pure and unit-tested (test/talent.test.ts).
  */
 
-export type Source = 'db' | 'linkedin' | 'xray' | 'indeed' | 'dice';
+export type Source = 'linkedin' | 'xray' | 'indeed' | 'dice';
 
 export const SOURCES: readonly { id: Source; label: string; note: string }[] = [
   {
-    id: 'db',
-    label: 'Your database',
-    note: 'Runs here, on people your firm already has. People placed now and anyone marked do not contact are always left out.',
-  },
-  {
     id: 'linkedin',
-    label: 'LinkedIn Recruiter',
-    note: 'Copy into LinkedIn Recruiter. Insyght never automates LinkedIn; you run the search there.',
+    label: 'LinkedIn',
+    note: 'Opens LinkedIn people search with these words, signed in as you. With a Recruiter seat, paste the copied search there instead.',
   },
   {
     id: 'xray',
-    label: 'Google X-ray',
-    note: 'Copy into Google. Public profiles only; open them yourself.',
+    label: 'Google',
+    note: 'Opens Google with these words, looking only at public LinkedIn profiles.',
   },
   {
     id: 'indeed',
     label: 'Indeed',
-    note: 'Copy into your Indeed Smart Sourcing seat. Contacts use your Indeed credits.',
+    note: 'Copies the search and opens Indeed’s resume search. Paste it there; you need your own Indeed seat.',
   },
-  { id: 'dice', label: 'Dice', note: 'Copy into Dice IntelliSearch with your Dice seat.' },
+  {
+    id: 'dice',
+    label: 'Dice',
+    note: 'Copies the search and opens Dice talent search. Paste it there; you need your own Dice seat.',
+  },
 ];
+
+/** Where a source's search opens. LinkedIn and Google take the words in the address. */
+export function openUrl(source: Source, search: string): string {
+  const q = encodeURIComponent(search);
+  switch (source) {
+    case 'linkedin':
+      return `https://www.linkedin.com/search/results/people/?keywords=${q}`;
+    case 'xray':
+      return `https://www.google.com/search?q=${q}`;
+    case 'indeed':
+      return 'https://resumes.indeed.com/';
+    case 'dice':
+      return 'https://www.dice.com/employer/talent/search';
+  }
+}
 
 export interface SearchParts {
   titles: string[];
@@ -36,10 +50,6 @@ export interface SearchParts {
   skills: string[][];
   exclude: string[];
   locations: string[];
-  /** Radius around the first location, for the database. */
-  radiusKm: number;
-  /** YYYY-MM-DD: available on or before, for the database. */
-  availableBy?: string;
 }
 
 /** Trims, drops stray quotes and blanks, and removes duplicates ignoring case. */
@@ -71,9 +81,6 @@ export function orGroup(terms: readonly string[]): string {
 
 const and = (parts: readonly string[]) => parts.filter(Boolean).join(' AND ');
 
-/** Always excluded from the database, whatever the parts say. */
-export const DB_ALWAYS_EXCLUDED = ['placed_active', 'do_not_contact'] as const;
-
 export function buildString(parts: SearchParts, source: Source): string {
   const titles = orGroup(parts.titles);
   const skills = parts.skills.map(orGroup).filter(Boolean);
@@ -81,24 +88,6 @@ export function buildString(parts: SearchParts, source: Source): string {
   const locations = cleanTerms(parts.locations);
 
   switch (source) {
-    case 'db': {
-      const core = and([
-        titles && `title:${titles.startsWith('(') ? titles : `(${titles})`}`,
-        ...skills.map((s) => `skill:${s}`),
-      ]);
-      const where = and([
-        locations[0] ? `location:within(${parts.radiusKm}km, "${locations[0]}")` : '',
-        parts.availableBy ? `available:<=${parts.availableBy}` : '',
-        exclude ? `NOT keyword:${exclude}` : '',
-      ]);
-      return [
-        core && `(${core})`,
-        where && `AND ${where}`,
-        `NOT status:(${DB_ALWAYS_EXCLUDED.join(' OR ')})`,
-      ]
-        .filter(Boolean)
-        .join('\n');
-    }
     case 'linkedin':
       return [and([titles, ...skills]), exclude && `NOT ${exclude}`].filter(Boolean).join(' ');
     case 'xray':
@@ -128,35 +117,32 @@ export function partsProblem(parts: SearchParts): string | null {
   return null;
 }
 
-export interface Match {
-  id: string;
-  name: string;
-  /** Must-haves found in the profile, out of the job's total. */
-  found: number;
-  of: number;
-  title: string;
-  /** YYYY-MM-DD, or empty when available now. */
-  available: string;
-  /** Shown instead of the date when set, e.g. "Not looking" or "Not stated". */
-  availableLabel?: string;
-  /** YYYY-MM-DD of the last contact, empty for never, or null when contact is not tracked. */
-  lastContact: string | null;
-  /** Channels the person agreed to be contacted on. Empty means none recorded. */
-  consent: string[];
-  shortlisted?: boolean;
+/** The search boxes exactly as typed. */
+export interface SearchText {
+  titles: string;
+  must: string;
+  exclude: string;
+  place: string;
 }
 
-/** Most must-haves first, then soonest available, then by name. */
-export function sortMatches(rows: readonly Match[]): Match[] {
-  return [...rows].sort(
-    (a, b) =>
-      b.found / b.of - a.found / a.of ||
-      (a.available || '0000').localeCompare(b.available || '0000') ||
-      a.name.localeCompare(b.name),
-  );
-}
+/** "java, spring boot or springboot": commas separate must-haves, "or" joins alternatives. */
+export const splitMust = (text: string): string[][] =>
+  text
+    .split(',')
+    .map((g) => cleanTerms(g.split(/\s+or\s+/i)))
+    .filter((g) => g.length);
 
-/** Adds ids to a shortlist without duplicates; shortlisting contacts nobody. */
-export function addToShortlist(current: readonly string[], ids: readonly string[]): string[] {
-  return [...new Set([...current, ...ids])];
-}
+/** A place keeps its comma ("Toronto, ON"), so several are separated by "or". */
+export const toParts = (t: SearchText): SearchParts => ({
+  titles: splitTerms(t.titles),
+  skills: splitMust(t.must),
+  exclude: splitTerms(t.exclude),
+  locations: cleanTerms(t.place.split(/\s+or\s+/i)),
+});
+
+export const toText = (p: SearchParts): SearchText => ({
+  titles: p.titles.join(', '),
+  must: p.skills.map((g) => g.join(' or ')).join(', '),
+  exclude: p.exclude.join(', '),
+  place: p.locations.join(' or '),
+});

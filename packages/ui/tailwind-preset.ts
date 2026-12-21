@@ -1,4 +1,4 @@
-import { control, density, duration, easing, fonts, radius, semanticNames } from './src/tokens.ts';
+import { control, density, duration, easing, fonts, radius, semanticNames, weight } from './src/tokens.ts';
 
 /**
  * Tailwind preset for every Insyght app. Use it with the stylesheet:
@@ -31,7 +31,6 @@ const preset = {
       colors,
       fontFamily: {
         sans: [fonts.sans],
-        display: [fonts.display],
         mono: [fonts.mono],
       },
       height: {
@@ -48,7 +47,8 @@ const preset = {
         'control-sm': `${control.sm}px`,
       },
       minWidth: { target: `${control.target}px` },
-      boxShadow: { card: 'var(--shadow-card)', raised: 'var(--shadow-raised)' },
+      boxShadow: { card: 'var(--shadow-card)', raised: 'var(--shadow-raised)', float: 'var(--shadow-float)' },
+      fontWeight: Object.fromEntries(Object.entries(weight).map(([k, v]) => [k, String(v)])),
       transitionDuration: {
         DEFAULT: `${duration.fast}ms`,
         fast: `${duration.fast}ms`,
@@ -64,6 +64,23 @@ const preset = {
         spring: easing.spring,
       },
       scale: { press: '0.98' },
+      // Overlays arrive from where they came from. Keyboard-driven surfaces stay still.
+      keyframes: {
+        'menu-in': { from: { opacity: '0', transform: 'scale(0.97)' } },
+        'sheet-in': { from: { transform: 'translateX(100%)' } },
+        'sheet-out': { to: { transform: 'translateX(100%)' } },
+        'fade-in': { from: { opacity: '0' } },
+        'fade-out': { to: { opacity: '0' } },
+        'pane-in': { from: { opacity: '0', transform: 'translateX(16px)' } },
+      },
+      animation: {
+        'menu-in': `menu-in ${duration.base}ms ${easing.out}`,
+        'sheet-in': `sheet-in ${duration.slow}ms ${easing.out}`,
+        'sheet-out': `sheet-out ${duration.base}ms ${easing.out} forwards`,
+        'fade-in': `fade-in ${duration.base}ms ${easing.out}`,
+        'fade-out': `fade-out ${duration.base}ms ${easing.out} forwards`,
+        'pane-in': `pane-in ${duration.slow}ms ${easing.out}`,
+      },
     },
   },
 };

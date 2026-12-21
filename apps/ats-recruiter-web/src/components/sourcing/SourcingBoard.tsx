@@ -144,7 +144,7 @@ export function SourcingBoard({
             <Badge variant="agent" className="self-start rounded-sm text-caption font-semibold">
               Drafted by the Client sourcing agent
             </Badge>
-            <h2 id="target-title" className="font-display text-[22px] leading-7">
+            <h2 id="target-title" className="text-section-title">
               {proposal.title}
             </h2>
             <p className="text-sm text-muted-foreground">{proposal.summary}</p>

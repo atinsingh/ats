@@ -130,7 +130,7 @@ export function AgentsBoard({
 
       <section aria-labelledby="employees-title" className="flex flex-col gap-3">
         <div>
-          <h2 id="employees-title" className="font-display text-[22px] leading-7">
+          <h2 id="employees-title" className="text-section-title">
             Your AI Employees
           </h2>
           <p className="text-caption text-muted-foreground">{EMPLOYEE_LIMIT}</p>
@@ -168,13 +168,13 @@ export function AgentsBoard({
                   <dl className="grid grid-cols-3 gap-3 text-sm">
                     <div>
                       <dt className="text-caption text-muted-foreground">Runs this week</dt>
-                      <dd className="font-display text-xl tabular-nums">{week.runs}</dd>
+                      <dd className="text-xl font-medium tabular-nums">{week.runs}</dd>
                     </div>
                     <div>
                       <dt className="text-caption text-muted-foreground">Failed</dt>
                       <dd
                         className={cn(
-                          'font-display text-xl tabular-nums',
+                          'text-xl font-medium tabular-nums',
                           week.failed > 0 && 'text-danger',
                         )}
                       >
@@ -183,7 +183,7 @@ export function AgentsBoard({
                     </div>
                     <div>
                       <dt className="text-caption text-muted-foreground">AI cost</dt>
-                      <dd className="font-display text-xl tabular-nums">
+                      <dd className="text-xl font-medium tabular-nums">
                         {formatCost(week.costCents)}
                       </dd>
                     </div>
@@ -323,7 +323,7 @@ export function AgentsBoard({
         <Card asChild>
           <section aria-labelledby="runs-title" className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
             <div>
-              <h2 id="runs-title" className="font-display text-[22px] leading-7">
+              <h2 id="runs-title" className="text-section-title">
                 {agent.name} runs
               </h2>
               <p className="text-caption text-muted-foreground">
@@ -398,7 +398,7 @@ export function AgentsBoard({
             aria-labelledby="agent-settings-title"
             className="flex min-w-0 flex-col gap-4 p-5 sm:p-6"
           >
-            <h2 id="agent-settings-title" className="font-display text-[22px] leading-7">
+            <h2 id="agent-settings-title" className="text-section-title">
               {agent.name} settings
             </h2>
 
@@ -511,7 +511,7 @@ function AutonomyPanel({ summary }: { summary: ReturnType<typeof autonomySummary
       <section aria-labelledby="autonomy-title" className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="autonomy-title" className="font-display text-[22px] leading-7">
+            <h2 id="autonomy-title" className="text-section-title">
               What your agents do without asking
             </h2>
             <p className="text-caption text-muted-foreground">
