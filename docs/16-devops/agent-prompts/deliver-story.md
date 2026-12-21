@@ -72,7 +72,8 @@ force-push), re-run preflight, and update the evidence section.
 
 ## Never
 
-Merge. Push to `main`. Force-push after review starts. Skip or weaken tests, lint, CI or coverage.
+Merge without being asked to, or past a missing check or approval. End with uncommitted or
+unpushed work you have not reported. Push to `main`. Force-push after review starts. Skip or weaken tests, lint, CI or coverage.
 Commit secrets or real candidate data. Touch production. Approve your own PR.
 
 ## Final report (to the human, and as a Jira comment)

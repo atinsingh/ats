@@ -29,7 +29,9 @@ One story has exactly one implementing agent at a time. The Jira label (`agent-c
 
 1. **Work only on a story branch.** Never commit to `main`, never push to someone else's branch.
 2. **One story = one branch = one PR.** Unrelated fixes become new Jira issues, not extra commits.
-3. **Never merge, deploy or release.** Merging is a human action after required approvals and green CI.
+3. **Never deploy or release, and never merge on your own initiative.** A human decides each merge,
+   after required approvals and green CI. **Leave nothing uncommitted or unmerged:** push finished
+   work, and say who or what an open PR is waiting on.
 4. **Never weaken the safety net.** Do not delete, skip, `@Disabled`, `xit`, `t.Skip` or loosen
    tests, lint rules, coverage thresholds, CI jobs, CODEOWNERS or branch protection to get green.
    If a check is wrong, open a separate issue and say so in the PR.
@@ -231,7 +233,8 @@ coverage is reported but not enforced.
 
 ## 10. Merge
 
-- **Who:** a human code owner. Never the implementing agent.
+- **Who:** a human code owner, or an agent the user has asked to merge that PR. An agent never
+  bypasses a required check or approval.
 - **How:** **squash merge** only. The squash commit title equals the PR title, and the body keeps
   the `Jira:` footer. Linear history on `main`.
 - **When:** all required checks are green, required approvals are present, no unresolved

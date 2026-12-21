@@ -32,8 +32,14 @@ others). Humans follow the same rules.
   `git config core.hooksPath .githooks` once per clone.
 - Open a draft PR using `.github/pull_request_template.md`. Run `scripts/agent/preflight.sh`
   before asking for review.
-- **Never** merge, deploy, release, force-push after review starts, or edit CI, CODEOWNERS or
-  branch protection.
+- **No uncommitted or unmerged work left behind.** Work is finished only when it is committed on
+  its story branch, pushed, and either merged or waiting on a named person or check. Commit as you
+  go. Before ending a session, run `git status`, then commit and push, or tell the user exactly
+  what is left and why. Do not start a new story while finished work is still uncommitted.
+- Merge a PR only when the user has asked you to merge it and every required check and approval is
+  in. **Never** bypass one, and never approve your own PR.
+- **Never** deploy, release, force-push after review starts, or edit CI, CODEOWNERS or branch
+  protection.
 - **Never** skip, delete or weaken tests, lint or coverage to get green.
 - **Never** commit secrets, `.env` files, real resumes or real candidate data.
 - Tenant identity comes only from trusted server-side auth, and every query, search, cache key,
