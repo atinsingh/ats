@@ -13,6 +13,7 @@ import {
 
 import { RecruiterShell } from '../../../../components/RecruiterShell';
 import { AddContact } from '../../../../components/accounts/AddContact';
+import { StepPanel } from '../../../../components/steps/StepPanel';
 import {
   accountActions,
   accountTotals,
@@ -28,7 +29,9 @@ import { toAccountContacts, toAccountOrders } from '../../../../lib/accounts/liv
 import { attention, CLIENT_STATUS_LABEL, type Client } from '../../../../lib/clients/clients';
 import { toClientRows } from '../../../../lib/clients/live';
 import { representativeClients } from '../../../../lib/clients/representative';
+import { localDay } from '../../../../lib/interviews/interviews';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
+import { loadStepsAbout } from '../../../../lib/steps/live';
 import { recruiterClient } from '../../../../lib/submittals/names';
 
 export const dynamic = 'force-dynamic';
@@ -46,6 +49,9 @@ const TONE_TEXT: Record<ActionTone, string> = {
 };
 
 const DAY = 86_400_000;
+
+/** Representative firm setting until firm settings exist. */
+const FIRM_TIME_ZONE = 'America/Toronto';
 
 interface Loaded {
   client: Client;
@@ -95,6 +101,7 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
     live: false,
   };
   const { client, contacts, orders, live } = loaded;
+  const steps = live ? await loadStepsAbout(cfg, 'CLIENT', id) : 'hidden';
   const people = contactSummaries(contacts, orders, now);
   const actions = accountActions(contacts, orders, now);
   const totals = accountTotals(orders);
@@ -143,6 +150,15 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
             </Card>
           ))}
         </div>
+
+        <StepPanel
+          apiBase={cfg.browser.application}
+          tenantId={cfg.tenantId}
+          subjectType="CLIENT"
+          subjectId={id}
+          steps={steps}
+          today={localDay(now, FIRM_TIME_ZONE)}
+        />
 
         <Card asChild>
           <section aria-labelledby="next-title" className="flex flex-col gap-3 p-5 sm:p-6">

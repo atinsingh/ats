@@ -1,5 +1,6 @@
 import { AgencyBoard } from '../../../components/agency/AgencyBoard';
 import { RecruiterShell } from '../../../components/RecruiterShell';
+import { HandOver } from '../../../components/steps/HandOver';
 import type { Desk, ManagerItem } from '../../../lib/agency/agency';
 import {
   duplicateItems,
@@ -16,6 +17,7 @@ import { loadColleagueNames } from '../../../lib/colleagues/names';
 import { localDay } from '../../../lib/interviews/interviews';
 import { readRecruiterConfig, type RecruiterConfig } from '../../../lib/recruiter-config';
 import { addDays } from '../../../lib/sequences/sequences';
+import { loadHandover } from '../../../lib/steps/live';
 import { loadSubmittalNames, recruiterClient } from '../../../lib/submittals/names';
 
 export const dynamic = 'force-dynamic';
@@ -59,12 +61,24 @@ export default async function AgencyPage() {
   // The page only reads and links.
   const cfg = await readRecruiterConfig();
   const today = localDay(new Date(), FIRM_TIME_ZONE);
-  const live = await loadAgency(cfg);
+  const admin = cfg.session?.roles.some((r) => r === 'TENANT_ADMIN' || r === 'SUPER_ADMIN') ?? true;
+  const [live, handover] = await Promise.all([loadAgency(cfg), loadHandover(cfg, admin)]);
 
   return (
     <RecruiterShell
       title="Agency view"
       subtitle="The firm's view across desks this week: how each desk is doing, the AI policy every desk works inside, and what needs a manager."
+      actions={
+        handover ? (
+          <HandOver
+            apiBase={cfg.browser.application}
+            tenantId={cfg.tenantId}
+            me={cfg.recruiterUserId}
+            from={handover.from}
+            to={handover.to}
+          />
+        ) : undefined
+      }
     >
       <AgencyBoard
         desks={live?.desks ?? representativeDesks()}

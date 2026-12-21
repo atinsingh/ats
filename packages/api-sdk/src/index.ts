@@ -290,6 +290,21 @@ export type SubmittalStatus =
   | 'CLIENT_PASSED'
   | 'WITHDRAWN';
 
+export type NextStepSubject = 'CANDIDATE' | 'CLIENT';
+
+/** What someone at the firm promised to do next, and by when (IATS-267). `dueOn` is YYYY-MM-DD. */
+export type NextStep = {
+  id: string;
+  subjectType: NextStepSubject;
+  subjectId: string;
+  body: string;
+  dueOn: string;
+  ownerUserId: string;
+  createdAt: string;
+  doneAt?: string | null;
+  doneBy?: string | null;
+};
+
 /** Why a client passed. NOT_SAID: they gave nothing to act on. */
 export type PassReason = 'SKILLS' | 'PAY' | 'LOCATION' | 'TIMING' | 'FIT' | 'NOT_SAID';
 
@@ -1121,6 +1136,44 @@ export function createJobocateClient(options: JobocateClientOptions) {
         request<PlacementRecord>(`/api/v1/placements/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           body: JSON.stringify(input),
+        }),
+    },
+    /** Next steps with a date. Recruiters and firm admins only. Nothing here contacts anyone. */
+    nextSteps: {
+      /** Open ones by date, then the five finished last. */
+      about: (subjectType: NextStepSubject, subjectId: string) =>
+        request<NextStep[]>(
+          `/api/v1/next-steps?${new URLSearchParams({ subjectType, subjectId }).toString()}`,
+        ),
+      /** Yours due by a day, oldest first, and how many come later. */
+      mine: (until: string) =>
+        request<{ due: NextStep[]; later: number }>(
+          `/api/v1/next-steps/mine?until=${encodeURIComponent(until)}`,
+        ),
+      holders: () => request<{ userId: string; openSteps: number }[]>(`/api/v1/next-steps/holders`),
+      add: (input: {
+        subjectType: NextStepSubject;
+        subjectId: string;
+        body: string;
+        dueOn: string;
+      }) =>
+        request<NextStep>(`/api/v1/next-steps`, { method: 'POST', body: JSON.stringify(input) }),
+      move: (id: string, dueOn: string) =>
+        request<NextStep>(`/api/v1/next-steps/${encodeURIComponent(id)}/move`, {
+          method: 'POST',
+          body: JSON.stringify({ dueOn }),
+        }),
+      done: (id: string) =>
+        request<NextStep>(`/api/v1/next-steps/${encodeURIComponent(id)}/done`, { method: 'POST' }),
+      reopen: (id: string) =>
+        request<NextStep>(`/api/v1/next-steps/${encodeURIComponent(id)}/reopen`, {
+          method: 'POST',
+        }),
+      /** Moves every open step. Yours, or anyone's for a firm admin. */
+      handOver: (fromUserId: string, toUserId: string) =>
+        request<{ moved: number }>(`/api/v1/next-steps/handover`, {
+          method: 'POST',
+          body: JSON.stringify({ fromUserId, toUserId }),
         }),
     },
     submittals: {

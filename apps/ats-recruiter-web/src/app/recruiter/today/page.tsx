@@ -5,6 +5,8 @@ import { Card, cn, RisingWords } from '@jobocate/ui';
 import { Floor } from '../../../components/home/Floor';
 import { ENTRANCE_COOKIE } from '../../../lib/home/entrance';
 import { SeenToday } from '../../../components/home/SeenToday';
+import { HandOver } from '../../../components/steps/HandOver';
+import { StepList } from '../../../components/steps/StepList';
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { disconnected, formatCost, formatRunTime } from '../../../lib/agents/agents';
 import {
@@ -44,6 +46,7 @@ import {
 } from '../../../lib/promise/promise';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 import { isBlocked } from '../../../lib/review/queue';
+import { loadHandover, loadMySteps } from '../../../lib/steps/live';
 import { representativeProposals } from '../../../lib/review/representative';
 import {
   candidateHref,
@@ -120,14 +123,17 @@ export default async function CommandCenterPage() {
   // It only links to the modules; every decision is still made in the Review queue.
   const cfg = await readRecruiterConfig();
   const now = new Date();
-  const [liveProposals, liveAgenda, liveSubmittals, livePlacements, floor] = await Promise.all([
-    loadLiveProposals(cfg),
-    loadAgenda(cfg),
-    loadSubmittals(cfg),
-    loadPlacements(cfg),
-    loadFloor(cfg, now),
-  ]);
   const today = localDay(now, FIRM_TIME_ZONE);
+  const [liveProposals, liveAgenda, liveSubmittals, livePlacements, floor, steps, handover] =
+    await Promise.all([
+      loadLiveProposals(cfg),
+      loadAgenda(cfg),
+      loadSubmittals(cfg),
+      loadPlacements(cfg),
+      loadFloor(cfg, now),
+      loadMySteps(cfg, today),
+      loadHandover(cfg, false),
+    ]);
   const days = businessDays(now, FIRM_TIME_ZONE, 5);
   const toIso = (day: string, time: string) => zonedToIso(day, time, FIRM_TIME_ZONE);
   const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
@@ -353,6 +359,50 @@ export default async function CommandCenterPage() {
               </div>
             ) : null}
           </section>
+          {steps === 'hidden' ? null : (
+            <Card asChild>
+              <section aria-labelledby="steps-title" className="flex flex-col gap-3 p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 id="steps-title" className="text-section-title">
+                    Your next steps
+                  </h2>
+                  {handover ? (
+                    <HandOver
+                      apiBase={cfg.browser.application}
+                      tenantId={cfg.tenantId}
+                      me={cfg.recruiterUserId}
+                      from={handover.from}
+                      to={handover.to}
+                    />
+                  ) : null}
+                </div>
+                {steps === 'failed' ? (
+                  <p className="text-sm text-warning">
+                    Your next steps could not be read just now, so something may be due. Reload to
+                    try again.
+                  </p>
+                ) : (
+                  <>
+                    <StepList
+                      apiBase={cfg.browser.application}
+                      tenantId={cfg.tenantId}
+                      steps={steps.due}
+                      today={today}
+                      linked
+                    />
+                    <p className="text-sm text-muted-foreground">
+                      {steps.due.length ? '' : 'Nothing due today. '}
+                      {steps.later
+                        ? `${steps.later} more after today.`
+                        : steps.due.length
+                          ? ''
+                          : 'Set a next step on any candidate or client and it shows here on the day.'}
+                    </p>
+                  </>
+                )}
+              </section>
+            </Card>
+          )}
           {floor?.length ? (
             <div className="stage stage-float rounded-xl p-5 sm:p-8">
               <Floor rows={floor} entrance={entrance} />

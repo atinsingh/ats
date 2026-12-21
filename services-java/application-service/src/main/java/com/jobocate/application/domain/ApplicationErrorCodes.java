@@ -29,6 +29,8 @@ public final class ApplicationErrorCodes {
     public static final String PLACEMENT_NOT_FOUND = "PLACEMENT_NOT_FOUND";
     public static final String PLACEMENT_DUPLICATE = "PLACEMENT_DUPLICATE";
     public static final String PLACEMENT_NOT_HIRED = "PLACEMENT_NOT_HIRED";
+    public static final String NEXT_STEP_FORBIDDEN = "NEXT_STEP_FORBIDDEN";
+    public static final String NEXT_STEP_NOT_FOUND = "NEXT_STEP_NOT_FOUND";
     public static final String SUBMITTAL_NOT_FOUND = "SUBMITTAL_NOT_FOUND";
     public static final String SUBMITTAL_DUPLICATE = "SUBMITTAL_DUPLICATE";
     public static final String SUBMITTAL_ALREADY_WITH_CLIENT = "SUBMITTAL_ALREADY_WITH_CLIENT";

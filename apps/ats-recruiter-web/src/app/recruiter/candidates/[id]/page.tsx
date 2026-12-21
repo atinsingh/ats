@@ -36,6 +36,9 @@ import {
 import { formatDate } from '../../../../lib/placements/placements';
 import { AnswerClient } from '../../../../components/submittals/AnswerClient';
 import { RecordReply } from '../../../../components/submittals/RecordReply';
+import { StepPanel } from '../../../../components/steps/StepPanel';
+import { localDay } from '../../../../lib/interviews/interviews';
+import { loadStepsAbout } from '../../../../lib/steps/live';
 import { RecordPlacement } from './record-placement';
 import { ApplicationStatusActions } from './status-actions';
 import { SubmitToClient } from './submit-to-client';
@@ -246,6 +249,7 @@ export default async function CandidateDetailPage({
     );
   }
 
+  const steps = await loadStepsAbout(cfg, 'CANDIDATE', candidate.id);
   return (
     <RecruiterShell
       title={candidate.fullName || 'Candidate'}
@@ -304,6 +308,14 @@ export default async function CandidateDetailPage({
       <div className="grid gap-6 items-start lg:grid-cols-[24rem_minmax(0,1fr)]">
         {/* Who they are and what to do, beside the resume you are reading. */}
         <div className="space-y-6">
+          <StepPanel
+            apiBase={cfg.browser.application}
+            tenantId={cfg.tenantId}
+            subjectType="CANDIDATE"
+            subjectId={candidate.id}
+            steps={steps}
+            today={localDay(new Date(), FIRM_TIME_ZONE)}
+          />
           <Card className="p-5">
             <h2 className="text-base font-semibold">Profile</h2>
             <dl className="mt-3 space-y-2 text-sm">

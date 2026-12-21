@@ -76,6 +76,11 @@ public class CandidateErasureService {
             }
         }
 
+        // A step can name the person or say why they are away, so finished ones go too (IATS-267).
+        jdbc.update(
+                "DELETE FROM next_steps WHERE tenant_id = :t AND subject_type = 'CANDIDATE' AND subject_id = :person",
+                new MapSqlParameterSource("t", tenantId).addValue("person", candidateId));
+
         if (!gone.isEmpty()) {
             MapSqlParameterSource g = new MapSqlParameterSource(p.getValues()).addValue("a", gone);
             // Background check orders hold no personal text, but they hang off the application (IATS-230).

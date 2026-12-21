@@ -28,6 +28,7 @@ test('a client says why they passed, and three silent passes ask for a call (IAT
     currencyCode: 'CAD',
   });
   await call(page, 'POST', `job/api/v1/jobs/${job.id}/publish`);
+  const applications: string[] = [];
   try {
     const people = (await call<{ id: string }[]>(page, 'GET', 'candidate/api/v1/candidates?limit=4')).slice(0, 4);
     const items: { submittalId: string; displayName: string }[] = [];
@@ -37,6 +38,7 @@ test('a client says why they passed, and three silent passes ask for a call (IAT
         candidateProfileId: p.id,
         source: 'IMPORT',
       });
+      applications.push(app.id);
       const sub = await call<{ id: string }>(page, 'POST', 'application/api/v1/submittals', {
         applicationId: app.id,
         clientId: client.id,
@@ -113,6 +115,10 @@ test('a client says why they passed, and three silent passes ask for a call (IAT
     await dialog.getByRole('button', { name: 'Save reply' }).click();
     await expect(row.getByText('Why: Pay or rate')).toBeVisible();
   } finally {
+    // Closed out, so these passes do not wait on the Today page.
+    for (const id of applications) {
+      await api(page, 'POST', `/api/svc/application/api/v1/applications/${id}/status`, { to: 'REJECTED' });
+    }
     await api(page, 'POST', `/api/svc/job/api/v1/jobs/${job.id}/close`);
   }
 });
