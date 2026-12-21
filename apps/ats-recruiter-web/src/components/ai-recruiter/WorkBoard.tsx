@@ -57,6 +57,14 @@ export function WorkBoard({
     }
   }
 
+  const clients = [
+    ...new Map(
+      orders.flatMap((o) => (o.clientId && o.clientName ? [[o.clientId, o.clientName]] : [])) as [
+        string,
+        string,
+      ][],
+    ),
+  ];
   const asking = orders.filter((o) => o.asks.length);
   const unclear = orders.flatMap((o) => (o.unclear ? [{ ...o, unclear: o.unclear }] : []));
   const finding = orders.filter((o) => o.order.skills.length);
@@ -261,6 +269,30 @@ export function WorkBoard({
               </Card>
             );
           })}
+        </section>
+      ) : null}
+
+      {clients.length ? (
+        <section aria-labelledby="weekly" className="flex flex-col gap-3">
+          <h2 id="weekly" className="text-section-title">
+            Weekly updates
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Each is written from what happened on that client&apos;s orders, ready to check and
+            send.
+          </p>
+          <ul className="flex flex-wrap gap-2">
+            {clients.map(([id, name]) => (
+              <li key={id}>
+                <Button asChild variant="outline">
+                  <Link href={`/recruiter/clients/${id}#weekly`}>
+                    {name}
+                    <span className="sr-only">: open the weekly update</span>
+                  </Link>
+                </Button>
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
     </div>

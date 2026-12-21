@@ -13,6 +13,7 @@ import {
 
 import { RecruiterShell } from '../../../../components/RecruiterShell';
 import { AddContact } from '../../../../components/accounts/AddContact';
+import { WeeklyUpdate } from '../../../../components/accounts/WeeklyUpdate';
 import { StepPanel } from '../../../../components/steps/StepPanel';
 import {
   accountActions,
@@ -32,7 +33,9 @@ import { representativeClients } from '../../../../lib/clients/representative';
 import { localDay } from '../../../../lib/interviews/interviews';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
 import { loadStepsAbout } from '../../../../lib/steps/live';
+import { idsToLookUp } from '../../../../lib/submittals/live';
 import { recruiterClient } from '../../../../lib/submittals/names';
+import { sentTo, weeklyUpdate } from '../../../../lib/updates/weekly';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,7 +61,11 @@ interface Loaded {
   contacts: AccountContact[];
   orders: AccountOrder[];
   live: boolean;
+  weekly: { draft: ReturnType<typeof weeklyUpdate>; failed: boolean };
 }
+
+/** shortcut: names the 60 newest people sent; a client with more reads "and 5 more". */
+const NAMES = 60;
 
 /** The live account, or null when job-service can't be reached or has no such client. */
 async function loadLive(id: string, now: Date): Promise<Loaded | null> {
@@ -73,14 +80,68 @@ async function loadLive(id: string, now: Date): Promise<Loaded | null> {
     ]);
     let submittals: Awaited<ReturnType<typeof jobsApi.submittals.list>> = [];
     let placements: Awaited<ReturnType<typeof jobsApi.placements.list>> = [];
+    let read = false;
     if (cfg.applicationServiceUrl) {
       const appApi = recruiterClient(cfg, cfg.applicationServiceUrl);
       [submittals, placements] = await Promise.all([
-        appApi.submittals.list({ limit: 500 }).catch(() => []),
+        appApi.submittals.list({ limit: 500 }).then(
+          (rows) => {
+            read = true;
+            return rows;
+          },
+          () => [],
+        ),
         appApi.placements.list(500).catch(() => []),
       ]);
     }
+    const main = contacts
+      .filter((c) => c.active)
+      .sort((a, b) => Number(b.primary) - Number(a.primary))[0];
+    // The list holds the newest orders only, so fetch any older one this client was sent people for.
+    const known = new Set(jobs.map((j) => j.id));
+    let missed = false;
+    const older = await Promise.all(
+      idsToLookUp(
+        sentTo(id, jobs, submittals)
+          .map((s) => s.jobId)
+          .filter((j) => !known.has(j)),
+        NAMES,
+      ).map((j) =>
+        jobsApi.jobs.get(j).catch(() => {
+          missed = true;
+          return null;
+        }),
+      ),
+    );
+    const allJobs = [...jobs, ...older.flatMap((j) => j ?? [])];
+    const names = new Map<string, string>();
+    if (cfg.candidateServiceUrl) {
+      const people = recruiterClient(cfg, cfg.candidateServiceUrl).recruiterCandidates;
+      await Promise.all(
+        idsToLookUp(
+          sentTo(id, allJobs, submittals).map((s) => s.candidateProfileId),
+          NAMES,
+        ).map(async (person) => {
+          const c = await people.get(person).catch(() => null);
+          if (c?.fullName) names.set(person, c.fullName);
+        }),
+      );
+    }
     return {
+      weekly: {
+        draft:
+          read && !missed
+            ? weeklyUpdate({
+                clientId: id,
+                contact: main?.fullName,
+                jobs: allJobs,
+                submittals,
+                names,
+                now,
+              })
+            : null,
+        failed: !read || missed,
+      },
       client: toClientRows([rec], cfg.recruiterUserId)[0]!,
       contacts: toAccountContacts(contacts),
       orders: toAccountOrders(id, jobs, contacts, submittals, placements, now),
@@ -99,8 +160,10 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
     client: representativeClients(now).find((c) => c.id === id) ?? representativeClients(now)[0]!,
     ...representativeAccount(now),
     live: false,
+    weekly: { draft: null, failed: false },
   };
-  const { client, contacts, orders, live } = loaded;
+  const { client, contacts, orders, live, weekly } = loaded;
+  const today = localDay(now, FIRM_TIME_ZONE);
   const steps = live ? await loadStepsAbout(cfg, 'CLIENT', id) : 'hidden';
   const people = contactSummaries(contacts, orders, now);
   const actions = accountActions(contacts, orders, now);
@@ -157,7 +220,22 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
           subjectType="CLIENT"
           subjectId={id}
           steps={steps}
-          today={localDay(now, FIRM_TIME_ZONE)}
+          today={today}
+        />
+        <WeeklyUpdate
+          key={weekly.draft?.body}
+          apiBase={cfg.browser.application}
+          tenantId={cfg.tenantId}
+          clientId={id}
+          to={
+            contacts
+              .filter((c) => c.active)
+              .sort((a, b) => Number(b.primary) - Number(a.primary))[0]?.email ?? null
+          }
+          draft={weekly.draft}
+          failed={weekly.failed}
+          today={today}
+          reminders={Array.isArray(steps) ? steps.filter((s) => !s.doneAt) : null}
         />
 
         <Card asChild>

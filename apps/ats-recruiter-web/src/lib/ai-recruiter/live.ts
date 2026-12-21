@@ -34,6 +34,7 @@ export type Found = { fit: FitResult; email: string | null; assignment: Assignme
 export type OrderWork = {
   jobId: string;
   order: Order;
+  clientId: string | null;
   clientName: string | null;
   onOrder: number;
   found: Found[];
@@ -133,6 +134,7 @@ export async function loadWork(
           : null,
         jobId: job.id,
         order,
+        clientId: job.organizationId ?? null,
         clientName: (job.organizationId && clientNames.get(job.organizationId)) || null,
         asks: checkJobOrder(job)
           .gaps.filter((g) => g.tone === 'fix')
