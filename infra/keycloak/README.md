@@ -36,3 +36,23 @@ In the admin console, open realm **insyght** and go to **Users**, then **Add use
 A hosted service refuses to start without `JOBOCATE_OIDC_ISSUER`, and the issuer must be https
 (see `HostedEnvironmentGuard`). Running Keycloak in production needs its own database, TLS,
 backups, upgrades and an admin password kept in a secret store. That is a separate story.
+
+## Sign-in look (IATS-269)
+
+The realm uses the `insyght` login theme in `themes/insyght/login`. It extends Keycloak's
+`keycloak.v2` theme and replaces only the page frame (`template.ftl`), the wording
+(`messages/messages_en.properties`) and the look (`resources/css/insyght.css`). Colours mirror
+`packages/ui/src/styles/tokens.css`; Inter is served from the theme (SIL OFL, see
+`resources/fonts/Inter-OFL.txt`), so the sign-in page makes no calls to font or CDN hosts.
+
+Company sign-in (Okta, Entra ID, Google Workspace; FR-2.8) is not configured. Once a realm has an
+identity provider, its button appears under "Or continue with your company login" without
+theme changes.
+
+Keycloak caches themes when it runs with `start`. After changing the theme, recreate the
+container (`docker compose ... up -d --force-recreate keycloak`). A plain restart keeps Keycloak's
+gzip copies in `/opt/keycloak/data/tmp/kc-gzip-cache` and serves the old CSS.
+
+An existing realm keeps its settings, because `--import-realm` only imports a realm on first
+start. To switch an existing local realm, set Login theme to `insyght` under Realm settings,
+then Themes, in the admin console.

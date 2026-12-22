@@ -1,0 +1,262 @@
+/*
+ * IATS-269 Insyght sign-in. Values mirror packages/ui/src/styles/tokens.css; keep them in step.
+ * Inter is served from this theme (no font CDN), licensed under the SIL OFL (fonts/Inter-OFL.txt).
+ */
+@font-face {
+  font-family: 'Inter';
+  src: url('../fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.insyght {
+  --ins-bg: 255 255 255;
+  --ins-fg: 23 25 28;
+  --ins-muted: 95 99 109;
+  --ins-border: 233 233 235;
+  --ins-input: 135 138 148;
+  --ins-mist: 242 242 243;
+  --ins-mist-line: 222 222 225;
+  --ins-card: 255 255 255;
+  --ins-primary: 23 25 28;
+  --ins-primary-fg: 255 255 255;
+  --ins-primary-hover: 47 50 55;
+  --ins-danger: 93 42 26;
+  --ins-danger-soft: 251 225 209;
+  --ins-ring: 23 25 28;
+  --ins-shadow: 0 0 0 1px rgba(4, 23, 43, 0.06);
+  --ins-radius-md: 12px;
+  --ins-radius-lg: 16px;
+  --ins-radius-xl: 24px;
+  --ins-control: 44px;
+  --ins-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --pf-v5-global--FontFamily--text: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pf-v5-global--FontFamily--heading: var(--pf-v5-global--FontFamily--text);
+  --pf-v5-global--FontFamily--sans-serif: var(--pf-v5-global--FontFamily--text);
+  --pf-v5-global--BackgroundColor--100: rgb(var(--ins-bg));
+  --pf-v5-global--Color--100: rgb(var(--ins-fg));
+  --pf-v5-global--link--Color: rgb(var(--ins-fg));
+  --pf-v5-global--link--Color--hover: rgb(var(--ins-fg));
+
+  margin: 0;
+  min-height: 100vh;
+  background: rgb(var(--ins-bg));
+  color: rgb(var(--ins-fg));
+  font-family: var(--pf-v5-global--FontFamily--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.pf-v5-theme-dark .insyght {
+  --ins-bg: 14 15 17;
+  --ins-fg: 250 250 251;
+  --ins-muted: 163 166 175;
+  --ins-border: 47 50 55;
+  --ins-input: 163 166 175;
+  --ins-mist: 36 39 43;
+  --ins-mist-line: 47 50 55;
+  --ins-card: 23 25 28;
+  --ins-primary: 250 250 251;
+  --ins-primary-fg: 14 15 17;
+  --ins-primary-hover: 222 222 225;
+  --ins-danger: 240 183 149;
+  --ins-danger-soft: 51 24 15;
+  --ins-ring: 250 250 251;
+  --ins-shadow: 0 0 0 1px #2f3237;
+}
+
+/* The v2 theme paints a photo behind every page; the stage replaces it. */
+.login-pf body.insyght { background: rgb(var(--ins-bg)); }
+.login-pf .insyght { color-scheme: light; }
+.pf-v5-theme-dark .insyght { color-scheme: dark; }
+
+/* Layout ---------------------------------------------------------------------------------- */
+.ins-shell { display: flex; min-height: 100vh; }
+.ins-left { flex: 1 1 50%; display: flex; flex-direction: column; padding: 40px 56px; min-width: 0; }
+.ins-form-wrap { margin: auto 0; width: 100%; max-width: 380px; padding: 48px 0; }
+.ins-stage {
+  flex: 1 1 50%; margin: 16px; border-radius: var(--ins-radius-xl); background: rgb(var(--ins-mist));
+  display: flex; flex-direction: column; justify-content: space-between; padding: 48px; overflow: hidden;
+}
+@media (max-width: 820px) {
+  .ins-stage { display: none; }
+  .ins-left { padding: 24px 20px; }
+  .ins-form-wrap { padding: 40px 0 24px; max-width: none; }
+}
+
+/* Brand ----------------------------------------------------------------------------------- */
+.ins-brand { display: flex; align-items: center; gap: 10px; }
+.ins-brand-name { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.pf-v5-theme-dark .ins-mark rect:first-child { fill: #2f3237; }
+
+/* Page header ----------------------------------------------------------------------------- */
+.insyght .ins-main { display: block; background: none; box-shadow: none; padding: 0; max-width: none; }
+.insyght .pf-v5-c-login__main-header { display: block; padding: 0; margin-bottom: 28px; }
+.insyght #kc-page-title {
+  font-size: 28px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; color: rgb(var(--ins-fg)); margin: 0;
+}
+.insyght .pf-v5-c-login__main-body { padding: 0; }
+.insyght .pf-v5-c-login__main-footer { padding: 0; }
+
+/* Form ------------------------------------------------------------------------------------ */
+.insyght .pf-v5-c-form { gap: 18px; }
+.insyght .pf-v5-c-form__group { gap: 8px; }
+.insyght .pf-v5-c-form__label, .insyght .pf-v5-c-form__label-text {
+  font-size: 14px; font-weight: 500; color: rgb(var(--ins-fg));
+}
+.insyght .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BorderRadius: var(--ins-radius-md);
+  --pf-v5-c-form-control--after--BorderBottomColor: transparent;
+  --pf-v5-c-form-control--hover--after--BorderBottomColor: transparent;
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: transparent;
+  --pf-v5-c-form-control--m-error--after--BorderBottomColor: transparent;
+  --pf-v5-c-form-control--before--BorderColor: rgb(var(--ins-input));
+  --pf-v5-c-form-control--BackgroundColor: rgb(var(--ins-card));
+  --pf-v5-c-form-control--Color: rgb(var(--ins-fg));
+  min-height: var(--ins-control);
+  border-radius: var(--ins-radius-md);
+  font-size: 15px;
+}
+.insyght .pf-v5-c-form-control::before { border: 1px solid rgb(var(--ins-input)); border-radius: var(--ins-radius-md); }
+.insyght .pf-v5-c-form-control::after { display: none; }
+.insyght .pf-v5-c-form-control > input {
+  min-height: calc(var(--ins-control) - 2px); padding: 0 14px; font-size: 15px; color: rgb(var(--ins-fg));
+  background: transparent; border-radius: var(--ins-radius-md); outline: none;
+}
+/* Autofill keeps the field's own colours instead of the browser's blue. */
+.insyght .pf-v5-c-form-control > input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 40px rgb(var(--ins-card)) inset;
+  -webkit-text-fill-color: rgb(var(--ins-fg));
+  caret-color: rgb(var(--ins-fg));
+}
+.insyght .pf-v5-c-form-control:focus-within { outline: 2px solid rgb(var(--ins-ring)); outline-offset: 2px; }
+.insyght .pf-v5-c-form-control.pf-m-error::before { border-color: rgb(var(--ins-danger)); border-width: 2px; }
+.insyght .pf-v5-c-form-control__icon.pf-m-status { color: rgb(var(--ins-danger)); }
+
+/* The password field and its show/hide button read as one control. */
+.insyght .pf-v5-c-input-group { position: relative; }
+.insyght .pf-v5-c-input-group .pf-v5-c-input-group__item.pf-m-fill .pf-v5-c-form-control > input { padding-right: 52px; }
+.insyght .pf-v5-c-input-group > .pf-v5-c-input-group__item:not(.pf-m-fill) { position: absolute; right: 4px; top: 4px; z-index: 2; }
+.insyght .pf-v5-c-button.pf-m-control {
+  --pf-v5-c-button--after--BorderColor: transparent;
+  --pf-v5-c-button--m-control--BackgroundColor: transparent;
+  --pf-v5-c-button--m-control--hover--BackgroundColor: rgb(var(--ins-mist));
+  --pf-v5-c-button--m-control--Color: rgb(var(--ins-muted));
+  width: 36px; height: 36px; border-radius: 10px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.insyght .pf-v5-c-button.pf-m-control::after { display: none; }
+.insyght .pf-v5-c-button.pf-m-control:focus-visible { outline: 2px solid rgb(var(--ins-ring)); outline-offset: 0; }
+
+/* Helper and error text. */
+.insyght .pf-v5-c-form__helper-text { margin-top: 2px; }
+.insyght .pf-v5-c-helper-text__item-text { font-size: 13px; color: rgb(var(--ins-muted)); }
+.insyght .pf-v5-c-helper-text__item-text.pf-m-error, .insyght .kc-feedback-text.pf-m-error { color: rgb(var(--ins-danger)); font-weight: 500; }
+.insyght .pf-v5-c-helper-text__item-text a,
+.insyght #kc-info a, .insyght #kc-form-options a, .insyght .ins-main a:not(.pf-v5-c-button) {
+  color: rgb(var(--ins-fg)); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(var(--ins-input));
+}
+.insyght .ins-main a:not(.pf-v5-c-button):hover { text-decoration-color: currentColor; }
+.insyght .ins-main a:focus-visible { outline: 2px solid rgb(var(--ins-ring)); outline-offset: 2px; border-radius: 4px; }
+
+/* Buttons --------------------------------------------------------------------------------- */
+.insyght .pf-v5-c-form__actions { margin: 6px 0 0; display: block; }
+.insyght .pf-v5-c-form__actions > .pf-v5-c-button { margin: 0; width: 100%; }
+.insyght .pf-v5-c-form__group-label, .insyght .pf-v5-c-form__group > .pf-v5-c-form__label { padding-bottom: 8px; }
+.insyght .pf-v5-c-button {
+  --pf-v5-c-button--BorderRadius: 999px;
+  font-family: inherit; font-size: 15px; font-weight: 500; min-height: 48px; border-radius: 999px;
+  transition: background-color 170ms var(--ins-ease);
+}
+.insyght .pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: rgb(var(--ins-primary));
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: rgb(var(--ins-primary-hover));
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: rgb(var(--ins-primary-hover));
+  --pf-v5-c-button--m-primary--active--BackgroundColor: rgb(var(--ins-primary-hover));
+  --pf-v5-c-button--m-primary--Color: rgb(var(--ins-primary-fg));
+  --pf-v5-c-button--m-primary--hover--Color: rgb(var(--ins-primary-fg));
+  --pf-v5-c-button--m-primary--focus--Color: rgb(var(--ins-primary-fg));
+  background: rgb(var(--ins-primary)); color: rgb(var(--ins-primary-fg));
+}
+.insyght .pf-v5-c-button.pf-m-secondary {
+  --pf-v5-c-button--m-secondary--Color: rgb(var(--ins-fg));
+  --pf-v5-c-button--m-secondary--hover--Color: rgb(var(--ins-fg));
+  --pf-v5-c-button--m-secondary--BackgroundColor: transparent;
+  --pf-v5-c-button--m-secondary--hover--BackgroundColor: rgb(var(--ins-mist));
+  --pf-v5-c-button--m-secondary--after--BorderColor: rgb(var(--ins-fg));
+  --pf-v5-c-button--m-secondary--hover--after--BorderColor: rgb(var(--ins-fg));
+}
+.insyght .pf-v5-c-button { --pf-v5-c-button--after--BorderRadius: 999px; }
+.insyght .pf-v5-c-button.pf-m-secondary::after { border-radius: 999px; }
+.insyght .pf-v5-c-form__actions > .pf-v5-c-button + .pf-v5-c-button { margin-top: 10px; }
+.insyght .pf-v5-c-button.pf-m-control::before, .insyght .pf-v5-c-input-group__item::before,
+.insyght .pf-v5-c-input-group__item::after { display: none; }
+.insyght #kc-info, .insyght .pf-v5-c-login__main-body > .pf-v5-c-form + div { color: rgb(var(--ins-muted)); }
+.insyght .pf-v5-c-button:focus-visible { outline: 2px solid rgb(var(--ins-ring)); outline-offset: 2px; }
+.insyght .pf-v5-c-button:disabled, .insyght .pf-v5-c-button.pf-m-disabled { opacity: 0.55; cursor: progress; }
+
+/* Alerts: blush paper with sienna ink, as in the app. ------------------------------------- */
+.insyght .pf-v5-c-alert {
+  --pf-v5-c-alert--BoxShadow: none;
+  --pf-v5-c-alert--BorderTopWidth: 0;
+  --pf-v5-c-alert--BackgroundColor: rgb(var(--ins-mist));
+  --pf-v5-c-alert__title--Color: rgb(var(--ins-fg));
+  border-radius: var(--ins-radius-md); padding: 12px 14px; margin-bottom: 20px;
+  background: rgb(var(--ins-mist)); box-shadow: none; border: 0;
+}
+.insyght .pf-v5-c-alert.pf-m-danger, .insyght .pf-v5-c-alert.pf-m-warning {
+  --pf-v5-c-alert--BackgroundColor: rgb(var(--ins-danger-soft));
+  --pf-v5-c-alert__title--Color: rgb(var(--ins-danger));
+  --pf-v5-c-alert__icon--Color: rgb(var(--ins-danger));
+  --pf-v5-c-alert--m-danger__title--Color: rgb(var(--ins-danger));
+  --pf-v5-c-alert--m-danger__icon--Color: rgb(var(--ins-danger));
+  --pf-v5-c-alert--m-warning__title--Color: rgb(var(--ins-danger));
+  --pf-v5-c-alert--m-warning__icon--Color: rgb(var(--ins-danger));
+  background: rgb(var(--ins-danger-soft));
+}
+.insyght .pf-v5-c-alert__title { font-size: 14px; font-weight: 500; line-height: 1.45; }
+
+/* Company login (identity providers). Shown only when the realm has one. ------------------ */
+.insyght .pf-v5-c-login__main-footer-band {
+  display: flex; align-items: center; gap: 12px; margin: 24px 0 16px; padding: 0; border: 0; background: none;
+  color: rgb(var(--ins-muted)); font-size: 13px;
+}
+.insyght .pf-v5-c-login__main-footer-band::before, .insyght .pf-v5-c-login__main-footer-band::after {
+  content: ''; flex: 1; height: 1px; background: rgb(var(--ins-border));
+}
+.insyght .pf-v5-c-login__main-footer-band-item { margin: 0; padding: 0; }
+.insyght .pf-v5-c-login__main-footer-links { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.insyght .pf-v5-c-login__main-footer-links-item-link {
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: var(--ins-control);
+  border: 1px solid rgb(var(--ins-fg)); border-radius: 999px; color: rgb(var(--ins-fg)); font-size: 15px; text-decoration: none;
+}
+.insyght .pf-v5-c-login__main-footer-links-item-link:hover { background: rgb(var(--ins-mist)); }
+.insyght .pf-v5-c-login__main-footer-links-item-link svg { width: 18px; height: 18px; fill: currentColor; }
+
+/* Fine print ------------------------------------------------------------------------------ */
+.ins-fine { margin: 0; font-size: 13px; line-height: 1.5; color: rgb(var(--ins-muted)); }
+
+/* The stage ------------------------------------------------------------------------------- */
+.ins-quote { margin: 0; max-width: 460px; font-size: 30px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
+.ins-quote span { color: rgb(var(--ins-muted)); font-weight: 500; }
+.ins-board { background: rgb(var(--ins-card)); border-radius: var(--ins-radius-lg); padding: 24px; box-shadow: var(--ins-shadow); }
+.ins-board-title { margin: 0 0 16px; font-size: 15px; font-weight: 600; }
+.ins-stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; font-size: 12px; color: rgb(var(--ins-muted)); }
+.ins-stages > div { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ins-fig { display: flex; gap: 6px; height: 44px; align-items: flex-end; }
+.ins-p { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.ins-p i { width: 12px; height: 12px; border-radius: 50%; background: rgb(var(--ins-fg)); }
+.ins-p b { width: 14px; height: 22px; border-radius: 7px; background: rgb(var(--ins-fg)); }
+.ins-p.ins-review i, .ins-p.ins-review b { background: rgb(var(--ins-danger-soft)); box-shadow: inset 0 0 0 2px rgb(var(--ins-danger)); }
+.ins-p.ins-quiet i, .ins-p.ins-quiet b { background: none; outline: 1.5px dashed rgb(var(--ins-input)); outline-offset: -1.5px; }
+.ins-board-note {
+  margin: 16px 0 0; padding: 12px 14px; border-radius: var(--ins-radius-md);
+  background: rgb(var(--ins-danger-soft)); color: rgb(var(--ins-danger)); font-size: 13px;
+}
+
+/* Motion: one quiet entrance; none when reduced motion is asked for. */
+@keyframes ins-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.ins-form-wrap { animation: ins-in 320ms var(--ins-ease) both; }
+.ins-board { animation: ins-in 420ms var(--ins-ease) 120ms both; }
+@media (prefers-reduced-motion: reduce) { .ins-form-wrap, .ins-board { animation: none; } }

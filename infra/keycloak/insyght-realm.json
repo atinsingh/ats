@@ -1,6 +1,7 @@
 {
   "realm": "insyght",
   "displayName": "Insyght",
+  "loginTheme": "insyght",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
