@@ -8,6 +8,7 @@ Documents in this folder describe **what** the platform should do, **for whom**,
 |------|---------|--------|
 | [`prd.md`](./prd.md) | Product outline: positioning, segments, the four pillars, backlog gaps, phases, success measures. | Draft for review |
 | [`market-and-competitive-research.md`](./market-and-competitive-research.md) | Sourced research (November 2026): ATS functions, competitors, job-board integration, AI hiring evidence and regulation. | Research input |
+| [`hiring-os-positioning-research.md`](./hiring-os-positioning-research.md) | Recruiter pain and hiring-OS positioning (December 2026): synthesis of three research runs, recommendation and PRD changes. Raw reports in [`research/2026-12/`](./research/2026-12/). | Research input |
 | [`functional-requirements.md`](./functional-requirements.md) | The full functional requirements document, organized by module, with acceptance criteria and MVP / post-MVP classification. | Authoritative |
 | `glossary.md` | Canonical product terms (Application vs Submission, Job vs Requisition, Recruiter vs Tenant Admin, etc.). | Planned |
 
