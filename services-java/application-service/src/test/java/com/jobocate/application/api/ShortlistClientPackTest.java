@@ -49,6 +49,7 @@ class ShortlistClientPackTest extends IntegrationTestBase {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
+    @Autowired com.jobocate.application.application.CandidateErasureService erasure;
 
     private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder req, UUID tenant) {
         return req.header(TENANT, tenant.toString()).header("X-Jobocate-User-Id", USER);
@@ -173,6 +174,36 @@ class ShortlistClientPackTest extends IntegrationTestBase {
                 .andExpect(status().isNoContent());
         lookup(token).andExpect(jsonPath("$.people[0].summary").value(containsString("J. O. prefers mornings")))
                 .andExpect(jsonPath("$.people[0].maskName").doesNotExist());
+    }
+
+    @Test
+    void erasingAPlacedPersonLeavesNothingOfThemOnAShortlist() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        TestClientSettings.DISPLAY.put(client, NameDisplay.INITIALS);
+        String sub = sentToClient(t, job, client);
+        UUID person = candidateOf(sub);
+        TestClientSettings.NAMES.put(person, "Dana Carter");
+        String token = made(t, pack(job, client, sub, "Danny", "Dana is great")).get("token").asText();
+        respond(token, sub, "INTERVIEW", "Tue after 2pm").andExpect(status().isOk());
+        // Placed, so the submittal itself is kept for the placement record.
+        db.update(
+                """
+                INSERT INTO placements (id, tenant_id, application_id, job_id, candidate_profile_id, start_date, end_date, bill_rate, pay_rate)
+                SELECT gen_random_uuid(), tenant_id, application_id, job_id, candidate_profile_id, current_date, current_date + 90, 95, 70
+                  FROM submittals WHERE id = ?::uuid
+                """, sub);
+
+        erasure.erase(t, person);
+
+        assertThat(db.queryForObject("SELECT count(*) FROM submittals WHERE id = ?::uuid", Long.class, sub)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM client_shortlist_items WHERE tenant_id = ?::uuid", Long.class, t.toString()))
+                .isZero();
+        assertThat(db.queryForObject("SELECT client_availability FROM submittals WHERE id = ?::uuid", String.class, sub)).isNull();
+        assertThat(db.queryForObject("SELECT latest_note FROM submittals WHERE id = ?::uuid", String.class, sub)).isNull();
+        assertThat(db.queryForObject("SELECT count(*) FROM next_steps WHERE tenant_id = ?::uuid", Long.class, t.toString())).isZero();
+        lookup(token).andExpect(status().isOk()).andExpect(jsonPath("$.people.length()").value(0));
     }
 
     @Test

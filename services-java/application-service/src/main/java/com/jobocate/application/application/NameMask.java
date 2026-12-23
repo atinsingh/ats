@@ -45,19 +45,27 @@ final class NameMask {
     /** A folded copy and, for each of its characters, the original range it came from. */
     private record Folded(String text, int[] from, int[] to) {}
 
+    /**
+     * Folds text in normalisation clusters: a starting character and the marks or Hangul vowel and
+     * final jamo after it. Each cluster is composed first (NFKC), so text that arrives decomposed
+     * (NFD) folds the same as composed text. Hangul syllables stay composed; everything else is
+     * folded. Every folded character remembers the original range of its cluster.
+     */
     private static Folded fold(String s) {
         StringBuilder out = new StringBuilder();
         List<int[]> map = new ArrayList<>();
         int i = 0;
         while (i < s.length()) {
-            int cp = s.codePointAt(i);
-            int n = Character.charCount(cp);
-            String piece = foldPiece(new String(Character.toChars(cp)));
+            int end = i + Character.charCount(s.codePointAt(i));
+            while (end < s.length() && continues(s.codePointAt(end))) end += Character.charCount(s.codePointAt(end));
+            String cluster = Normalizer.normalize(s.substring(i, end), Normalizer.Form.NFKC);
+            StringBuilder piece = new StringBuilder();
+            cluster.codePoints().forEach(cp -> piece.append(foldCodePoint(cp)));
             for (int k = 0; k < piece.length(); k++) {
                 out.append(piece.charAt(k));
-                map.add(new int[] {i, i + n});
+                map.add(new int[] {i, end});
             }
-            i += n;
+            i = end;
         }
         int[] from = new int[map.size()];
         int[] to = new int[map.size()];
@@ -68,22 +76,22 @@ final class NameMask {
         return new Folded(out.toString(), from, to);
     }
 
-    /**
-     * The words to mask for one shortlist item: the name on record and, if the recruiter typed a
-     * different one, that too. Both create and answer use this, so they always cover the same names.
-     */
-    static List<String> names(String onRecord, String typed) {
-        List<String> out = new ArrayList<>();
-        out.add(onRecord);
-        if (typed != null && !typed.isBlank() && !typed.equals(onRecord)) out.add(typed);
-        return out;
+    /** Belongs to the cluster before it: a combining mark, or a Hangul vowel or final jamo. */
+    private static boolean continues(int cp) {
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK
+                || (cp >= 0x1160 && cp <= 0x11FF) || (cp >= 0xD7B0 && cp <= 0xD7FF);
     }
 
-    private static String foldPiece(String piece) {
-        String k = Normalizer.normalize(piece, Normalizer.Form.NFKC);
-        // Hangul stays as composed syllables: NFD would split it into jamo, and runs of jamo would
-        // match inside other syllables.
-        if (k.codePoints().allMatch(cp -> UnicodeScript.of(cp) == UnicodeScript.HANGUL)) return k;
+    static String foldText(String s) {
+        return fold(s).text();
+    }
+
+    /** One composed code point: Hangul kept as it is, anything else folded. */
+    private static String foldCodePoint(int cp) {
+        if (UnicodeScript.of(cp) == UnicodeScript.HANGUL) return new String(Character.toChars(cp));
+        String k = new String(Character.toChars(cp));
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < k.length(); i++) {
             char c = k.charAt(i);
@@ -101,6 +109,17 @@ final class NameMask {
             latin.append(LATIN.getOrDefault(c, String.valueOf(c)));
         }
         return latin.toString();
+    }
+
+    /**
+     * The words to mask for one shortlist item: the name on record and, if the recruiter typed a
+     * different one, that too. Both create and answer use this, so they always cover the same names.
+     */
+    static List<String> names(String onRecord, String typed) {
+        List<String> out = new ArrayList<>();
+        out.add(onRecord);
+        if (typed != null && !typed.isBlank() && !typed.equals(onRecord)) out.add(typed);
+        return out;
     }
 
     private static boolean unspaced(String term) {
@@ -121,9 +140,7 @@ final class NameMask {
         Set<String> out = new LinkedHashSet<>();
         for (String name : names) {
             if (name == null) continue;
-            for (String word : name.trim().split("\\s+")) {
-                String w = foldPiece(word).replaceAll("[^\\p{L}\\p{N}'-]", "");
-                if (w.isEmpty()) continue;
+            for (String w : tokens(foldText(name))) {
                 List<String> candidates = new ArrayList<>();
                 candidates.add(w);
                 for (String part : w.split("['-]")) candidates.add(part);
@@ -144,6 +161,31 @@ final class NameMask {
             }
         }
         return new ArrayList<>(out);
+    }
+
+    /**
+     * Name words, split at spaces, brackets and other punctuation (apostrophes and hyphens stay), and
+     * where an unspaced script meets a spaced one: "김민수(Minsu)" is "김민수" and "minsu".
+     */
+    private static List<String> tokens(String folded) {
+        List<String> out = new ArrayList<>();
+        for (String word : folded.split("[^\\p{L}\\p{N}'-]+")) {
+            StringBuilder run = new StringBuilder();
+            Boolean was = null;
+            for (int k = 0; k < word.length(); ) {
+                int cp = word.codePointAt(k);
+                boolean un = UNSPACED.contains(UnicodeScript.of(cp));
+                if (was != null && un != was && run.length() > 0) {
+                    out.add(run.toString());
+                    run.setLength(0);
+                }
+                run.appendCodePoint(cp);
+                was = un;
+                k += Character.charCount(cp);
+            }
+            if (run.length() > 0) out.add(run.toString());
+        }
+        return out.stream().filter(t -> !t.replaceAll("['-]", "").isEmpty()).toList();
     }
 
     /** Refuses, with a reason, a name that cannot be taken out of text reliably. */
@@ -196,8 +238,10 @@ final class NameMask {
 
     /** "Dana Carter" is "D. C.": the first letter of the first and last word. */
     static String initials(String name) {
+        // Composed first, so a decomposed Hangul name gives its syllable, not its first jamo.
         List<String> parts = name == null ? List.of()
-                : List.of(name.trim().split("\\s+")).stream().filter(w -> !w.isEmpty()).toList();
+                : List.of(Normalizer.normalize(name, Normalizer.Form.NFC).trim().split("\\s+")).stream()
+                        .filter(w -> !w.isEmpty()).toList();
         if (parts.isEmpty()) return "";
         List<String> ends = parts.size() == 1 ? parts : List.of(parts.get(0), parts.get(parts.size() - 1));
         List<String> out = new ArrayList<>();

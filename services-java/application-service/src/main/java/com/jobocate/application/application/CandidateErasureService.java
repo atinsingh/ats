@@ -81,6 +81,14 @@ public class CandidateErasureService {
                 "DELETE FROM next_steps WHERE tenant_id = :t AND subject_type = 'CANDIDATE' AND subject_id = :person",
                 new MapSqlParameterSource("t", tenantId).addValue("person", candidateId));
 
+        // IATS-271: what a client was shown about the person on a shortlist link, and the name kept to
+        // mask it (mask_name), go in every case. A placement does not need the shortlist view of them.
+        jdbc.update(
+                """
+                DELETE FROM client_shortlist_items WHERE tenant_id = :t AND submittal_id IN
+                    (SELECT id FROM submittals WHERE tenant_id = :t AND candidate_profile_id = :c)
+                """, p);
+
         if (!gone.isEmpty()) {
             MapSqlParameterSource g = new MapSqlParameterSource(p.getValues()).addValue("a", gone);
             // Background check orders hold no personal text, but they hang off the application (IATS-230).
@@ -103,7 +111,8 @@ public class CandidateErasureService {
                     "UPDATE offers SET notes = NULL, declined_reason = NULL, updated_at = now() WHERE tenant_id = :t AND application_id IN (:a)",
                     k);
             jdbc.update(
-                    "UPDATE submittals SET latest_note = NULL, pass_reason = NULL, updated_at = now() WHERE tenant_id = :t AND application_id IN (:a)",
+                    "UPDATE submittals SET latest_note = NULL, pass_reason = NULL, client_availability = NULL, updated_at = now()"
+                            + " WHERE tenant_id = :t AND application_id IN (:a)",
                     k);
             // The written assessment is personal text; the decision and its dates stay (IATS-232).
             jdbc.update(

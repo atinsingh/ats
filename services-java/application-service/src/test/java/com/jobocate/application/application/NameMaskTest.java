@@ -56,6 +56,16 @@ class NameMaskTest {
     void koreanNamesAreMatchedBeforeParticlesAndOnTheirOwn() {
         assertThat(mask("김민수씨는 경력이 8년입니다. 민수가 월요일에 시작해요", "김민수"))
                 .isEqualTo("김.씨는 경력이 8년입니다. 김.가 월요일에 시작해요");
+        // Text that arrives decomposed (NFD jamo) is the same text.
+        String nfd = java.text.Normalizer.normalize("김민수씨와 민수가", java.text.Normalizer.Form.NFD);
+        assertThat(nfd).isNotEqualTo("김민수씨와 민수가");
+        assertThat(java.text.Normalizer.normalize(mask(nfd, "김민수"), java.text.Normalizer.Form.NFC))
+                .isEqualTo("김.씨와 김.가");
+        assertThat(mask("김민수씨", java.text.Normalizer.normalize("김민수", java.text.Normalizer.Form.NFD)))
+                .isEqualTo("김.씨");
+        // A name written in two scripts: each part is masked as its own script needs.
+        assertThat(mask("김민수(Minsu)는 Minsu 또는 민수, Minsuk is someone else", "김민수(Minsu)"))
+                .isEqualTo("김.(김.)는 김. 또는 김., Minsuk is someone else");
         // Other syllables are left alone: no partial match on jamo.
         assertThat(mask("김치를 좋아하는 민지", "김민수")).isEqualTo("김치를 좋아하는 민지");
     }
