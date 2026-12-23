@@ -349,7 +349,7 @@ public class SubmittalMailService {
     private void queue(MailDomainService.Signing signing, UUID messageRow, byte[] raw, List<String> to, boolean copy) {
         byte[] signed = DkimSigner.sign(raw, signing.domain(), signing.selector(), signing.key(), Instant.now());
         delivery.queue(signing.tenantId(), messageRow,
-                BOUNCES + "+" + verp.token(signing.tenantId(), messageRow) + "@" + signing.replyHost(), to, signed, copy);
+                BOUNCES + "+" + verp.token(signing.tenantId(), messageRow, copy) + "@" + signing.replyHost(), to, signed, copy);
     }
 
     private UUID record(UUID tenant, UUID threadId, UUID submittalId, String route, String messageId, String inReplyTo,

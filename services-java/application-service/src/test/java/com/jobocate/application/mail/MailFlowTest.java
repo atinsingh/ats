@@ -427,7 +427,15 @@ class MailFlowTest extends IntegrationTestBase {
         // Spoofs change nothing: a report to the plain bounces address, a delayed report, a forged token.
         String verp = TestMail.RELAYED.stream().filter(x -> x.recipients().contains("dana@client-firm.example"))
                 .findFirst().orElseThrow().envelopeFrom();
-        assertThat(verp).matches("bounces\\+[0-9a-f]{32}-[0-9a-f]{16}@reply\\." + java.util.regex.Pattern.quote(domain));
+        assertThat(verp).matches("bounces\\+[0-9a-f]{32}-c[0-9a-f]{16}@reply\\." + java.util.regex.Pattern.quote(domain));
+        // A bounce of the recruiter's copy leaves the client's email as it is.
+        String copyVerp = TestMail.RELAYED.stream().filter(x -> x.recipients().contains("sam@" + domain))
+                .findFirst().orElseThrow().envelopeFrom();
+        assertThat(copyVerp).contains("-k");
+        Map<String, Object> copyBounce = reply(copyVerp, "Mailbox full", false);
+        copyBounce.put("bounce", true);
+        copyBounce.put("dsnAction", "failed");
+        inbound(copyBounce).andExpect(status().isOk());
         Map<String, Object> plain = reply("bounces@reply." + domain, "Delivery failed", false);
         plain.put("bounce", true);
         plain.put("dsnAction", "failed");
@@ -437,7 +445,7 @@ class MailFlowTest extends IntegrationTestBase {
         delayed.put("dsnAction", "delayed");
         inbound(delayed).andExpect(status().isOk());
         assertThat(call(mvc.perform(as(get("/api/v1/submittals/{id}", s[0]), tenant))).get("mailDelivery").asText()).isEqualTo("SENT");
-        String forged = verp.replaceFirst("-[0-9a-f]{16}@", "-0000000000000000@");
+        String forged = verp.replaceFirst("-c[0-9a-f]{16}@", "-c0000000000000000@");
         assertThat(accepts(forged)).isFalse();
         // The real failed report to the message's own VERP address marks it bounced, and is closed itself.
         Map<String, Object> bounce = reply(verp, "Delivery failed", false);

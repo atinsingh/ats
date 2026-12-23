@@ -130,7 +130,7 @@ public class InboundMailService {
     public record Received(UUID id, String route, boolean duplicate) {}
 
     /** Where one recipient address lands. */
-    record Target(UUID tenant, String route, UUID threadId, UUID submittalId, String address, UUID bounceFor) {}
+    record Target(UUID tenant, String route, UUID threadId, UUID submittalId, String address, Verp.Bounced bounceFor) {}
 
     @Transactional(readOnly = true)
     public boolean accepts(String address) {
@@ -158,7 +158,7 @@ public class InboundMailService {
         if (SubmittalMailService.BOUNCES.equals(local)) return Optional.of(new Target(tenant, "REVIEW", null, null, a, null));
         // VERP: a delivery report names the exact message it is about, with a token only Insyght can make.
         if (local.startsWith(SubmittalMailService.BOUNCES + "+")) {
-            UUID about = verp.verify(tenant, local.substring(SubmittalMailService.BOUNCES.length() + 1));
+            Verp.Bounced about = verp.verify(tenant, local.substring(SubmittalMailService.BOUNCES.length() + 1));
             return about == null ? Optional.empty() : Optional.of(new Target(tenant, "REVIEW", null, null, a, about));
         }
         return senders.userByLocalPart(tenant, local).map(u -> new Target(tenant, "SENDER", null, null, a, null));
@@ -263,12 +263,15 @@ public class InboundMailService {
         if (propose) classify(tenant, id, header(in.subject(), 998), body);
         // Only a real "Action: failed" delivery report, sent to the VERP address of that very message,
         // marks it bounced. A visible Message-ID alone is never trusted.
-        if (in.bounce() && "failed".equals(in.dsnAction()) && best.bounceFor() != null) {
+        if (in.bounce() && "failed".equals(in.dsnAction()) && best.bounceFor() != null && best.bounceFor().copy()) {
+            // The recruiter's own copy bounced: it says nothing about the client's email.
+            log.info("bounce of a recruiter copy ignored tenant={}", tenant);
+        } else if (in.bounce() && "failed".equals(in.dsnAction()) && best.bounceFor() != null) {
             jdbc.update(
                     """
                     UPDATE mail_messages SET delivery_status = 'BOUNCED'
                      WHERE tenant_id = :t AND id = :m AND direction = 'OUTBOUND' AND route = 'OUTBOUND'
-                    """, new MapSqlParameterSource("t", tenant).addValue("m", best.bounceFor()));
+                    """, new MapSqlParameterSource("t", tenant).addValue("m", best.bounceFor().messageRow()));
         }
         log.info("inbound mail stored tenant={} route={} auto={} bounce={}", tenant, route, in.autoSubmitted(), in.bounce());
         return new Received(id, route, false);
