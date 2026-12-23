@@ -1,13 +1,17 @@
-// Package ratelimit bounds what one sending network can ask of the receiver: concurrent
-// connections, new connections per minute and messages per hour, plus a cap on all concurrent
-// connections. IPv4 addresses are counted one by one. IPv6 addresses are counted at /64 (one
-// host commonly holds a whole /64) and also at /56 and /48 with larger limits, so a sender that
-// spreads over many /64s of one allocation is still limited.
+// Package ratelimit implements the receiver's abuse limits. The model is described in the
+// service README ("Abuse limits: the model"); in short:
 //
-// Memory is bounded: at most MaxTracked entries are kept. Only idle entries that are not at a
-// limit can be evicted, oldest first, from an LRU list (O(1)). An entry at a limit waits in an
-// expiry heap until its window ends, so a throttled sender cannot evict its own throttle by
-// flooding new networks. If nothing can be evicted, new networks are refused.
+//   - Global caps: open connections. (Concurrent processing and the body byte budget are global
+//     caps held by smtpd; this package clamps each network's share of them.)
+//   - Every client is counted at network levels: IPv4 /32 and /24, IPv6 /64, /56 and /48. Wider
+//     levels multiply the per-network values by a factor, but a level's share of any global
+//     resource is clamped to a quarter of the global cap.
+//   - Failed recipients: one counter per level per hour with a ceiling (higher for networks that
+//     delivered valid mail in the last 7 days), checked before the recipient lookup.
+//   - Per-domain message counts only for domains the lookup has confirmed; other domains share
+//     one bucket, in a separate bounded table.
+//   - Tables are bounded. Idle entries not at a limit are evicted least recently used first
+//     (O(1)); held or busy entries are never evicted, and a newcomer is refused instead.
 package ratelimit
 
 import (
@@ -18,42 +22,81 @@ import (
 	"time"
 )
 
-// Limits are per network. Zero means no limit for that dimension.
+// GoodFor is how long a successful delivery earns a network the higher failure ceiling.
+const GoodFor = 7 * 24 * time.Hour
+
+// unconfirmedDomain is the single bucket for any recipient domain the lookup never confirmed.
+const unconfirmedDomain = "~unconfirmed"
+
+// Limits are the per-network values for the narrowest level (/32 or /64) and the global caps
+// used to clamp every level's share. Zero means no limit for that dimension.
 type Limits struct {
-	MaxConcurrent   int
+	MaxConcurrent   int // open connections per network
 	ConnsPerMinute  int
 	MessagesPerHour int
-	// MaxDataPerNetwork caps messages being received at once from one network.
-	MaxDataPerNetwork int
-	// FailedRcptsPerHour caps refused recipients per network per hour (directory harvesting).
-	FailedRcptsPerHour int
-	// MaxConnections caps concurrent connections from everyone together.
-	MaxConnections int
-	// IPv6Factor56 and IPv6Factor48 multiply the per-network limits for the /56 and /48 that
-	// hold a /64. Zero means the defaults, 4 and 16.
-	IPv6Factor56 int
-	IPv6Factor48 int
-	MaxTracked   int
+
+	MaxDataPerNetwork int // bodies in flight per network
+
+	FailedRcptsPerHour     int // ceiling
+	GoodFailedRcptsPerHour int // ceiling for networks that delivered valid mail recently
+
+	MessagesPerDomainPerHour int // per network per confirmed recipient domain
+
+	// Global caps; a level's share is clamped to a quarter of each.
+	MaxConnections    int
+	MaxConcurrentData int
+	DataByteBudget    int64
+
+	IPv4Factor24 int // default 4
+	IPv6Factor56 int // default 4
+	IPv6Factor48 int // default 16
+
+	MaxTracked       int // network table, default 100,000
+	MaxScoped        int // per-domain table, default 20,000
+	MaxGood          int // delivery history, default 50,000
+	MaxConfirmedDoms int // confirmed domain cache, default 10,000
 }
 
+// Share is the fraction of a global cap one network level may hold.
+const Share = 4
+
 type entry struct {
-	key        string
-	connLimit  int
-	concLimit  int
-	msgLimit   int
+	key    string
+	factor int
+
+	concLimit int
+	connLimit int
+	msgLimit  int
+	dataLimit int
+	byteLimit int64
+
 	active     int
 	connStart  time.Time
 	conns      int
 	msgStart   time.Time
 	msgs       int
-	failLimit  int
-	dataLimit  int
-	dataActive int
 	failStart  time.Time
 	fails      int
-	lru        *list.Element // set while idle and evictable
-	heapIdx    int           // >= 0 while idle and at a limit
+	dataActive int
+	bytes      int64
+
+	failCeil func() int // the entry's current failure ceiling
+
+	lru        *list.Element
+	heapIdx    int
 	throttleTo time.Time
+}
+
+// table is one bounded set of entries with the eviction rules.
+type table struct {
+	max     int
+	entries map[string]*entry
+	idle    *list.List
+	waiting expiryHeap
+}
+
+func newTable(max int) *table {
+	return &table{max: max, entries: map[string]*entry{}, idle: list.New()}
 }
 
 // Limiter is safe for concurrent use.
@@ -61,11 +104,12 @@ type Limiter struct {
 	lim Limits
 	now func() time.Time
 
-	mu       sync.Mutex
-	entries  map[string]*entry
-	idle     *list.List // of *entry, least recently used first
-	waiting  expiryHeap
-	inFlight int
+	mu        sync.Mutex
+	nets      *table
+	scoped    *table
+	good      *recency
+	confirmed *recency
+	inFlight  int
 }
 
 // New builds a limiter. now may be nil (time.Now).
@@ -73,21 +117,23 @@ func New(lim Limits, now func() time.Time) *Limiter {
 	if now == nil {
 		now = time.Now
 	}
-	if lim.MaxTracked <= 0 {
-		lim.MaxTracked = 100_000
+	def := func(v *int, d int) {
+		if *v <= 0 {
+			*v = d
+		}
 	}
-	if lim.IPv6Factor56 <= 0 {
-		lim.IPv6Factor56 = 4
+	def(&lim.IPv4Factor24, 4)
+	def(&lim.IPv6Factor56, 4)
+	def(&lim.IPv6Factor48, 16)
+	def(&lim.MaxTracked, 100_000)
+	def(&lim.MaxScoped, 20_000)
+	def(&lim.MaxGood, 50_000)
+	def(&lim.MaxConfirmedDoms, 10_000)
+	if lim.GoodFailedRcptsPerHour < lim.FailedRcptsPerHour {
+		lim.GoodFailedRcptsPerHour = lim.FailedRcptsPerHour
 	}
-	if lim.IPv6Factor48 <= 0 {
-		lim.IPv6Factor48 = 16
-	}
-	return &Limiter{lim: lim, now: now, entries: map[string]*entry{}, idle: list.New()}
-}
-
-// Key is the narrowest network an address is counted under.
-func Key(ip net.IP) string {
-	return levels(ip)[0].key
+	return &Limiter{lim: lim, now: now, nets: newTable(lim.MaxTracked), scoped: newTable(lim.MaxScoped),
+		good: newRecency(lim.MaxGood), confirmed: newRecency(lim.MaxConfirmedDoms)}
 }
 
 type level struct {
@@ -95,18 +141,60 @@ type level struct {
 	factor int
 }
 
-func levels(ip net.IP) []level {
+func (l *Limiter) levels(ip net.IP) []level {
 	if ip == nil {
 		return []level{{"unknown", 1}}
 	}
 	if v4 := ip.To4(); v4 != nil {
-		return []level{{v4.String(), 1}}
+		return []level{
+			{v4.String(), 1},
+			{v4.Mask(net.CIDRMask(24, 32)).String() + "/24", l.lim.IPv4Factor24},
+		}
 	}
 	return []level{
 		{ip.Mask(net.CIDRMask(64, 128)).String() + "/64", 1},
-		{ip.Mask(net.CIDRMask(56, 128)).String() + "/56", 0},
-		{ip.Mask(net.CIDRMask(48, 128)).String() + "/48", -1},
+		{ip.Mask(net.CIDRMask(56, 128)).String() + "/56", l.lim.IPv6Factor56},
+		{ip.Mask(net.CIDRMask(48, 128)).String() + "/48", l.lim.IPv6Factor48},
 	}
+}
+
+// Key is the narrowest network an address is counted under.
+func Key(ip net.IP) string {
+	if ip == nil {
+		return "unknown"
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
+func clamp(v, global int) int {
+	if global > 0 && v > global/Share {
+		return global / Share
+	}
+	return v
+}
+
+func (l *Limiter) newEntry(key string, f int, now time.Time) *entry {
+	e := &entry{
+		key: key, factor: f,
+		concLimit: clamp(l.lim.MaxConcurrent*f, l.lim.MaxConnections),
+		connLimit: l.lim.ConnsPerMinute * f,
+		msgLimit:  l.lim.MessagesPerHour * f,
+		dataLimit: clamp(l.lim.MaxDataPerNetwork*f, l.lim.MaxConcurrentData),
+		connStart: now, msgStart: now, failStart: now, heapIdx: -1,
+	}
+	if l.lim.DataByteBudget > 0 {
+		e.byteLimit = l.lim.DataByteBudget / Share
+	}
+	e.failCeil = func() int {
+		if l.good.recent(key, l.now(), GoodFor) {
+			return l.lim.GoodFailedRcptsPerHour * f
+		}
+		return l.lim.FailedRcptsPerHour * f
+	}
+	return e
 }
 
 // Reason says which limit refused.
@@ -120,53 +208,43 @@ const (
 	TooManyTotal  Reason = "total_connections"
 )
 
-func (l *Limiter) factor(f int) int {
-	switch f {
-	case 0:
-		return l.lim.IPv6Factor56
-	case -1:
-		return l.lim.IPv6Factor48
-	}
-	return 1
-}
-
-// lookup finds or creates the entries for ip. New entries sit in neither list until settled, so
-// creating one level can never evict another level of the same address.
-func (l *Limiter) lookup(ip net.IP, now time.Time) ([]*entry, Reason) {
-	return l.lookupScoped(ip, "", now)
-}
-
-// lookupScoped is lookup with the network keys suffixed by scope (e.g. a recipient domain), so
-// one network has separate counters per scope.
-func (l *Limiter) lookupScoped(ip net.IP, scope string, now time.Time) ([]*entry, Reason) {
-	lv := levels(ip)
+// lookup finds or creates the network entries for ip, detached from the eviction lists until
+// settled, so creating one level can never evict another level of the same address.
+func (l *Limiter) lookup(t *table, ip net.IP, suffix string, now time.Time) ([]*entry, Reason) {
+	lv := l.levels(ip)
 	out := make([]*entry, 0, len(lv))
 	for _, v := range lv {
-		if scope != "" {
-			v.key += "|" + scope
-		}
-		e, ok := l.entries[v.key]
+		key := v.key + suffix
+		e, ok := t.entries[key]
 		if !ok {
-			if len(l.entries) >= l.lim.MaxTracked && !l.evictOne(now) {
+			if len(t.entries) >= t.max && !t.evictOne(now) {
 				for _, made := range out {
-					l.settle(made, now)
+					t.settle(made, now)
 				}
 				return nil, TooMany
 			}
-			f := l.factor(v.factor)
-			e = &entry{key: v.key, connLimit: l.lim.ConnsPerMinute * f, concLimit: l.lim.MaxConcurrent * f,
-				msgLimit: l.lim.MessagesPerHour * f, failLimit: l.lim.FailedRcptsPerHour * f, dataLimit: l.lim.MaxDataPerNetwork * f,
-				connStart: now, msgStart: now, failStart: now, heapIdx: -1}
-			l.entries[v.key] = e
+			e = l.newEntry(key, v.factor, now)
+			t.entries[key] = e
 		}
-		l.detach(e)
+		t.detach(e)
 		out = append(out, e)
 	}
 	return out, OK
 }
 
-// OpenConn counts a new connection. When it returns OK the caller must call the release func
-// once the connection closes.
+func (t *table) settleAll(es []*entry, now time.Time) {
+	for _, e := range es {
+		t.settle(e, now)
+	}
+}
+
+func roll(start *time.Time, count *int, now time.Time, window time.Duration) {
+	if now.Sub(*start) >= window {
+		*start, *count = now, 0
+	}
+}
+
+// OpenConn counts a new connection; on OK the caller must call release when it closes.
 func (l *Limiter) OpenConn(ip net.IP) (func(), Reason) {
 	now := l.now()
 	l.mu.Lock()
@@ -174,19 +252,13 @@ func (l *Limiter) OpenConn(ip net.IP) (func(), Reason) {
 	if l.lim.MaxConnections > 0 && l.inFlight >= l.lim.MaxConnections {
 		return nil, TooManyTotal
 	}
-	es, r := l.lookup(ip, now)
+	es, r := l.lookup(l.nets, ip, "", now)
 	if r != OK {
 		return nil, r
 	}
-	defer func() {
-		for _, e := range es {
-			l.settle(e, now)
-		}
-	}()
+	defer l.nets.settleAll(es, now)
 	for _, e := range es {
-		if now.Sub(e.connStart) >= time.Minute {
-			e.connStart, e.conns = now, 0
-		}
+		roll(&e.connStart, &e.conns, now, time.Minute)
 		if e.concLimit > 0 && e.active >= e.concLimit {
 			return nil, TooConcurrent
 		}
@@ -199,20 +271,26 @@ func (l *Limiter) OpenConn(ip net.IP) (func(), Reason) {
 		e.active++
 	}
 	l.inFlight++
+	return l.releaser(es, func(e *entry) { e.active-- }, func() { l.inFlight-- }), OK
+}
+
+func (l *Limiter) releaser(es []*entry, undo func(*entry), global func()) func() {
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			at := l.now()
-			l.inFlight--
+			if global != nil {
+				global()
+			}
 			for _, e := range es {
-				e.active--
-				l.detach(e)
-				l.settle(e, at)
+				undo(e)
+				l.nets.detach(e)
+				l.nets.settle(e, at)
 			}
 		})
-	}, OK
+	}
 }
 
 // AllowMessage counts one message (at MAIL FROM). False means over the hourly limit.
@@ -220,19 +298,13 @@ func (l *Limiter) AllowMessage(ip net.IP) bool {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookup(ip, now)
+	es, r := l.lookup(l.nets, ip, "", now)
 	if r != OK {
 		return false
 	}
-	defer func() {
-		for _, e := range es {
-			l.settle(e, now)
-		}
-	}()
+	defer l.nets.settleAll(es, now)
 	for _, e := range es {
-		if now.Sub(e.msgStart) >= time.Hour {
-			e.msgStart, e.msgs = now, 0
-		}
+		roll(&e.msgStart, &e.msgs, now, time.Hour)
 		if e.msgLimit > 0 && e.msgs >= e.msgLimit {
 			return false
 		}
@@ -243,189 +315,255 @@ func (l *Limiter) AllowMessage(ip net.IP) bool {
 	return true
 }
 
-// FailedRcptsBlocked reports, without counting, whether a network is already over its hourly
-// limit of refused recipients for one recipient domain.
-func (l *Limiter) FailedRcptsBlocked(ip net.IP, rcptDomain string) bool {
+// RcptBlocked is checked before every recipient lookup: true when any level of the network is
+// at its failed-recipient ceiling for this hour. The caller then answers every RCPT alike.
+func (l *Limiter) RcptBlocked(ip net.IP) bool {
 	if l.lim.FailedRcptsPerHour <= 0 {
 		return false
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookupScoped(ip, "rcpt:"+rcptDomain, now)
+	es, r := l.lookup(l.nets, ip, "", now)
 	if r != OK {
 		return true
 	}
-	defer func() {
-		for _, e := range es {
-			l.settle(e, now)
-		}
-	}()
+	defer l.nets.settleAll(es, now)
 	for _, e := range es {
-		if now.Sub(e.failStart) < time.Hour && e.fails >= e.failLimit {
+		roll(&e.failStart, &e.fails, now, time.Hour)
+		if e.fails >= e.failCeil() {
 			return true
 		}
 	}
 	return false
 }
 
-// FailedRcpt counts one refused recipient for a recipient domain. It returns true when the
-// network has now reached its hourly limit for that domain.
-func (l *Limiter) FailedRcpt(ip net.IP, rcptDomain string) bool {
+// FailedRcpt counts one refused recipient at every level of the network.
+func (l *Limiter) FailedRcpt(ip net.IP) {
 	if l.lim.FailedRcptsPerHour <= 0 {
-		return false
+		return
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookupScoped(ip, "rcpt:"+rcptDomain, now)
+	es, r := l.lookup(l.nets, ip, "", now)
 	if r != OK {
-		return true
+		return
 	}
-	over := false
 	for _, e := range es {
-		if now.Sub(e.failStart) >= time.Hour {
-			e.failStart, e.fails = now, 0
-		}
+		roll(&e.failStart, &e.fails, now, time.Hour)
 		e.fails++
-		if e.fails >= e.failLimit {
-			over = true
-		}
-		l.settle(e, now)
 	}
-	return over
+	l.nets.settleAll(es, now)
 }
 
-// AcquireData takes one of the network's message-receiving slots. ok is false when the network
-// (at any of its levels) already has MaxDataPerNetwork messages in flight; otherwise release
-// must be called when the message is done.
-func (l *Limiter) AcquireData(ip net.IP) (release func(), ok bool) {
-	if l.lim.MaxDataPerNetwork <= 0 {
-		return func() {}, true
+// Delivered records that the network sent mail application-service accepted, earning it the
+// higher failure ceiling for GoodFor.
+func (l *Limiter) Delivered(ip net.IP) {
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, v := range l.levels(ip) {
+		l.good.touch(v.key, now)
+	}
+}
+
+// ConfirmDomain records a recipient domain the lookup has accepted (a verified reply subdomain).
+func (l *Limiter) ConfirmDomain(domain string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.confirmed.touch(domain, l.now())
+}
+
+// AllowDomainMessage counts one message from ip to a recipient domain. Only confirmed domains get
+// their own counter; every other domain shares one bucket. Counters live in the scoped table.
+func (l *Limiter) AllowDomainMessage(ip net.IP, domain string) bool {
+	if l.lim.MessagesPerDomainPerHour <= 0 {
+		return true
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookup(ip, now)
+	scope := unconfirmedDomain
+	if l.confirmed.has(domain) {
+		scope = domain
+	}
+	es, r := l.lookup(l.scoped, ip, "|"+scope, now)
+	if r != OK {
+		return false
+	}
+	defer l.scoped.settleAll(es, now)
+	for _, e := range es {
+		limit := l.lim.MessagesPerDomainPerHour * e.factor
+		roll(&e.msgStart, &e.msgs, now, time.Hour)
+		e.msgLimit = limit
+		if e.msgs >= limit {
+			return false
+		}
+	}
+	for _, e := range es {
+		e.msgs++
+	}
+	return true
+}
+
+// AcquireData takes one of the network's body slots (every level); release when done.
+func (l *Limiter) AcquireData(ip net.IP) (release func(), ok bool) {
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	es, r := l.lookup(l.nets, ip, "", now)
 	if r != OK {
 		return nil, false
 	}
 	for _, e := range es {
-		if e.dataActive >= e.dataLimit {
-			for _, x := range es {
-				l.settle(x, now)
-			}
+		if e.dataLimit > 0 && e.dataActive >= e.dataLimit {
+			l.nets.settleAll(es, now)
 			return nil, false
 		}
 	}
 	for _, e := range es {
 		e.dataActive++
-		l.settle(e, now)
 	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			l.mu.Lock()
-			defer l.mu.Unlock()
-			at := l.now()
-			for _, e := range es {
-				e.dataActive--
-				l.detach(e)
-				l.settle(e, at)
-			}
-		})
-	}, true
+	l.nets.settleAll(es, now)
+	return l.releaser(es, func(e *entry) { e.dataActive-- }, nil), true
 }
 
-// Tracked is the number of entries held (for tests and metrics).
+// TakeBytes reserves n body bytes against every level's share of the byte budget. The caller
+// must hold a slot from AcquireData and return the bytes with ReleaseBytes.
+func (l *Limiter) TakeBytes(ip net.IP, n int64) bool {
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	es, r := l.lookup(l.nets, ip, "", now)
+	if r != OK {
+		return false
+	}
+	defer l.nets.settleAll(es, now)
+	for _, e := range es {
+		if e.byteLimit > 0 && e.bytes+n > e.byteLimit {
+			return false
+		}
+	}
+	for _, e := range es {
+		e.bytes += n
+	}
+	return true
+}
+
+// ReleaseBytes returns bytes reserved with TakeBytes.
+func (l *Limiter) ReleaseBytes(ip net.IP, n int64) {
+	if n == 0 {
+		return
+	}
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, v := range l.levels(ip) {
+		if e, ok := l.nets.entries[v.key]; ok {
+			e.bytes -= n
+			if e.bytes < 0 {
+				e.bytes = 0
+			}
+			l.nets.detach(e)
+			l.nets.settle(e, now)
+		}
+	}
+}
+
+// Tracked, ScopedTracked and Has are for tests and metrics.
 func (l *Limiter) Tracked() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.entries)
+	return len(l.nets.entries)
 }
 
-// Has reports whether a network key is tracked (for tests).
+func (l *Limiter) ScopedTracked() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.scoped.entries)
+}
+
 func (l *Limiter) Has(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, ok := l.entries[key]
+	_, ok := l.nets.entries[key]
 	return ok
 }
 
-// heldUntil is when e may next be evicted, or zero when it may be evicted now. An entry is held
-// while it is at a limit in an active window, and while its live hourly message count is at
-// least half the limit: dropping it would hand a heavy sender a fresh count.
+// heldUntil is when e may next be evicted, or zero when it may be evicted now.
 func (e *entry) heldUntil(now time.Time) time.Time {
 	var until time.Time
-	if e.connLimit > 0 && e.conns >= e.connLimit && now.Sub(e.connStart) < time.Minute {
-		until = e.connStart.Add(time.Minute)
-	}
-	if e.msgLimit > 0 && 2*e.msgs >= e.msgLimit && now.Sub(e.msgStart) < time.Hour {
-		if t := e.msgStart.Add(time.Hour); t.After(until) {
+	later := func(t time.Time) {
+		if t.After(until) {
 			until = t
 		}
 	}
-	if e.failLimit > 0 && 2*e.fails >= e.failLimit && now.Sub(e.failStart) < time.Hour {
-		if t := e.failStart.Add(time.Hour); t.After(until) {
-			until = t
+	if e.connLimit > 0 && e.conns >= e.connLimit && now.Sub(e.connStart) < time.Minute {
+		later(e.connStart.Add(time.Minute))
+	}
+	if e.msgLimit > 0 && 2*e.msgs >= e.msgLimit && now.Sub(e.msgStart) < time.Hour {
+		later(e.msgStart.Add(time.Hour))
+	}
+	if e.fails > 0 && now.Sub(e.failStart) < time.Hour {
+		if c := e.failCeil(); c > 0 && 2*e.fails >= c {
+			later(e.failStart.Add(time.Hour))
 		}
 	}
 	return until
 }
 
-// expired is true when both windows have ended, so the entry holds no live count at all.
 func (e *entry) expired(now time.Time) bool {
 	return now.Sub(e.msgStart) >= time.Hour && now.Sub(e.connStart) >= time.Minute && now.Sub(e.failStart) >= time.Hour
 }
 
-func (l *Limiter) detach(e *entry) {
+func (t *table) detach(e *entry) {
 	if e.lru != nil {
-		l.idle.Remove(e.lru)
+		t.idle.Remove(e.lru)
 		e.lru = nil
 	}
 	if e.heapIdx >= 0 {
-		heap.Remove(&l.waiting, e.heapIdx)
+		heap.Remove(&t.waiting, e.heapIdx)
 	}
 }
 
-// settle files a detached entry: busy entries in no list, entries at a limit in the expiry heap,
-// the rest at the back of the idle LRU.
-func (l *Limiter) settle(e *entry, now time.Time) {
-	if e.active > 0 || e.dataActive > 0 {
+// settle files a detached entry: busy entries in no list, held entries in the expiry heap, the
+// rest at the back of the idle LRU.
+func (t *table) settle(e *entry, now time.Time) {
+	if e.active > 0 || e.dataActive > 0 || e.bytes > 0 {
 		return
 	}
 	if until := e.heldUntil(now); !until.IsZero() {
 		e.throttleTo = until
-		heap.Push(&l.waiting, e)
+		heap.Push(&t.waiting, e)
 		return
 	}
-	e.lru = l.idle.PushBack(e)
+	e.lru = t.idle.PushBack(e)
 }
 
-// evictOne frees one slot: held entries whose hold has ended rejoin the LRU (at the front only
-// when both their windows have ended, otherwise at the back by last use), then the least
-// recently used idle entry goes. False when every entry is busy or held.
-func (l *Limiter) evictOne(now time.Time) bool {
-	for l.waiting.Len() > 0 && !l.waiting[0].throttleTo.After(now) {
-		e := heap.Pop(&l.waiting).(*entry)
+// evictOne frees one slot. Held entries whose hold ended rejoin the LRU: at the front when all
+// their windows have ended, otherwise at the back. Then the least recently used idle entry goes.
+func (t *table) evictOne(now time.Time) bool {
+	for t.waiting.Len() > 0 && !t.waiting[0].throttleTo.After(now) {
+		e := heap.Pop(&t.waiting).(*entry)
 		if until := e.heldUntil(now); !until.IsZero() {
 			e.throttleTo = until
-			heap.Push(&l.waiting, e)
+			heap.Push(&t.waiting, e)
 			continue
 		}
 		if e.expired(now) {
-			e.lru = l.idle.PushFront(e)
+			e.lru = t.idle.PushFront(e)
 		} else {
-			e.lru = l.idle.PushBack(e)
+			e.lru = t.idle.PushBack(e)
 		}
 	}
-	front := l.idle.Front()
+	front := t.idle.Front()
 	if front == nil {
 		return false
 	}
-	e := l.idle.Remove(front).(*entry)
+	e := t.idle.Remove(front).(*entry)
 	e.lru = nil
-	delete(l.entries, e.key)
+	delete(t.entries, e.key)
 	return true
 }
 
@@ -450,8 +588,46 @@ func (h *expiryHeap) Pop() any {
 	return e
 }
 
-// Listener refuses connections over the limits with "421 4.7.0" and closes them before the SMTP
-// server sees them.
+// recency is a bounded set of keys with the time each was last touched (LRU eviction).
+type recency struct {
+	max   int
+	order *list.List // front = oldest
+	items map[string]*list.Element
+}
+
+type stamp struct {
+	key string
+	at  time.Time
+}
+
+func newRecency(max int) *recency {
+	return &recency{max: max, order: list.New(), items: map[string]*list.Element{}}
+}
+
+func (r *recency) touch(key string, now time.Time) {
+	if el, ok := r.items[key]; ok {
+		el.Value.(*stamp).at = now
+		r.order.MoveToBack(el)
+		return
+	}
+	if len(r.items) >= r.max {
+		oldest := r.order.Front()
+		r.order.Remove(oldest)
+		delete(r.items, oldest.Value.(*stamp).key)
+	}
+	r.items[key] = r.order.PushBack(&stamp{key: key, at: now})
+}
+
+func (r *recency) has(key string) bool {
+	_, ok := r.items[key]
+	return ok
+}
+
+func (r *recency) recent(key string, now time.Time, within time.Duration) bool {
+	el, ok := r.items[key]
+	return ok && now.Sub(el.Value.(*stamp).at) < within
+}
+
 type Listener struct {
 	net.Listener
 	Limiter  *Limiter

@@ -86,14 +86,29 @@ DKIM signature breaks. Locally, `docker compose` runs Mailpit on 1025 (SMTP) and
   3. Remove `JOBOCATE_MAIL_KEY_PREVIOUS` and redeploy. Send approvals in flight (15 minutes) fail
      and are previewed again.
 
+## Inbound abuse limits: the model
+
+1. Global caps: open connections (`INBOUND_MAX_CONNECTIONS`), messages being processed
+   (`INBOUND_MAX_CONCURRENT_DATA`) and body bytes in memory (`INBOUND_DATA_BYTE_BUDGET`).
+2. Every client is counted at IPv4 /32 and /24, IPv6 /64, /56 and /48; any level over refuses.
+   No level may hold more than a quarter of any global cap; start-up refuses settings that would.
+3. Failed recipients: one counter per network per hour, checked before the address is looked up.
+   At the ceiling (50, or 200 for networks that delivered valid mail in the last 7 days) every
+   RCPT gets the same 421 and the connection closes, so nothing about addresses leaks.
+4. Messages per network per recipient domain are counted only for reply subdomains already
+   confirmed; any other domain shares one bucket, in its own bounded table.
+5. Bodies are read under an absolute deadline (`INBOUND_DATA_DEADLINE`) before a processing slot
+   is taken, so slow senders cannot hold slots.
+6. All tables are bounded; entries at a limit or busy are never evicted, so a flood of new
+   addresses cannot reset anyone's counters.
+
 ## Real client addresses behind a load balancer
 
 Rate limits and logs need the client's own address. Either use a load balancer that preserves the
 source IP (for example a network load balancer in pass-through mode), or enable the PROXY protocol
 (v1 or v2) on the balancer and set `INBOUND_TRUSTED_PROXY_CIDRS` to the balancer's addresses. With it
 set, a balancer connection without a valid header is closed, and a PROXY header from anywhere else is
-refused. Limits: `INBOUND_MAX_CONN_PER_IP`, `INBOUND_CONN_PER_MINUTE`, `INBOUND_MSG_PER_HOUR`,
-`INBOUND_MAX_CONNECTIONS`, and the IPv6 /56 and /48 factors (see the service README).
+refused. Every limit and its environment variable is in the service README.
 
 ## Privacy and the data processing note
 

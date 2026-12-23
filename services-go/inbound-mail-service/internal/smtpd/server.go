@@ -56,9 +56,6 @@ type Config struct {
 	// DataByteBudget caps bytes of message bodies held in memory across all sessions (default
 	// 256 MB). A body that would exceed it gets 452 4.3.1.
 	DataByteBudget int64
-	// Tarpit is the delay before answering an unknown recipient from a network over its hourly
-	// failure limit (default 2s).
-	Tarpit time.Duration
 	// DataSlotWait is how long a received body waits for a processing slot before 452 (default 30s).
 	DataSlotWait time.Duration
 }
@@ -97,9 +94,6 @@ func New(cfg Config, deps Deps) *smtp.Server {
 	}
 	if cfg.DataSlotWait <= 0 {
 		cfg.DataSlotWait = 30 * time.Second
-	}
-	if cfg.Tarpit <= 0 {
-		cfg.Tarpit = 2 * time.Second
 	}
 	s := smtp.NewServer(&backend{cfg: cfg, deps: deps, data: make(chan struct{}, cfg.MaxConcurrentData),
 		budget: &byteBudget{max: cfg.DataByteBudget}})
@@ -141,19 +135,18 @@ type session struct {
 }
 
 var (
-	errNoSuchUser   = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 1, 1}, Message: "No such recipient here"}
-	errBadAddress   = &smtp.SMTPError{Code: 501, EnhancedCode: smtp.EnhancedCode{5, 1, 3}, Message: "Bad recipient address"}
-	errTempLookup   = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 4, 3}, Message: "Temporary lookup failure, try again later"}
-	errTempStore    = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 3, 0}, Message: "Temporary failure, try again later"}
-	errRejected     = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 7, 1}, Message: "Message refused"}
-	errMalformed    = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 6, 0}, Message: "Malformed message"}
-	errTooBig       = &smtp.SMTPError{Code: 552, EnhancedCode: smtp.EnhancedCode{5, 3, 4}, Message: "Message too big"}
-	errOtherDomain  = &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 5, 3}, Message: "Too many recipient domains, send separately"}
-	errMsgRate      = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 7, 1}, Message: "Too many messages from your network, try again later"}
-	errHungUp       = &smtp.SMTPError{Code: 421, EnhancedCode: smtp.EnhancedCode{4, 7, 0}, Message: "Too many invalid recipients, closing connection"}
-	errDataBusy     = &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 3, 1}, Message: "Too busy to accept a message now, try again later"}
-	errRcptTempFail = &smtp.SMTPError{Code: 450, EnhancedCode: smtp.EnhancedCode{4, 1, 1}, Message: "Recipient not available now, try again later"}
-	errNoRcpt       = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 5, 1}, Message: "No valid recipients"}
+	errNoSuchUser  = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 1, 1}, Message: "No such recipient here"}
+	errBadAddress  = &smtp.SMTPError{Code: 501, EnhancedCode: smtp.EnhancedCode{5, 1, 3}, Message: "Bad recipient address"}
+	errTempLookup  = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 4, 3}, Message: "Temporary lookup failure, try again later"}
+	errTempStore   = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 3, 0}, Message: "Temporary failure, try again later"}
+	errRejected    = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 7, 1}, Message: "Message refused"}
+	errMalformed   = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 6, 0}, Message: "Malformed message"}
+	errTooBig      = &smtp.SMTPError{Code: 552, EnhancedCode: smtp.EnhancedCode{5, 3, 4}, Message: "Message too big"}
+	errOtherDomain = &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 5, 3}, Message: "Too many recipient domains, send separately"}
+	errMsgRate     = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 7, 1}, Message: "Too many messages from your network, try again later"}
+	errHungUp      = &smtp.SMTPError{Code: 421, EnhancedCode: smtp.EnhancedCode{4, 7, 0}, Message: "Too many invalid recipients, closing connection"}
+	errDataBusy    = &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 3, 1}, Message: "Too busy to accept a message now, try again later"}
+	errNoRcpt      = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 5, 1}, Message: "No valid recipients"}
 )
 
 func (s *session) Mail(from string, _ *smtp.MailOptions) error {
@@ -193,33 +186,30 @@ func (s *session) hangUp() error {
 	return errHungUp
 }
 
-// refused handles one recipient the lookup did not confirm (or that did not parse). The session
-// is hung up after MaxFailedRcpt. The network's hourly count is kept per recipient domain: once
-// over it, unknown recipients for that domain are tarpitted and get a uniform temporary failure,
-// so a harvester learns nothing, while a shared relay's valid mail is still accepted.
-func (s *session) refused(rcptDomain string, err error) error {
+// refused counts a recipient the lookup did not confirm (or that did not parse) for the session
+// and the network. The session is hung up at MaxFailedRcpt.
+func (s *session) refused(err error) error {
 	s.failed++
+	if s.b.deps.Limiter != nil {
+		s.b.deps.Limiter.FailedRcpt(s.ip)
+	}
 	if s.failed >= s.b.cfg.MaxFailedRcpt {
 		s.b.deps.Log.Info("rcpt_harvest_disconnect", "network", ratelimit.Key(s.ip), "failed", s.failed)
 		return s.hangUp()
-	}
-	if s.b.deps.Limiter == nil {
-		return err
-	}
-	if s.b.deps.Limiter.FailedRcptsBlocked(s.ip, rcptDomain) {
-		time.Sleep(s.b.cfg.Tarpit)
-		return errRcptTempFail
-	}
-	if s.b.deps.Limiter.FailedRcpt(s.ip, rcptDomain) {
-		s.b.deps.Log.Info("rcpt_failure_limit", "network", ratelimit.Key(s.ip))
 	}
 	return err
 }
 
 func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
+	// Before anything else, so the answer cannot depend on whether the address exists: a network
+	// at its failed-recipient ceiling gets the same 421 for every recipient.
+	if s.b.deps.Limiter != nil && s.b.deps.Limiter.RcptBlocked(s.ip) {
+		s.b.deps.Log.Info("rcpt_ceiling_disconnect", "network", ratelimit.Key(s.ip))
+		return s.hangUp()
+	}
 	addr, ok := normalize(to)
 	if !ok {
-		return s.refused("", errBadAddress)
+		return s.refused(errBadAddress)
 	}
 	// One recipient domain (so one agency) per transaction: the sender retries the others
 	// separately, and a payload can never carry two tenants' recipients.
@@ -237,7 +227,10 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 	if !accept {
 		// Covers relay attempts too: any domain that is not a verified reply subdomain is unknown.
 		s.b.deps.Log.Info("rcpt_rejected", "rcpt", Mask(addr), "remote_ip", s.ip.String())
-		return s.refused(domainOf(addr), errNoSuchUser)
+		return s.refused(errNoSuchUser)
+	}
+	if s.b.deps.Limiter != nil {
+		s.b.deps.Limiter.ConfirmDomain(domainOf(addr))
 	}
 	for _, r := range s.rcpts {
 		if r == addr {
@@ -266,6 +259,12 @@ func (s *session) Data(r io.Reader) error {
 		return err
 	}
 	defer s.b.budget.release(int64(len(raw)))
+	if s.b.deps.Limiter != nil {
+		defer s.b.deps.Limiter.ReleaseBytes(s.ip, int64(len(raw)))
+		if !s.b.deps.Limiter.AllowDomainMessage(s.ip, domainOf(s.rcpts[0])) {
+			return errMsgRate
+		}
+	}
 	// Only parsing, the auth checks and the hand-off use a shared slot; the body is already here.
 	wait := time.NewTimer(s.b.cfg.DataSlotWait)
 	defer wait.Stop()
@@ -290,6 +289,9 @@ func (s *session) Data(r io.Reader) error {
 	stored, err := s.b.deps.Deliverer.Deliver(ctx, payload)
 	switch {
 	case err == nil:
+		if s.b.deps.Limiter != nil {
+			s.b.deps.Limiter.Delivered(s.ip) // earns the higher failed-recipient ceiling
+		}
 		s.b.deps.Log.Info("mail_stored", "id", stored.ID, "route", stored.Route, "duplicate", stored.Duplicate,
 			"rcpts", len(s.rcpts), "bytes", len(raw), "spf", auth.SPF, "dkim", auth.DKIM, "dmarc", auth.DMARC,
 			"auto", payload.AutoSubmitted, "bounce", payload.Bounce)
@@ -323,12 +325,20 @@ func (s *session) readBody(r io.Reader) ([]byte, error) {
 		if n > 0 {
 			if int64(len(buf)+n) > s.b.cfg.MaxBytes {
 				s.b.budget.release(held)
+				s.releaseNetBytes(held)
 				_, _ = io.Copy(io.Discard, r)
 				return nil, errTooBig
 			}
 			if !s.b.budget.take(int64(n)) {
 				s.b.budget.release(held)
+				s.releaseNetBytes(held)
 				s.b.deps.Log.Warn("data_byte_budget_full")
+				return nil, errDataBusy
+			}
+			if s.b.deps.Limiter != nil && !s.b.deps.Limiter.TakeBytes(s.ip, int64(n)) {
+				s.b.budget.release(held + int64(n))
+				s.releaseNetBytes(held)
+				s.b.deps.Log.Info("data_network_bytes_full", "network", ratelimit.Key(s.ip))
 				return nil, errDataBusy
 			}
 			held += int64(n)
@@ -339,6 +349,7 @@ func (s *session) readBody(r io.Reader) ([]byte, error) {
 		}
 		if err != nil {
 			s.b.budget.release(held)
+			s.releaseNetBytes(held)
 			if expired.Load() {
 				s.b.deps.Log.Info("data_deadline_closed", "network", ratelimit.Key(s.ip))
 				return nil, errTempStore
@@ -348,6 +359,12 @@ func (s *session) readBody(r io.Reader) ([]byte, error) {
 			}
 			return nil, errTempStore
 		}
+	}
+}
+
+func (s *session) releaseNetBytes(n int64) {
+	if s.b.deps.Limiter != nil {
+		s.b.deps.Limiter.ReleaseBytes(s.ip, n)
 	}
 }
 

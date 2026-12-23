@@ -265,26 +265,26 @@ func TestCyclingConnectionThrottleCannotResetMessageCount(t *testing.T) {
 	}
 }
 
+// Each IPv4 address below sits in its own /24, so it has two entries (/32 and /24).
 func TestEntryBelowHalfLimitMayBeEvictedButHeavyOneIsKept(t *testing.T) {
 	c := newClock()
-	l := New(Limits{MessagesPerHour: 10, MaxTracked: 2}, c.now)
-	light, heavy := net.ParseIP("192.0.2.1"), net.ParseIP("192.0.2.2")
+	l := New(Limits{MessagesPerHour: 10, MaxTracked: 4}, c.now)
+	light, heavy := net.ParseIP("10.1.0.1"), net.ParseIP("10.2.0.1")
 	l.AllowMessage(light)
 	for i := 0; i < 5; i++ {
 		l.AllowMessage(heavy)
 	}
 	c.t = c.t.Add(time.Minute)
-	if !l.AllowMessage(net.ParseIP("192.0.2.3")) {
-		t.Fatal("light entry not evictable")
+	if !l.AllowMessage(net.ParseIP("10.3.0.1")) {
+		t.Fatal("light entries not evictable")
 	}
-	if l.Has("192.0.2.1") || !l.Has("192.0.2.2") {
+	if l.Has("10.1.0.1") || !l.Has("10.2.0.1") {
 		t.Fatal("wrong entry evicted")
 	}
-	// More newcomers evict each other, never the heavy entry, and its count stays.
 	for i := 4; i < 20; i++ {
-		l.AllowMessage(net.IPv4(192, 0, 2, byte(i)))
+		l.AllowMessage(net.IPv4(10, byte(i), 0, 1))
 	}
-	if !l.Has("192.0.2.2") {
+	if !l.Has("10.2.0.1") {
 		t.Fatal("a held heavy entry was evicted to make room")
 	}
 	for i := 0; i < 5; i++ {
@@ -297,56 +297,122 @@ func TestEntryBelowHalfLimitMayBeEvictedButHeavyOneIsKept(t *testing.T) {
 
 func TestExpiredHeldEntryRejoinsAtFrontOthersAtBack(t *testing.T) {
 	c := newClock()
-	l := New(Limits{ConnsPerMinute: 1, MessagesPerHour: 100, MaxTracked: 3}, c.now)
-	a, b := net.ParseIP("192.0.2.10"), net.ParseIP("192.0.2.11")
-	rel, _ := l.OpenConn(a) // a: at its per-minute limit, held one minute
+	l := New(Limits{ConnsPerMinute: 1, MessagesPerHour: 100, MaxTracked: 6, IPv4Factor24: 1}, c.now)
+	a, b := net.ParseIP("10.1.0.1"), net.ParseIP("10.2.0.1")
+	rel, _ := l.OpenConn(a) // a (and its /24): at the per-minute limit, held one minute
 	rel()
 	c.t = c.t.Add(30 * time.Second)
 	l.AllowMessage(b) // b: idle, last used now
 	c.t = c.t.Add(31 * time.Second)
-	// a's hold ended but its hour window is live: it rejoins behind b, so b (used earlier) goes first.
-	l.AllowMessage(net.ParseIP("192.0.2.12"))
-	l.AllowMessage(net.ParseIP("192.0.2.13"))
-	if l.Has("192.0.2.11") || !l.Has("192.0.2.10") {
-		t.Fatalf("eviction order: a=%v b=%v", l.Has("192.0.2.10"), l.Has("192.0.2.11"))
+	// a's hold ended but its hour window is live: it rejoins behind b, so b goes first.
+	l.AllowMessage(net.ParseIP("10.3.0.1"))
+	l.AllowMessage(net.ParseIP("10.4.0.1"))
+	if l.Has("10.2.0.1") || !l.Has("10.1.0.1") {
+		t.Fatalf("eviction order: a=%v b=%v", l.Has("10.1.0.1"), l.Has("10.2.0.1"))
 	}
 }
 
-func TestFailedRecipientsPerHour(t *testing.T) {
+func TestFailedRecipientCeilingAndGoodNetworks(t *testing.T) {
 	c := newClock()
-	l := New(Limits{FailedRcptsPerHour: 3, MaxTracked: 4}, c.now)
-	if l.FailedRcpt(ip1, "reply.agency.example") || l.FailedRcpt(ip1, "reply.agency.example") || !l.FailedRcpt(ip1, "reply.agency.example") {
-		t.Fatal("third failure should reach the limit")
+	l := New(Limits{FailedRcptsPerHour: 3, GoodFailedRcptsPerHour: 6}, c.now)
+	bad, relay := net.ParseIP("192.0.2.1"), net.ParseIP("198.51.100.1")
+	for i := 0; i < 3; i++ {
+		if l.RcptBlocked(bad) {
+			t.Fatalf("blocked after %d", i)
+		}
+		l.FailedRcpt(bad)
 	}
-	if !l.FailedRcptsBlocked(ip1, "reply.agency.example") || l.FailedRcptsBlocked(net.ParseIP("192.0.2.200"), "reply.agency.example") {
-		t.Fatal("blocked state wrong")
+	if !l.RcptBlocked(bad) {
+		t.Fatal("not blocked at the ceiling")
 	}
-	// Churning the table cannot evict the harvester's count.
-	for i := 0; i < 20; i++ {
-		l.AllowMessage(net.IPv4(198, 51, 100, byte(i)))
+	// A network that delivered valid mail has the higher ceiling.
+	l.Delivered(relay)
+	for i := 0; i < 5; i++ {
+		l.FailedRcpt(relay)
 	}
-	if !l.FailedRcptsBlocked(ip1, "reply.agency.example") {
-		t.Fatal("failure count evicted")
+	if l.RcptBlocked(relay) {
+		t.Fatal("known-good relay blocked below its ceiling")
 	}
-	c.t = c.t.Add(time.Hour)
-	if l.FailedRcptsBlocked(ip1, "reply.agency.example") {
-		t.Fatal("block outlived the hour")
+	l.FailedRcpt(relay)
+	if !l.RcptBlocked(relay) {
+		t.Fatal("known-good relay has no ceiling at all")
+	}
+	// The good standing lapses after 7 days; the hour window resets the counts.
+	c.t = c.t.Add(GoodFor + time.Hour)
+	for i := 0; i < 3; i++ {
+		l.FailedRcpt(relay)
+	}
+	if !l.RcptBlocked(relay) {
+		t.Fatal("lapsed relay kept the higher ceiling")
 	}
 }
 
-func TestFailedRecipientsAreCountedPerRecipientDomain(t *testing.T) {
-	l := New(Limits{FailedRcptsPerHour: 2}, newClock().now)
-	l.FailedRcpt(ip1, "reply.a.example")
-	if !l.FailedRcpt(ip1, "reply.a.example") || !l.FailedRcptsBlocked(ip1, "reply.a.example") {
-		t.Fatal("domain a not at its limit")
+func TestSlash24AndSlash48TakeAtMostTheirShare(t *testing.T) {
+	// Generous per-network values and factors: the global quarter must still win.
+	l := New(Limits{MaxConcurrent: 100, MaxDataPerNetwork: 100, MaxConnections: 40, MaxConcurrentData: 8,
+		DataByteBudget: 4000, IPv4Factor24: 50, IPv6Factor48: 50}, nil)
+	conns, data, bytes := 0, 0, int64(0)
+	for i := 0; i < 50; i++ {
+		ip := net.IPv4(203, 0, 113, byte(i+1))
+		if _, r := l.OpenConn(ip); r == OK {
+			conns++
+		}
+		if _, ok := l.AcquireData(ip); ok {
+			data++
+			if l.TakeBytes(ip, 300) {
+				bytes += 300
+			}
+		}
 	}
-	if l.FailedRcptsBlocked(ip1, "reply.b.example") {
-		t.Fatal("domain b blocked by domain a's failures")
+	if conns != 10 || data != 2 || bytes != 600 {
+		t.Fatalf("/24 got conns=%d data=%d bytes=%d, want 10, 2, 600 (a quarter of 40, 8, 4000 rounded to messages)", conns, data, bytes)
+	}
+	v6conns := 0
+	for i := 0; i < 50; i++ {
+		if _, r := l.OpenConn(net.ParseIP(fmt.Sprintf("2001:db8:5:%x::1", i))); r == OK {
+			v6conns++
+		}
+	}
+	if v6conns != 10 {
+		t.Fatalf("/48 got %d connections, want 10", v6conns)
 	}
 }
 
-func TestDataSlotsPerNetwork(t *testing.T) {
-	l := New(Limits{MaxDataPerNetwork: 2, MaxTracked: 3}, newClock().now)
+func TestRandomRecipientDomainsShareOneBucketAndCannotEvictNetworkCounters(t *testing.T) {
+	c := newClock()
+	l := New(Limits{MessagesPerDomainPerHour: 3, MessagesPerHour: 1, MaxTracked: 4, MaxScoped: 6}, c.now)
+	attacker := net.ParseIP("192.0.2.9")
+	victim := net.ParseIP("198.51.100.9")
+	l.AllowMessage(victim) // victim at its hourly message limit (1)
+	l.ConfirmDomain("reply.agency.example")
+	allowed := 0
+	for i := 0; i < 200; i++ {
+		if l.AllowDomainMessage(attacker, fmt.Sprintf("x%d.random.example", i)) {
+			allowed++
+		}
+	}
+	if allowed != 3 {
+		t.Fatalf("random domains got %d messages, want the shared bucket's 3", allowed)
+	}
+	if l.ScopedTracked() > 6 || l.Tracked() > 4 {
+		t.Fatalf("tables grew: scoped=%d nets=%d", l.ScopedTracked(), l.Tracked())
+	}
+	if !l.Has("198.51.100.9") || l.AllowMessage(victim) {
+		t.Fatal("scoped keys evicted or reset a network counter")
+	}
+	// A confirmed domain has its own counter.
+	for i := 0; i < 3; i++ {
+		if !l.AllowDomainMessage(attacker, "reply.agency.example") {
+			t.Fatalf("confirmed domain refused at %d", i)
+		}
+	}
+	if l.AllowDomainMessage(attacker, "reply.agency.example") {
+		t.Fatal("confirmed domain over its limit")
+	}
+}
+
+func TestDataSlotsAndBytesPerNetwork(t *testing.T) {
+	l := New(Limits{MaxDataPerNetwork: 2, DataByteBudget: 400, MaxTracked: 6}, newClock().now)
 	r1, ok1 := l.AcquireData(ip1)
 	_, ok2 := l.AcquireData(ip1)
 	if !ok1 || !ok2 {
@@ -355,19 +421,19 @@ func TestDataSlotsPerNetwork(t *testing.T) {
 	if _, ok := l.AcquireData(ip1); ok {
 		t.Fatal("third data slot granted")
 	}
-	if _, ok := l.AcquireData(net.ParseIP("192.0.2.2")); !ok {
-		t.Fatal("other network refused")
+	if !l.TakeBytes(ip1, 100) || l.TakeBytes(ip1, 1) {
+		t.Fatal("byte share is a quarter of 400")
 	}
-	// An entry with a message in flight is never evicted.
 	for i := 0; i < 10; i++ {
-		l.AllowMessage(net.IPv4(198, 51, 100, byte(i)))
+		l.AllowMessage(net.IPv4(10, byte(i), 0, 1))
 	}
 	if !l.Has("192.0.2.1") {
-		t.Fatal("in-flight entry evicted")
+		t.Fatal("entry with a body in flight evicted")
 	}
+	l.ReleaseBytes(ip1, 100)
 	r1()
 	r1()
-	if _, ok := l.AcquireData(ip1); !ok {
-		t.Fatal("released slot not reusable")
+	if _, ok := l.AcquireData(ip1); !ok || !l.TakeBytes(ip1, 100) {
+		t.Fatal("released slot or bytes not reusable")
 	}
 }

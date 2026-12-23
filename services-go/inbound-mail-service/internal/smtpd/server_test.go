@@ -460,31 +460,55 @@ func TestFailedRecipientsEndTheSession(t *testing.T) {
 	}
 }
 
-func TestNetworkOverFailureLimitStillDeliversValidMail(t *testing.T) {
+func TestOverTheCeilingValidAndInvalidRecipientsLookTheSame(t *testing.T) {
 	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
-	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2}, nil)
-	addr := startCfg(t, app, func(c *Config) { c.Tarpit = 50 * time.Millisecond }, lim)
-	for i, want := range []int{550, 550, 450, 450} {
-		start := time.Now()
-		err := send(t, addr, "relay@shared.example", []string{fmt.Sprintf("guess%d@reply.agency.example", i)}, reply)
+	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2, GoodFailedRcptsPerHour: 2}, nil)
+	addr := startCfg(t, app, func(*Config) {}, lim)
+	for i := 0; i < 2; i++ {
+		if err := send(t, addr, "h@bad.example", []string{fmt.Sprintf("guess%d@reply.agency.example", i)}, reply); code(err) != 550 {
+			t.Fatalf("below the ceiling: %v", err)
+		}
+	}
+	lookups := app.lookups
+	answers := map[string]string{}
+	for _, rcpt := range []string{"s-abc@reply.agency.example", "guess9@reply.agency.example", "x@reply.other.example"} {
+		err := send(t, addr, "h@bad.example", []string{rcpt}, reply)
 		var se *smtp.SMTPError
-		if !errors.As(err, &se) || se.Code != want {
-			t.Fatalf("unknown %d: want %d, got %v", i, want, err)
+		if !errors.As(err, &se) || se.Code != 421 {
+			t.Fatalf("%s: want 421, got %v", rcpt, err)
 		}
-		if want == 450 && (se.EnhancedCode != (smtp.EnhancedCode{4, 1, 1}) || time.Since(start) < 50*time.Millisecond) {
-			t.Fatalf("over-limit answer not tarpitted 450 4.1.1: %v after %v", err, time.Since(start))
+		answers[rcpt] = fmt.Sprintf("%d %v %s", se.Code, se.EnhancedCode, se.Message)
+	}
+	if answers["s-abc@reply.agency.example"] != answers["guess9@reply.agency.example"] ||
+		answers["guess9@reply.agency.example"] != answers["x@reply.other.example"] {
+		t.Fatalf("answers differ: %v", answers)
+	}
+	if app.lookups != lookups {
+		t.Fatal("the recipient was looked up over the ceiling (timing oracle)")
+	}
+	if len(app.stored) != 0 {
+		t.Fatal("stored mail over the ceiling")
+	}
+}
+
+func TestKnownGoodRelayKeepsDeliveringUnderItsHigherCeiling(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
+	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2, GoodFailedRcptsPerHour: 6}, nil)
+	addr := startCfg(t, app, func(*Config) {}, lim)
+	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
+		t.Fatal(err)
+	}
+	// Mistyped addresses beyond the ordinary ceiling (2), within the relay's (6).
+	for i := 0; i < 4; i++ {
+		if err := send(t, addr, "relay@provider.example", []string{fmt.Sprintf("typo%d@reply.agency.example", i)}, reply); code(err) != 550 {
+			t.Fatalf("typo %d: %v", i, err)
 		}
 	}
-	// The relay's real mail for a valid recipient still arrives.
-	if err := send(t, addr, "relay@shared.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
-		t.Fatalf("valid mail refused: %v", err)
+	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
+		t.Fatalf("known-good relay cut off: %v", err)
 	}
-	if len(app.stored) != 1 {
+	if len(app.stored) != 2 {
 		t.Fatalf("stored %d", len(app.stored))
-	}
-	// The count is per recipient domain: another agency's unknown address is still a plain 550.
-	if err := send(t, addr, "relay@shared.example", []string{"guess@reply.other.example"}, reply); code(err) != 550 {
-		t.Fatalf("other domain: %v", err)
 	}
 }
 

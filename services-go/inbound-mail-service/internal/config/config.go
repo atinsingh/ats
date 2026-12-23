@@ -43,6 +43,9 @@ type Config struct {
 	MaxDataPerNetwork       int
 	DataDeadline            time.Duration
 	DataByteBudget          int64
+	IPv4Factor24            int
+	GoodFailedRcptPerHour   int
+	MsgPerDomainPerHour     int
 }
 
 // Load reads env through getenv (os.Getenv in production).
@@ -90,6 +93,9 @@ func Load(getenv func(string) string) (Config, error) {
 		{"INBOUND_MAX_FAILED_RCPT_PER_HOUR", "50", &c.MaxFailedRcptPerHour},
 		{"INBOUND_MAX_CONCURRENT_DATA", "32", &c.MaxConcurrentData},
 		{"INBOUND_MAX_DATA_PER_NETWORK", "4", &c.MaxDataPerNetwork},
+		{"INBOUND_IPV4_24_FACTOR", "4", &c.IPv4Factor24},
+		{"INBOUND_GOOD_FAILED_RCPT_PER_HOUR", "200", &c.GoodFailedRcptPerHour},
+		{"INBOUND_MSG_PER_DOMAIN_PER_HOUR", "100", &c.MsgPerDomainPerHour},
 		{"INBOUND_IPV6_56_FACTOR", "4", &c.IPv6Factor56},
 		{"INBOUND_IPV6_48_FACTOR", "16", &c.IPv6Factor48},
 	} {
@@ -109,11 +115,19 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.DataDeadline, err = time.ParseDuration(get("INBOUND_DATA_DEADLINE", "2m")); err != nil || c.DataDeadline < time.Second || c.DataDeadline > 30*time.Minute {
 		return c, fmt.Errorf("INBOUND_DATA_DEADLINE: must be a duration from 1s to 30m, such as 2m")
 	}
-	if c.DataByteBudget, err = strconv.ParseInt(get("INBOUND_DATA_BYTE_BUDGET", "268435456"), 10, 64); err != nil || c.DataByteBudget < c.MaxBytes {
-		return c, fmt.Errorf("INBOUND_DATA_BYTE_BUDGET: must be a number of bytes >= INBOUND_MAX_BYTES")
+	// One network level may hold at most a quarter of each global resource (README, the model).
+	const share = 4
+	if c.DataByteBudget, err = strconv.ParseInt(get("INBOUND_DATA_BYTE_BUDGET", "268435456"), 10, 64); err != nil || c.DataByteBudget/share < c.MaxBytes {
+		return c, fmt.Errorf("INBOUND_DATA_BYTE_BUDGET: must be a number of bytes of at least 4 x INBOUND_MAX_BYTES, so one network's quarter holds a whole message")
 	}
-	if c.MaxDataPerNetwork > c.MaxConcurrentData {
-		return c, fmt.Errorf("INBOUND_MAX_DATA_PER_NETWORK must not exceed INBOUND_MAX_CONCURRENT_DATA")
+	if c.MaxDataPerNetwork > c.MaxConcurrentData/share {
+		return c, fmt.Errorf("INBOUND_MAX_DATA_PER_NETWORK must not exceed INBOUND_MAX_CONCURRENT_DATA/4")
+	}
+	if c.MaxConnPerIP > c.MaxConnections/share {
+		return c, fmt.Errorf("INBOUND_MAX_CONN_PER_IP must not exceed INBOUND_MAX_CONNECTIONS/4")
+	}
+	if c.GoodFailedRcptPerHour < c.MaxFailedRcptPerHour {
+		return c, fmt.Errorf("INBOUND_GOOD_FAILED_RCPT_PER_HOUR must be at least INBOUND_MAX_FAILED_RCPT_PER_HOUR")
 	}
 	if c.LookupCacheTTL, err = time.ParseDuration(get("INBOUND_LOOKUP_CACHE_TTL", "5m")); err != nil || c.LookupCacheTTL <= 0 {
 		return c, fmt.Errorf("INBOUND_LOOKUP_CACHE_TTL: must be a positive duration such as 5m")

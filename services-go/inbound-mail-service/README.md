@@ -24,18 +24,6 @@ application-service and the AI worker.
   refused with `550 5.6.0` (RFC 5322 3.6, RFC 7489 6.6.1). The DMARC From domain is taken after the
   last `@` and IDNA-normalised; a quoted or multi-`@` local part or an invalid domain records DMARC
   `permerror`, never `none`.
-- **Per-network rate limits.** IPv4 addresses are counted singly. IPv6 is counted per /64 and
-  also per /56 and /48, with the limits multiplied by `INBOUND_IPV6_56_FACTOR` (4) and
-  `INBOUND_IPV6_48_FACTOR` (16), so a sender spreading over many /64s of one allocation is still
-  limited. Over `INBOUND_MAX_CONN_PER_IP` open connections, `INBOUND_CONN_PER_MINUTE` new ones, or
-  `INBOUND_MAX_CONNECTIONS` open connections in total, a connection is answered `421 4.7.0` and
-  closed before the SMTP dialogue; over `INBOUND_MSG_PER_HOUR` messages, `MAIL FROM` gets
-  `451 4.7.1`. At most 100,000 networks are tracked. Only idle entries that are not at a limit
-  can be evicted, least recently used first (O(1)). An entry at a limit, or with at least half
-  its hourly messages used, stays until that window ends, so flooding new networks or cycling a
-  per-minute throttle cannot erase its counts; when its hold ends it rejoins the LRU at the front
-  only if both windows have ended, otherwise at the back. If nothing can be evicted, new networks
-  get `421`.
 - **Real client addresses behind a load balancer.** Rate limits and SPF need the client's own IP.
   Either run the receiver where it sees the source IP (a network load balancer that preserves
   it, or host networking), or enable PROXY protocol on the balancer and list its addresses in
@@ -47,19 +35,6 @@ application-service and the AI worker.
   in the header read at once. Accept errors other than a closed listener (for example running out
   of file descriptors) are retried with backoff from 5 ms to 1 s, so the listener never stops
   quietly.
-- **Address harvesting.** A session that gets `INBOUND_MAX_FAILED_RCPT_PER_SESSION` refused
-  recipients is answered `421 4.7.0` and closed. Refused recipients are also counted per network
-  and per recipient domain each hour; past `INBOUND_MAX_FAILED_RCPT_PER_HOUR`, unknown recipients
-  for that domain are delayed (tarpit, 2 s) and answered with a uniform `450 4.1.1`, so guessing
-  learns nothing. A recipient the lookup confirms is always accepted, so a shared relay (a
-  client's mail provider) whose users mistype addresses never loses its valid mail.
-- **Slow or large bodies.** The body is read first, under an absolute deadline
-  (`INBOUND_DATA_DEADLINE`, BDAT chunks included; on expiry the connection is closed) and a shared
-  memory allowance (`INBOUND_DATA_BYTE_BUDGET`; past it `452 4.3.1`). One network may send at most
-  `INBOUND_MAX_DATA_PER_NETWORK` bodies at once (`452 4.3.1`, same keys and IPv6 factors as the
-  other limits). Only then does the message take one of `INBOUND_MAX_CONCURRENT_DATA` slots for
-  parsing, the auth checks and the hand-off (waiting up to 30 s, then `452 4.3.1`), so a slow
-  client never holds a slot.
 - **One domain spelling.** Every domain (From for DMARC, SPF, DKIM `d=`, the posted
   `fromAddress`) is normalised once: UTS #46 nontransitional IDNA, lowercase, strict hostname
   rules. `straße.de` becomes `xn--strae-oqa.de`, never `strasse.de`. `fromAddress` is posted as
@@ -93,6 +68,41 @@ Message ids (`messageId`, `inReplyTo`, `references`) are sent with angle bracket
 `<abc@reply.agency.example>`. Recipients are lowercased, deduplicated and sent with `s-<token>@`
 addresses first.
 
+## Abuse limits: the model
+
+One model, implemented in `internal/ratelimit` and applied by `internal/smtpd`:
+
+1. **Global caps.** `INBOUND_MAX_CONNECTIONS` open connections (`421 4.7.0` at connect),
+   `INBOUND_MAX_CONCURRENT_DATA` messages being parsed, checked and delivered, and
+   `INBOUND_DATA_BYTE_BUDGET` bytes of bodies held in memory (`452 4.3.1`).
+2. **Network levels.** Every client is counted at IPv4 /32 and /24, or IPv6 /64, /56 and /48
+   (`INBOUND_IPV4_24_FACTOR`, `INBOUND_IPV6_56_FACTOR`, `INBOUND_IPV6_48_FACTOR` multiply the
+   per-network values for the wider levels). A request is refused if any level is over. Each
+   level's share of a global resource is clamped to a quarter of the global cap, whatever the
+   factor: open connections <= `INBOUND_MAX_CONNECTIONS`/4, bodies in flight <=
+   `INBOUND_MAX_CONCURRENT_DATA`/4, body bytes in flight <= `INBOUND_DATA_BYTE_BUDGET`/4. So no
+   /24 or /48 can take more than its share. `config.Load` refuses per-network values above those
+   fractions, and a byte budget whose quarter cannot hold one `INBOUND_MAX_BYTES` message.
+   Rates (`INBOUND_CONN_PER_MINUTE`, `INBOUND_MSG_PER_HOUR`) are per level as well.
+3. **Failed recipients.** One counter per network level per hour, checked before the recipient
+   lookup. Below its ceiling an unknown recipient gets `550 5.1.1`. At or above it every `RCPT`,
+   valid or not, gets the same `421 4.7.0` and the connection is closed, so the answer reveals
+   nothing about which addresses exist. The ceiling is `INBOUND_MAX_FAILED_RCPT_PER_HOUR`, or the
+   higher `INBOUND_GOOD_FAILED_RCPT_PER_HOUR` for a network that delivered valid mail in the last
+   7 days (a client's mail provider whose users mistype). That history is a separate bounded
+   table. A session also ends with `421` after `INBOUND_MAX_FAILED_RCPT_PER_SESSION` refusals.
+4. **Per-domain scope.** Messages per network per recipient domain per hour
+   (`INBOUND_MSG_PER_DOMAIN_PER_HOUR`, `451 4.7.1`) are counted only under domains the lookup has
+   confirmed at least once (a bounded cache); any other domain shares one constant bucket.
+   Scoped counters live in their own bounded table, so attacker-chosen domains cannot create
+   unbounded keys or evict connection and message counters.
+5. **Slow bodies.** The body is read before a processing slot is taken, under an absolute
+   deadline (`INBOUND_DATA_DEADLINE`, BDAT included; the connection is closed on expiry).
+6. **Memory.** Each table is bounded. Idle entries not at a limit are evicted least recently used
+   first (O(1)). An entry at a limit, with at least half its hourly messages or failures used, or
+   with a connection or body in flight, is never evicted; when it is new and nothing can be
+   evicted, the request is refused.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -104,15 +114,18 @@ addresses first.
 | `JOBOCATE_INBOUND_TOKEN` | (required, secret) | This service's own bearer token for application-service's inbound-mail routes only; application-service must be configured with the same value. `JOBOCATE_INTERNAL_TOKEN` is not read |
 | `INBOUND_ENV` | `production` | `local` only on a developer machine: allows starting without a STARTTLS certificate. Any other value requires `INBOUND_TLS_CERT_FILE`/`INBOUND_TLS_KEY_FILE` |
 | `INBOUND_MAX_FAILED_RCPT_PER_SESSION` | `5` | Refused recipients that end a session with `421` |
-| `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Refused recipients per network and recipient domain per hour; then unknown recipients are tarpitted and get `450 4.1.1` (valid ones are still accepted) |
+| `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Failed-recipient ceiling per network level per hour; at it every RCPT gets `421` |
+| `INBOUND_GOOD_FAILED_RCPT_PER_HOUR` | `200` | The ceiling for a network that delivered valid mail in the last 7 days |
+| `INBOUND_MSG_PER_DOMAIN_PER_HOUR` | `100` | Messages per network per confirmed recipient domain per hour (`451 4.7.1`) |
+| `INBOUND_IPV4_24_FACTOR` | `4` | Multiplier on the per-network values for an IPv4 /24 |
 | `INBOUND_MAX_CONCURRENT_DATA` | `32` | Messages parsed, checked and delivered at once |
-| `INBOUND_MAX_DATA_PER_NETWORK` | `4` | Bodies one network may send at once (at most `INBOUND_MAX_CONCURRENT_DATA`) |
+| `INBOUND_MAX_DATA_PER_NETWORK` | `4` | Bodies one network may send at once (at most `INBOUND_MAX_CONCURRENT_DATA`/4) |
 | `INBOUND_DATA_DEADLINE` | `2m` | Absolute time to receive one body, BDAT included (1s..30m) |
-| `INBOUND_DATA_BYTE_BUDGET` | `268435456` | Body bytes held in memory across all sessions (at least `INBOUND_MAX_BYTES`) |
+| `INBOUND_DATA_BYTE_BUDGET` | `268435456` | Body bytes held in memory across all sessions; each network level may hold a quarter (which must fit one `INBOUND_MAX_BYTES` message) |
 | `INBOUND_MAX_BYTES` | `15728640` | Largest message accepted |
 | `INBOUND_MAX_RECIPIENTS` | `20` | Recipients per message (1..100) |
 | `INBOUND_LOOKUP_CACHE_TTL` | `5m` | How long an accepted recipient is cached |
-| `INBOUND_MAX_CONN_PER_IP` | `10` | Concurrent connections per IPv4 address or IPv6 /64 |
+| `INBOUND_MAX_CONN_PER_IP` | `10` | Concurrent connections per IPv4 address or IPv6 /64 (at most `INBOUND_MAX_CONNECTIONS`/4) |
 | `INBOUND_CONN_PER_MINUTE` | `60` | New connections per network per minute (fixed window) |
 | `INBOUND_MSG_PER_HOUR` | `200` | Messages (counted at MAIL FROM) per network per hour (fixed window) |
 | `INBOUND_MAX_CONNECTIONS` | `1000` | Concurrent connections from everyone together |
