@@ -9,12 +9,14 @@ import type { InboundMail, MailDnsRecord, PassReason, SubmittalDecision } from '
 const EMAIL = /^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/;
 const RESERVED = ['decisions', 'no-reply', 'noreply', 'postmaster', 'abuse'];
 
-export const DECISION_LABEL: Record<'INTERVIEW' | 'PASS' | 'QUESTION' | 'OTHER', string> = {
-  INTERVIEW: 'Wants to interview',
-  PASS: 'Passed',
-  QUESTION: 'Has a question',
-  OTHER: 'Not a decision',
-};
+export const DECISION_LABEL: Record<'INTERVIEW' | 'PASS' | 'QUESTION' | 'OFFER' | 'OTHER', string> =
+  {
+    INTERVIEW: 'Wants to interview',
+    PASS: 'Passed',
+    QUESTION: 'Has a question',
+    OFFER: 'Made an offer',
+    OTHER: 'Not a decision',
+  };
 
 export const CHANNEL_LABEL: Record<SubmittalDecision['channel'], string> = {
   thread_reply: 'Reply on the thread',
@@ -406,7 +408,7 @@ export function choiceFrom(m: InboundMail): ConfirmChoice {
   return {
     acknowledged: false,
     submittalId: m.submittalId ?? '',
-    decision: d && d !== 'OTHER' ? d : '',
+    decision: d && d !== 'OTHER' && d !== 'OFFER' ? d : '',
     passReason: d === 'PASS' ? (m.proposal?.passReason ?? '') : '',
     note: '',
   };

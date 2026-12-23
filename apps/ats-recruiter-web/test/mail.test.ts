@@ -24,6 +24,7 @@ import {
   normaliseDomain,
   notADecision,
   sortInbound,
+  DECISION_LABEL,
 } from '../src/lib/mail/mail.ts';
 import { toSubmittalRows } from '../src/lib/submittals/live.ts';
 import { followUpDue, submittalStats, type Submittal } from '../src/lib/submittals/submittals.ts';
@@ -352,4 +353,8 @@ test('a reply from a different address than the one sent to: never one click, ti
   const body = confirmBody(other, { ...c, decision: 'QUESTION', acknowledged: true }, true)!;
   assert.equal(body.reviewed, true);
   assert.equal(body.warningAcknowledged, true);
+});
+
+test('an offer recorded on the submittal has its own wording in the decisions list', () => {
+  assert.equal(DECISION_LABEL.OFFER, 'Made an offer');
 });
