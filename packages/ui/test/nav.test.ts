@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { activeHref, filterCommands, isCommandShortcut, type Command } from '../src/nav.ts';
+import { activeHref, filterCommands, isCommandShortcut, moreSections, type Command } from '../src/nav.ts';
 
 const nav = [
   { href: '/recruiter/dashboard' },
@@ -79,4 +79,33 @@ test('isCommandShortcut accepts Cmd+K and Ctrl+K only', () => {
   assert.ok(
     !isCommandShortcut({ key: 'j', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }),
   );
+});
+
+// IATS-272: the desktop More panel lists only what the rail does not show; phones list everything.
+const shellNav = [
+  { href: '/t', section: 'rail' },
+  { href: '/j', section: 'rail' },
+  { href: '/s', section: 'rail', footer: true },
+  { href: '/r', section: 'Business' },
+  { href: '/p', section: 'Hiring' },
+  { href: '/a', section: 'Business' },
+  { href: '/x' },
+];
+
+test('moreSections leaves out rail and footer items for the desktop panel', () => {
+  const groups = moreSections(shellNav, { includeRail: false });
+  assert.deepEqual(
+    groups.map((g) => [g.title, g.items.map((i) => i.href)]),
+    [
+      ['Business', ['/r', '/a']],
+      ['Hiring', ['/p']],
+      ['More', ['/x']],
+    ],
+  );
+});
+
+test('moreSections puts the rail first under Work for the phone menu', () => {
+  const groups = moreSections(shellNav, { includeRail: true });
+  assert.deepEqual(groups[0], { title: 'Work', items: [shellNav[0], shellNav[1], shellNav[2]] });
+  assert.equal(groups.flatMap((g) => g.items).length, shellNav.length);
 });

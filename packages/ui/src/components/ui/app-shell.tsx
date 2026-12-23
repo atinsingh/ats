@@ -3,7 +3,7 @@
 import * as React from 'react';
 
 import { cn } from '../../lib/utils';
-import { activeHref, isCommandShortcut } from '../../nav';
+import { activeHref, isCommandShortcut, moreSections } from '../../nav';
 import { BrandSymbol } from './brand-symbol';
 import { CommandMenu, type CommandItem } from './command-menu';
 import { Icon, type IconName } from './icon';
@@ -101,6 +101,19 @@ export function AppShell({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // IATS-272: the panel opens level with its button and moves up only as far as it must to fit.
+  const [panelTop, setPanelTop] = React.useState<number | null>(null);
+  React.useLayoutEffect(() => {
+    if (!more || !panel.current || !moreButton.current) {
+      setPanelTop(null);
+      return;
+    }
+    const gap = 12;
+    const button = moreButton.current.getBoundingClientRect();
+    const height = panel.current.offsetHeight;
+    setPanelTop(Math.max(gap, Math.min(button.top, window.innerHeight - height - gap)));
+  }, [more, wide]);
+
   // The More panel closes on Escape and outside clicks, and gives focus back to its button.
   React.useEffect(() => {
     if (!more) return;
@@ -133,10 +146,9 @@ export function AppShell({
   const rail = nav.filter((n) => n.section === 'rail' && !n.footer);
   const footer = nav.filter((n) => n.footer);
   const rest = nav.filter((n) => n.section !== 'rail' && !n.footer);
-  const sections = rest.reduce<Record<string, NavItem[]>>((acc, n) => {
-    (acc[n.section ?? 'More'] ??= []).push(n);
-    return acc;
-  }, {});
+  // IATS-272: beside the rail the panel lists only what the rail does not; on phones it lists all.
+  const panelGroups = moreSections(nav, { includeRail: false });
+  const phoneGroups = moreSections(nav, { includeRail: true });
   const moreActive = rest.some((n) => n.href === current);
 
   const railLink = (item: NavItem) => {
@@ -172,10 +184,11 @@ export function AppShell({
     );
   };
 
-  const fullList = (onPick?: () => void) => (
-    <div className="grid gap-4 sm:grid-cols-2">
-      {Object.entries({ Work: [...rail, ...footer], ...sections }).map(([title, items]) => (
-        <section key={title} aria-label={title}>
+  // Sections flow down balanced columns and are never split, so short ones leave no holes.
+  const fullList = (groups: { title: string; items: NavItem[] }[], onPick?: () => void) => (
+    <div className="gap-x-4 sm:columns-2 [&>section]:mb-4 [&>section:last-child]:mb-0">
+      {groups.map(({ title, items }) => (
+        <section key={title} aria-label={title} className="break-inside-avoid">
           <h2 className="px-2 pb-1 text-label text-muted-foreground">{title}</h2>
           <ul role="list" className="flex flex-col">
             {items.map((item) => (
@@ -342,6 +355,7 @@ export function AppShell({
           <div
             id="shell-more"
             ref={panel}
+            style={panelTop === null ? undefined : { top: panelTop }}
             role="region"
             aria-label="All areas"
             className={cn(
@@ -349,7 +363,7 @@ export function AppShell({
               'absolute top-3 z-50 max-h-[calc(100dvh-24px)] w-[min(560px,calc(100vw-80px))] overflow-y-auto rounded-xl bg-card p-4 shadow-raised motion-safe:animate-[shell-in_170ms_cubic-bezier(0,0,0.2,1)]',
             )}
           >
-            {fullList(() => setMore(false))}
+            {fullList(panelGroups, () => setMore(false))}
           </div>
         ) : null}
       </aside>
@@ -394,7 +408,7 @@ export function AppShell({
           id="shell-menu"
           className="fixed inset-x-0 bottom-0 top-[61px] z-40 overflow-y-auto bg-background p-4 md:hidden"
         >
-          {fullList(() => setMore(false))}
+          {fullList(phoneGroups, () => setMore(false))}
         </div>
       ) : null}
 

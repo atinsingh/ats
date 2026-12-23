@@ -62,3 +62,40 @@ export interface ShortcutEvent {
 export function isCommandShortcut(e: ShortcutEvent): boolean {
   return e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
 }
+
+export interface SectionedItem {
+  section?: string;
+  footer?: boolean;
+}
+
+export interface NavGroup<T> {
+  title: string;
+  items: T[];
+}
+
+/**
+ * IATS-272: groups for the More panel. The desktop panel sits beside the rail, so it lists only
+ * what the rail does not show; the phone menu replaces the rail, so it starts with the rail as Work.
+ */
+export function moreSections<T extends SectionedItem>(
+  nav: readonly T[],
+  { includeRail }: { includeRail: boolean },
+): NavGroup<T>[] {
+  const groups: NavGroup<T>[] = [];
+  const byTitle = new Map<string, NavGroup<T>>();
+  const add = (title: string, item: T) => {
+    let g = byTitle.get(title);
+    if (!g) {
+      g = { title, items: [] };
+      byTitle.set(title, g);
+      groups.push(g);
+    }
+    g.items.push(item);
+  };
+  if (includeRail) {
+    for (const n of nav) if (n.section === 'rail' && !n.footer) add('Work', n);
+    for (const n of nav) if (n.footer) add('Work', n);
+  }
+  for (const n of nav) if (n.section !== 'rail' && !n.footer) add(n.section ?? 'More', n);
+  return groups;
+}
