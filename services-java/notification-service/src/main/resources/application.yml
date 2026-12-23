@@ -46,3 +46,14 @@ jobocate:
     application-events-topic: ${KAFKA_TOPIC_APPLICATION_EVENTS:jobocate.application.events}
     notification-events-topic: ${KAFKA_TOPIC_NOTIFICATION_EVENTS:jobocate.notification.events}
   internal-token: ${JOBOCATE_INTERNAL_TOKEN:jobocate-internal-dev-token}
+  # IATS-273: any SMTP relay (Mailpit locally). Unset host = log-only dispatcher. Secrets from the store.
+  mail:
+    smtp:
+      host: ${JOBOCATE_SMTP_HOST:}
+      port: ${JOBOCATE_SMTP_PORT:587}
+      username: ${JOBOCATE_SMTP_USERNAME:}
+      password: ${JOBOCATE_SMTP_PASSWORD:}
+      # REQUIRED | OPTIONAL | OFF (OFF only for a local relay such as Mailpit)
+      starttls: ${JOBOCATE_SMTP_STARTTLS:REQUIRED}
+      from: ${JOBOCATE_SMTP_FROM:no-reply@localhost}
+      timeout-ms: ${JOBOCATE_SMTP_TIMEOUT_MS:15000}
