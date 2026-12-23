@@ -17,7 +17,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
             "jobocate.kafka.manage-topics=false",
             "jobocate.outbox.publisher.enabled=false",
             "jobocate.s3.enabled=false",
-            "jobocate.security.allow-dev-tenant-header=true"
+            "jobocate.security.allow-dev-tenant-header=true",
+            // IATS-273: a test-only erasure key, the same one application-service tests use.
+            "jobocate.erasure-key=dGVzdC1vbmx5LWVyYXN1cmUta2V5LTMyLWJ5dGVzLWxvbmch"
         })
 @org.springframework.context.annotation.Import(com.jobocate.candidate.support.FakeApplicationData.class)
 public abstract class IntegrationTestBase {

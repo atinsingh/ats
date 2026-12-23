@@ -4,6 +4,7 @@ import com.jobocate.candidate.infrastructure.events.AuditRecorder;
 import com.jobocate.candidate.infrastructure.persistence.EventOutboxEntity;
 import com.jobocate.candidate.infrastructure.persistence.EventOutboxJpaRepository;
 import com.jobocate.candidate.infrastructure.storage.ResumeStorage;
+import com.jobocate.platform.privacy.NameFold;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,13 +43,20 @@ public class PrivacyService {
     private final EventOutboxJpaRepository outbox;
     private final AuditRecorder audit;
     private final String candidateEventsTopic;
+    private final NameFold.Fingerprinter fingerprints;
 
     public PrivacyService(
             NamedParameterJdbcTemplate jdbc,
             ResumeStorage storage,
             EventOutboxJpaRepository outbox,
             AuditRecorder audit,
-            @Value("${jobocate.kafka.candidate-events-topic:jobocate.candidate.events}") String candidateEventsTopic) {
+            @Value("${jobocate.kafka.candidate-events-topic:jobocate.candidate.events}") String candidateEventsTopic,
+            @Value("${jobocate.erasure-key:}") String erasureKey) {
+        this.fingerprints = NameFold.Fingerprinter.fromBase64(erasureKey);
+        if (fingerprints == null) {
+            log.warn("JOBOCATE_ERASURE_KEY is not set: candidate.erased events carry no fingerprints, so mail"
+                    + " that no submittal claimed is not erased early (it is purged on its 90-day schedule).");
+        }
         this.audit = audit;
         this.jdbc = jdbc;
         this.storage = storage;
@@ -281,17 +289,32 @@ public class PrivacyService {
         log.info("privacy request {} completed", requestId);
     }
 
+    /**
+     * IATS-273: keyed fingerprints only, never the name or address, so application-service can find
+     * mail no submittal claimed that names the person. A short or one-word name is "weak": no name
+     * fingerprint is sent, only {@code name_weak}, so a name alone never deletes mail. The publisher
+     * removes these fields from the outbox row once the event is on Kafka.
+     */
+    static Map<String, Object> fingerprints(NameFold.Fingerprinter f, UUID tenantId, String fullName, String email) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (f == null) return out;
+        out.put("fingerprint_kid", f.kid());
+        List<String> words = NameFold.words(fullName);
+        if (NameFold.strongName(words)) {
+            out.put("name_fingerprint", f.words(tenantId, words));
+            out.put("name_words", words.size());
+            out.put("first_last_fingerprint", f.firstLast(tenantId, words.get(0), words.get(words.size() - 1)));
+        } else if (!words.isEmpty()) {
+            out.put("name_weak", true);
+        }
+        String e = f.email(tenantId, email);
+        if (e != null) out.put("email_fingerprint", e);
+        return out;
+    }
+
     private void publishErased(UUID tenantId, UUID candidateId, String fullName, String email) {
         Map<String, Object> payload = new LinkedHashMap<>();
-        // IATS-273: salted fingerprints only, never the name or address, so application-service can
-        // find unmatched mail that names the person.
-        String nameFp = com.jobocate.platform.privacy.NameFold.nameFingerprint(tenantId, fullName);
-        String emailFp = com.jobocate.platform.privacy.NameFold.emailFingerprint(tenantId, email);
-        if (nameFp != null) {
-            payload.put("name_fingerprint", nameFp);
-            payload.put("name_words", com.jobocate.platform.privacy.NameFold.words(fullName).size());
-        }
-        if (emailFp != null) payload.put("email_fingerprint", emailFp);
+        payload.putAll(fingerprints(fingerprints, tenantId, fullName, email));
         payload.put("type", "CANDIDATE_ERASED");
         payload.put("schema_version", "v1");
         payload.put("tenant_id", tenantId.toString());

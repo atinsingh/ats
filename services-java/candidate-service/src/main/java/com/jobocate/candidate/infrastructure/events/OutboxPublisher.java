@@ -72,6 +72,7 @@ public class OutboxPublisher {
             try {
                 result.get();
                 row.markPublished(Instant.now());
+                scrubAfterPublish(row);
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
                 row.recordFailure("interrupted", nextBackoff(row));
@@ -79,6 +80,17 @@ public class OutboxPublisher {
                 failed(row, ex);
             }
         });
+    }
+
+    /** Fields that must not stay in the database once the event is on Kafka (IATS-273). */
+    static final java.util.Set<String> ERASURE_FINGERPRINTS =
+            java.util.Set.of("name_fingerprint", "first_last_fingerprint", "email_fingerprint");
+
+    /** A published candidate.erased event keeps its ids and dates, not the person's fingerprints. */
+    static void scrubAfterPublish(EventOutboxEntity row) {
+        if (!"candidate.erased".equals(row.getEventType()) || row.getPayload() == null) return;
+        Map<String, Object> kept = new LinkedHashMap<>(row.getPayload());
+        if (kept.keySet().removeAll(ERASURE_FINGERPRINTS)) row.setPayload(kept);
     }
 
     private void failed(EventOutboxEntity row, Exception ex) {

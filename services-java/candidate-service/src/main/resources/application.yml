@@ -47,6 +47,9 @@ management:
         include: health,info,prometheus
 
 jobocate:
+  # IATS-273: HMAC key for the name and email fingerprints in candidate.erased; the same value as
+  # application-service. 32+ random bytes, base64, from the secret store. Unset = no fingerprints.
+  erasure-key: ${JOBOCATE_ERASURE_KEY:}
   security:
     jwt-secret: ${JOBOCATE_JWT_SECRET:jobocate-local-jwt-secret-change-me!!!}
     allow-dev-tenant-header: ${JOBOCATE_ALLOW_HEADER_TENANT:false}

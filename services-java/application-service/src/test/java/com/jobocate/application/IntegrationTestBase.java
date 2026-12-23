@@ -25,7 +25,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
             "jobocate.mail.key=dGVzdC1vbmx5LW1haWwta2V5LTMyLWJ5dGVzLWxvbmchIQ==",
             "jobocate.mail.inbound-host=mx.insyght-test.net",
             "jobocate.mail.spf=include:_spf.relay-test.net",
-            "jobocate.mail.app-url=https://app.insyght-test.net"
+            "jobocate.mail.app-url=https://app.insyght-test.net",
+            "jobocate.erasure-key=dGVzdC1vbmx5LWVyYXN1cmUta2V5LTMyLWJ5dGVzLWxvbmch"
         })
 @Import({TestClientSettings.class, TestMail.class})
 public abstract class IntegrationTestBase {

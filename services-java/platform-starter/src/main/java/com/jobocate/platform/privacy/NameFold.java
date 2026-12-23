@@ -2,15 +2,19 @@ package com.jobocate.platform.privacy;
 
 import java.lang.Character.UnicodeScript;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Name folding shared by every service (the IATS-271 shortlist mask rules, moved here for IATS-273):
@@ -18,9 +22,9 @@ import java.util.UUID;
  * dropped, lower case, and Latin letters that do not decompose folded explicitly. Hangul stays
  * composed.
  *
- * <p>Also the erasure fingerprints: candidate-service puts a salted SHA-256 of a person's folded
- * name and email in the {@code candidate.erased} event, never the plain values, so other services
- * can find mail that names them without the event carrying personal data.
+ * <p>Also the erasure fingerprints ({@link Fingerprinter}): candidate-service puts keyed HMACs of a
+ * person's folded name and email in the {@code candidate.erased} event, never the plain values, so
+ * application-service can find mail that names them without the event carrying personal data.
  */
 public final class NameFold {
 
@@ -68,27 +72,76 @@ public final class NameFold {
         return words;
     }
 
-    /** Fingerprint of a person's full name in a tenant, or null when it has no words. */
-    public static String nameFingerprint(UUID tenant, String fullName) {
-        List<String> w = words(fullName);
-        return w.isEmpty() ? null : wordsFingerprint(tenant, w);
+    /**
+     * A name is strong enough to erase mail on its own only with two or more words and six or more
+     * folded letters. "Al Li" or "Madonna" could match strangers: those need an email match.
+     */
+    public static boolean strongName(List<String> words) {
+        return words.size() >= 2 && String.join("", words).length() >= 6;
     }
 
-    /** Fingerprint of a run of folded words, compared against {@link #nameFingerprint}. */
-    public static String wordsFingerprint(UUID tenant, List<String> words) {
-        return sha256("name|" + tenant + "|" + String.join(" ", words));
+    /**
+     * Erasure fingerprints: HMAC-SHA256 with {@code JOBOCATE_ERASURE_KEY}, shared by candidate-service
+     * and application-service and never sent anywhere. A fingerprint cannot be reversed without the
+     * key, so the {@code candidate.erased} event carries no usable personal data. {@link #kid()} names
+     * the key so a receiver with another key skips matching rather than matching nothing silently.
+     */
+    public static final class Fingerprinter {
+
+        private final SecretKeySpec key;
+        private final String kid;
+
+        private Fingerprinter(byte[] key) {
+            this.key = new SecretKeySpec(key, "HmacSHA256");
+            this.kid = HexFormat.of().formatHex(sha256(key)).substring(0, 12);
+        }
+
+        /** Null when the key is missing, not base64, or shorter than 32 bytes. */
+        public static Fingerprinter fromBase64(String base64) {
+            if (base64 == null || base64.isBlank()) return null;
+            byte[] k;
+            try {
+                k = Base64.getDecoder().decode(base64.trim());
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+            return k.length < 32 ? null : new Fingerprinter(k);
+        }
+
+        public String kid() {
+            return kid;
+        }
+
+        /** A run of folded words (a full name, or the same number of words read from a text). */
+        public String words(UUID tenant, List<String> words) {
+            return mac("name|" + tenant + "|" + String.join(" ", words));
+        }
+
+        /** First and last folded word only, so "Jane Doe" also matches "Jane Marie Doe". */
+        public String firstLast(UUID tenant, String first, String last) {
+            return mac("first-last|" + tenant + "|" + first + " " + last);
+        }
+
+        /** An email address, trimmed and lower-cased; null when blank. */
+        public String email(UUID tenant, String email) {
+            if (email == null || email.isBlank()) return null;
+            return mac("email|" + tenant + "|" + email.strip().toLowerCase(Locale.ROOT));
+        }
+
+        private String mac(String s) {
+            try {
+                Mac m = Mac.getInstance("HmacSHA256");
+                m.init(key);
+                return HexFormat.of().formatHex(m.doFinal(("insyght-erasure-v2|" + s).getBytes(StandardCharsets.UTF_8)));
+            } catch (GeneralSecurityException e) {
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
-    /** Fingerprint of an email address in a tenant, or null when blank. */
-    public static String emailFingerprint(UUID tenant, String email) {
-        if (email == null || email.isBlank()) return null;
-        return sha256("email|" + tenant + "|" + email.strip().toLowerCase(Locale.ROOT));
-    }
-
-    private static String sha256(String s) {
+    private static byte[] sha256(byte[] b) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(("insyght-erasure-v1|" + s).getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.getInstance("SHA-256").digest(b);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

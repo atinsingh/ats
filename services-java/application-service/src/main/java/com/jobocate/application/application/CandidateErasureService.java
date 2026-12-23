@@ -21,16 +21,25 @@ public class CandidateErasureService {
     private static final Logger log = LoggerFactory.getLogger(CandidateErasureService.class);
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final MailErasureScanner mail;
 
-    public CandidateErasureService(NamedParameterJdbcTemplate jdbc) {
+    public CandidateErasureService(NamedParameterJdbcTemplate jdbc, MailErasureScanner mail) {
         this.jdbc = jdbc;
+        this.mail = mail;
     }
 
     public record Result(int applicationsDeleted, int applicationsKeptForPlacement) {}
 
-    /** IATS-273: salted fingerprints of the person's folded name and email from candidate.erased. */
-    public record Fingerprints(String name, int nameWords, String email) {
-        static final Fingerprints NONE = new Fingerprints(null, 0, null);
+    /**
+     * IATS-273: keyed fingerprints of the person's folded name, first and last name, and email, from
+     * candidate.erased. {@code nameWeak}: their name is too short to erase anything on its own.
+     */
+    public record Fingerprints(String kid, String name, int nameWords, String firstLast, String email, boolean nameWeak) {
+        static final Fingerprints NONE = new Fingerprints(null, null, 0, null, null, false);
+
+        boolean present() {
+            return kid != null && (name != null || firstLast != null || email != null);
+        }
     }
 
     @Transactional
@@ -156,65 +165,11 @@ public class CandidateErasureService {
                     k);
         }
 
-        int unmatched = eraseUnmatchedMail(tenantId, fingerprints == null ? Fingerprints.NONE : fingerprints);
+        MailErasureScanner.Outcome scanned = mail.scan(tenantId, fingerprints == null ? Fingerprints.NONE : fingerprints);
 
-        log.info("candidate erased tenant={} candidate={} applicationsDeleted={} keptForPlacement={} unmatchedMail={}",
-                tenantId, candidateId, gone.size(), placed.size(), unmatched);
+        log.info("candidate erased tenant={} candidate={} applicationsDeleted={} keptForPlacement={} mailDeleted={}"
+                        + " mailRedacted={} mailFlagged={}",
+                tenantId, candidateId, gone.size(), placed.size(), scanned.deleted(), scanned.redacted(), scanned.flagged());
         return new Result(gone.size(), placed.size());
-    }
-
-    private static final java.util.regex.Pattern ADDRESS = java.util.regex.Pattern.compile("[\\w.!#$%&'*+/=?^`{|}~-]+@[\\w-]+(?:\\.[\\w-]+)+");
-
-    /**
-     * IATS-273: mail no submittal claimed (forwarding and review inboxes) that names the person: their
-     * address in a header or the text, or their full name, folded the same way as the shortlist mask,
-     * in the text, subject, sender name or an attachment name. Matched only on fingerprints from the
-     * event, in this tenant; the proposals read from that mail and their outbox rows go too.
-     */
-    int eraseUnmatchedMail(UUID tenantId, Fingerprints fp) {
-        if (fp.name() == null && fp.email() == null) return 0;
-        List<java.util.Map<String, Object>> rows = jdbc.queryForList(
-                """
-                SELECT id, from_address, from_name, to_addresses, subject, body_text, attachments::text AS attachments
-                  FROM mail_messages WHERE tenant_id = :t AND submittal_id IS NULL AND thread_id IS NULL AND route <> 'CALL'
-                """, new MapSqlParameterSource("t", tenantId));
-        List<UUID> hit = new java.util.ArrayList<>();
-        for (java.util.Map<String, Object> r : rows) {
-            StringBuilder all = new StringBuilder();
-            for (String k : List.of("from_address", "from_name", "to_addresses", "subject", "body_text", "attachments")) {
-                Object v = r.get(k);
-                if (v != null) all.append(v).append('\n');
-            }
-            if (names(tenantId, all.toString(), fp)) hit.add((UUID) r.get("id"));
-        }
-        if (hit.isEmpty()) return 0;
-        MapSqlParameterSource m = new MapSqlParameterSource("t", tenantId).addValue("m", hit);
-        List<UUID> artifacts = jdbc.queryForList(
-                "SELECT id FROM ai_artifacts WHERE tenant_id = :t AND subject_entity_type = 'INBOUND_MAIL' AND subject_entity_id IN (:m)",
-                m, UUID.class);
-        if (!artifacts.isEmpty()) {
-            MapSqlParameterSource a = new MapSqlParameterSource("t", tenantId).addValue("a", artifacts);
-            jdbc.update("DELETE FROM application_event_outbox WHERE tenant_id = :t AND aggregate_type = 'AiArtifact' AND aggregate_id IN (:a)", a);
-            jdbc.update("DELETE FROM ai_artifacts WHERE tenant_id = :t AND id IN (:a)", a);
-        }
-        return jdbc.update("DELETE FROM mail_messages WHERE tenant_id = :t AND id IN (:m)", m);
-    }
-
-    static boolean names(UUID tenant, String text, Fingerprints fp) {
-        if (fp.email() != null) {
-            java.util.regex.Matcher a = ADDRESS.matcher(text);
-            while (a.find()) {
-                if (fp.email().equals(com.jobocate.platform.privacy.NameFold.emailFingerprint(tenant, a.group()))) return true;
-            }
-        }
-        if (fp.name() != null && fp.nameWords() > 0) {
-            List<String> words = com.jobocate.platform.privacy.NameFold.words(text);
-            for (int i = 0; i + fp.nameWords() <= words.size(); i++) {
-                if (fp.name().equals(com.jobocate.platform.privacy.NameFold.wordsFingerprint(tenant, words.subList(i, i + fp.nameWords())))) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 }

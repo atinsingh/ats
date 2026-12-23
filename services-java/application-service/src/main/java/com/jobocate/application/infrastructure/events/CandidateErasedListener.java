@@ -52,8 +52,9 @@ public class CandidateErasedListener {
         }
         // Exceptions propagate so the container retries; erasure is idempotent.
         erasure.erase(tenant, candidate, new CandidateErasureService.Fingerprints(
-                root.path("name_fingerprint").asText(null), root.path("name_words").asInt(0),
-                root.path("email_fingerprint").asText(null)));
+                root.path("fingerprint_kid").asText(null), root.path("name_fingerprint").asText(null),
+                root.path("name_words").asInt(0), root.path("first_last_fingerprint").asText(null),
+                root.path("email_fingerprint").asText(null), root.path("name_weak").asBoolean(false)));
     }
 
     private static UUID uuid(JsonNode root, String field) {

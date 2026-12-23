@@ -2,11 +2,16 @@ package com.jobocate.platform.privacy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class NameFoldTest {
+
+    static final String KEY = Base64.getEncoder().encodeToString("test-only-erasure-key-32-bytes!!".getBytes(StandardCharsets.US_ASCII));
+    static final String OTHER = Base64.getEncoder().encodeToString("another-test-erasure-key-32-byte".getBytes(StandardCharsets.US_ASCII));
 
     @Test
     void foldsAccentsApostrophesAndCaseLikeTheShortlistMask() {
@@ -15,12 +20,29 @@ class NameFoldTest {
     }
 
     @Test
-    void fingerprintsMatchAcrossSpellingsAndDifferByTenant() {
+    void fingerprintsAreKeyedMatchAcrossSpellingsAndDifferByTenantAndKey() {
+        NameFold.Fingerprinter f = NameFold.Fingerprinter.fromBase64(KEY);
         UUID t = UUID.randomUUID();
-        assertThat(NameFold.nameFingerprint(t, "José O’Brien"))
-                .isEqualTo(NameFold.wordsFingerprint(t, List.of("jose", "o", "brien")));
-        assertThat(NameFold.nameFingerprint(t, "José O’Brien")).isNotEqualTo(NameFold.nameFingerprint(UUID.randomUUID(), "José O’Brien"));
-        assertThat(NameFold.emailFingerprint(t, " Jose@Example.org ")).isEqualTo(NameFold.emailFingerprint(t, "jose@example.org"));
-        assertThat(NameFold.nameFingerprint(t, "  ")).isNull();
+        assertThat(f.words(t, NameFold.words("José O’Brien"))).isEqualTo(f.words(t, List.of("jose", "o", "brien")));
+        assertThat(f.words(t, List.of("jose", "o", "brien"))).isNotEqualTo(f.words(UUID.randomUUID(), List.of("jose", "o", "brien")));
+        assertThat(f.words(t, List.of("jose"))).isNotEqualTo(NameFold.Fingerprinter.fromBase64(OTHER).words(t, List.of("jose")));
+        assertThat(f.email(t, " Jose@Example.org ")).isEqualTo(f.email(t, "jose@example.org"));
+        assertThat(f.firstLast(t, "jane", "doe")).isNotEqualTo(f.words(t, List.of("jane", "doe")));
+        assertThat(f.kid()).hasSize(12).isNotEqualTo(NameFold.Fingerprinter.fromBase64(OTHER).kid());
+        assertThat(f.email(t, " ")).isNull();
+    }
+
+    @Test
+    void aMissingOrShortKeyGivesNoFingerprinter() {
+        assertThat(NameFold.Fingerprinter.fromBase64(null)).isNull();
+        assertThat(NameFold.Fingerprinter.fromBase64("not base64 !!")).isNull();
+        assertThat(NameFold.Fingerprinter.fromBase64(Base64.getEncoder().encodeToString(new byte[16]))).isNull();
+    }
+
+    @Test
+    void shortOrSingleWordNamesAreWeak() {
+        assertThat(NameFold.strongName(NameFold.words("Jane Doe"))).isTrue();
+        assertThat(NameFold.strongName(NameFold.words("Madonna"))).isFalse();
+        assertThat(NameFold.strongName(NameFold.words("Al Li"))).isFalse();
     }
 }
