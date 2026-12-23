@@ -6,6 +6,7 @@ import {
   clientSilence,
   filterSubmittals,
   followUpDue,
+  followUpText,
   sortSubmittals,
   submittalStats,
   type Submittal,
@@ -44,6 +45,19 @@ test('follow-up is due only after more than 3 business days of client silence', 
   // Only submittals with the client can be overdue.
   assert.equal(followUpDue({ ...s, status: 'interview' }, new Date('2026-12-30T12:00:00Z')), false);
   assert.equal(clientSilence({ ...base, submittedAt: undefined }, new Date()), null);
+});
+
+test('on a shortlist link, the follow-up waits for the reply-by date the client was given', () => {
+  // IATS-271: the client was asked to answer by Friday 27 Nov, so Thursday is not a chase yet.
+  const s = { ...base, submittedAt: '2026-11-20T15:00:00Z', replyBy: '2026-11-27T23:59:59Z' };
+  assert.equal(followUpDue(s, new Date('2026-11-26T12:00:00Z')), false);
+  assert.equal(followUpDue(s, new Date('2026-11-28T00:00:00Z')), true);
+  assert.equal(followUpText(s), 'no answer by Friday 27 November, the date they were given');
+  assert.equal(
+    followUpText({ ...s, replyBy: undefined }),
+    'no client reply in over 3 business days',
+  );
+  assert.equal(followUpDue({ ...s, status: 'interview' }, new Date('2026-12-30T12:00:00Z')), false);
 });
 
 test('filterSubmittals folds accents and needs every word, plus status and client', () => {

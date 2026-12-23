@@ -1,7 +1,9 @@
 /**
- * Client shortlist links, recruiter side (IATS-239). Pure helpers: no value imports, so node --test
- * loads this file directly.
+ * Client shortlist links, recruiter side (IATS-239, IATS-271). Pure helpers: no value imports, so
+ * node --test loads this file directly.
  */
+
+import type { CandidateNameDisplay, ShortlistLink } from '@jobocate/api-sdk';
 
 export type ShortlistRecord = {
   id: string;
@@ -22,6 +24,8 @@ export type ShortlistGroup = {
   clientId: string;
   jobTitle: string;
   clientName: string;
+  /** IATS-271: the client's own setting; the service applies it, this only explains it. */
+  nameDisplay?: CandidateNameDisplay;
   /** People saved on the client's account, primary contact first. */
   contacts?: { name: string; email: string | null }[];
   people: {
@@ -36,20 +40,7 @@ export type ShortlistGroup = {
     /** Starting text for the summary box. */ summary: string;
   }[];
 };
-export type LinkSummary = {
-  id: string;
-  jobId: string;
-  clientId: string;
-  contactName: string;
-  createdAt: string;
-  expiresAt: string;
-  open: boolean;
-  firstViewedAt: string | null;
-  lastResponseAt: string | null;
-  people: number;
-  waiting: number;
-  quiet: boolean;
-};
+export type LinkSummary = ShortlistLink;
 
 const WITH_CLIENT = new Set(['CLIENT_REVIEWING', 'INTERVIEW', 'OFFER']);
 const MAX_PEOPLE = 25;
@@ -98,20 +89,77 @@ export function shortlistUrl(portalBase: string, token: string): string {
   return `${portalBase.replace(/\/$/, '')}/shortlist/${encodeURIComponent(token)}`;
 }
 
+/** "Wednesday 23 December", as the client reads it on their link. */
+export const replyDay = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  });
+
+const DAY = 86_400_000;
+const isWeekday = (t: number) => ![0, 6].includes(new Date(t).getUTCDay());
+
+/** The date two weekdays from now, YYYY-MM-DD in UTC: the service's own default. */
+export function defaultReplyBy(now: Date): string {
+  let t = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  for (let n = 0; n < 2; ) {
+    t += DAY;
+    if (isWeekday(t)) n++;
+  }
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+/** A chosen day runs to its end (UTC), as the service's default does. */
+export function replyByInstant(date: string): string | undefined {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date))
+    ? `${date}T23:59:59Z`
+    : undefined;
+}
+
+const list = (names: readonly string[]) =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
+/**
+ * A reminder the recruiter checks and sends from their own mail app. Only a hash of the link is
+ * kept, so it points at the earlier email instead of carrying the link. Names are as the client
+ * sees them (initials included).
+ */
+export function reminderMail(l: LinkSummary, jobTitle: string): { subject: string; body: string } {
+  const first = l.contactName.trim().split(/\s+/)[0];
+  const known = l.waitingNames.slice(0, 10);
+  const more = l.waiting - known.length;
+  const who = list(more > 0 ? [...known, `${more} more`] : known) || `${l.waiting} people`;
+  const verb = l.waiting === 1 ? 'is' : 'are';
+  return {
+    subject: `Reminder: ${jobTitle} shortlist`,
+    body:
+      `Hi ${first},\n\n` +
+      `A reminder about the shortlist for ${jobTitle} I sent you on ${replyDay(l.createdAt)}. ` +
+      `${who} ${verb} still waiting for your answer. I asked for a reply by ${replyDay(l.replyBy)}.\n\n` +
+      'Use the link in my earlier email: for each person you can ask for an interview, pass, or ask me a question. ' +
+      'If the link is lost, tell me and I will send a new one.\n\nThanks',
+  };
+}
+
 /** One line on where a link stands, quiet clients first in the wording. */
 export function linkState(l: LinkSummary): { text: string; tone: 'warning' | 'muted' | 'ok' } {
   if (!l.open) return { text: 'Closed', tone: 'muted' };
+  const due = replyDay(l.replyBy);
   if (l.quiet) {
+    const reminded = l.lastRemindedAt ? ` Reminded ${replyDay(l.lastRemindedAt)}.` : '';
     return {
-      text: l.firstViewedAt
-        ? `Opened, no answer for 3+ days: ${l.waiting} still waiting. Chase ${l.contactName}.`
-        : `Not opened in 3+ days. Chase ${l.contactName}.`,
+      text:
+        (l.firstViewedAt
+          ? `Opened, no answer by ${due}: ${l.waiting} still waiting. Chase ${l.contactName}.`
+          : `Not opened, and the answer was due ${due}. Chase ${l.contactName}.`) + reminded,
       tone: 'warning',
     };
   }
   if (l.waiting === 0) return { text: 'All answered', tone: 'ok' };
   return {
-    text: l.firstViewedAt ? `Opened, ${l.waiting} waiting` : 'Sent, not opened yet',
+    text: `${l.firstViewedAt ? `Opened, ${l.waiting} waiting` : 'Sent, not opened yet'}. Reply by ${due}`,
     tone: 'muted',
   };
 }

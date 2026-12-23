@@ -69,6 +69,10 @@ export interface Submittal {
   stage?: string;
   /** Start of their next booked interview on this job, if any. */
   bookedAt?: string;
+  /** IATS-271: the times the client offered when they asked to interview on their shortlist link. */
+  clientAvailability?: string;
+  /** IATS-271: the reply-by date on an open shortlist link that still waits on this person. */
+  replyBy?: string;
   /** Why it cannot go out. Set when status is "blocked". */
   block?: { kind: 'duplicate' | 'margin'; detail: string };
 }
@@ -102,9 +106,26 @@ export function clientSilence(s: Submittal, now: Date): number | null {
   return businessDaysBetween(new Date(since), now);
 }
 
+/**
+ * A client on a shortlist link was given a reply-by date, so they are chased after it passes.
+ * Anyone else is chased after more than 3 business days of silence.
+ */
 export function followUpDue(s: Submittal, now: Date): boolean {
+  if (s.replyBy) return s.status === 'client-reviewing' && now.getTime() > Date.parse(s.replyBy);
   const days = clientSilence(s, now);
   return days !== null && days > FOLLOW_UP_BUSINESS_DAYS;
+}
+
+/** Why the follow-up is due, for the line under it. */
+export function followUpText(s: Submittal): string {
+  if (!s.replyBy) return 'no client reply in over 3 business days';
+  const day = new Date(s.replyBy).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  });
+  return `no answer by ${day}, the date they were given`;
 }
 
 /** This many unclear passes in a row and another person is a guess. A starting point, not a rule. */

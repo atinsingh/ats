@@ -29,6 +29,7 @@
 | `APPLICATION_SERVICE_INTERNAL_URL` | candidate-service only: where it asks application-service for a person's pipeline data, used by access exports and the retention purge (IATS-232). Unset means exports stay open as "not collected" and nobody is purged |
 | `JOB_SERVICE_INTERNAL_URL` | application-service only: where it asks job-service how a client wants candidates' names shown before it makes a shortlist link (IATS-271). Unset or unreachable means no shortlist link can be made (fails closed) |
 | `CANDIDATE_SERVICE_INTERNAL_URL` | application-service only: where it reads a person's name on record to mask it on an initials-only shortlist link (IATS-271). Unset or unreachable means no initials-only link can be made (fails closed) |
+| `RECRUITER_FIRM_NAME` | ats-recruiter-web only: the firm's name shown to clients on shortlist links (IATS-271), until firm settings exist. Unset leaves it off the link |
 | `INGEST_TOKEN` | resume-ingestion-service only: required bearer token for its internal endpoints. Unset means the service answers 503 (IATS-231) |
 
 ## Frontend (Next.js)

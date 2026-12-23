@@ -51,6 +51,7 @@ import { representativeProposals } from '../../../lib/review/representative';
 import {
   candidateHref,
   followUpDue,
+  followUpText,
   repliesWaiting,
   replyStep,
   REPLY_VERB,
@@ -182,7 +183,13 @@ export default async function CommandCenterPage() {
       id: `reply-${s.id}`,
       tone: s.status === 'client-passed' ? 'info' : 'warning',
       title: `${s.client} ${REPLY_VERB[s.status]} ${s.candidate}`,
-      detail: [s.latest, replyStep(s)!.text]
+      detail: [
+        s.latest,
+        s.status === 'interview' && s.clientAvailability
+          ? `Times they offered: ${s.clientAvailability}`
+          : '',
+        replyStep(s)!.text,
+      ]
         .filter(Boolean)
         .join('. ')
         .replace(/([?.!])\. /g, '$1 '),
@@ -234,7 +241,7 @@ export default async function CommandCenterPage() {
           id: `follow-${s.id}`,
           tone: 'warning',
           title: `Follow up with ${s.client}`,
-          detail: `${s.candidate} for ${s.job}: no client reply in over 3 business days`,
+          detail: `${s.candidate} for ${s.job}: ${followUpText(s)}`,
           href: '/recruiter/submittals',
           sample: liveSubmittals === null,
         }),

@@ -1,13 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { createJobocateClient } from '@jobocate/api-sdk';
 import { Button, Textarea } from '@jobocate/ui';
+import { mailLink } from '../../lib/mail-link';
+import { serviceMessage } from '../../lib/submittals/form';
 import { SendLink } from '../SendLink';
 import { RewriteNote } from './RewriteNote';
 import {
   MAX_SUMMARY,
   contactEmail,
+  defaultReplyBy,
   linkState,
+  reminderMail,
+  replyByInstant,
+  replyDay,
   shortlistUrl,
   type LinkSummary,
   type ShortlistGroup,
@@ -30,18 +37,33 @@ const spoken = (text: string, said: string) => `${text.trim()}${text.trim() ? '\
  */
 export function ShortlistLinks({
   baseUrl,
+  tenantId,
   portalUrl,
+  firmName,
   ai,
   groups,
-  links,
+  links: initialLinks,
+  today,
 }: {
   baseUrl: string;
+  tenantId: string;
   portalUrl: string | null;
+  /** Shown to the client on the link (IATS-271). From the firm's own settings, or null. */
+  firmName: string | null;
   /** A real model is connected. */
   ai: boolean;
   groups: ShortlistGroup[];
   links: LinkSummary[];
+  /** ISO time the page was drawn, for the reply-by default. */
+  today: string;
 }) {
+  const api = useMemo(
+    () => createJobocateClient({ baseUrl, getTenantId: () => tenantId }),
+    [baseUrl, tenantId],
+  );
+  const [links, setLinks] = useState(initialLinks);
+  const firstReply = defaultReplyBy(new Date(today));
+  const [replyBy, setReplyBy] = useState<Record<string, string>>({});
   const [contact, setContact] = useState<Record<string, string>>({});
   const nameFor = (g: ShortlistGroup) => contact[g.key] ?? g.contacts?.[0]?.name ?? '';
   const [summary, setSummary] = useState<Record<string, string>>({});
@@ -56,37 +78,47 @@ export function ShortlistLinks({
       setProblem(`Give the name of the person at ${g.clientName} who will review.`);
       return;
     }
+    const due = replyByInstant(replyBy[g.key] ?? firstReply);
+    if (!due) {
+      setProblem('Choose the date you would like an answer by.');
+      return;
+    }
     setBusy(g.key);
     try {
-      const res = await fetch(`${baseUrl}/api/v1/submittals/shortlists`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jobId: g.jobId,
-          clientId: g.clientId,
-          contactName: name,
-          items: g.people.map((p) => ({
-            submittalId: p.submittalId,
-            displayName: p.name,
-            summary: (summary[p.submittalId] ?? p.summary).trim() || undefined,
-          })),
-        }),
+      const made = await api.shortlists.create({
+        jobId: g.jobId,
+        clientId: g.clientId,
+        contactName: name,
+        replyBy: due,
+        ...(firmName ? { firmName } : {}),
+        items: g.people.map((p) => ({
+          submittalId: p.submittalId,
+          displayName: p.name,
+          summary: (summary[p.submittalId] ?? p.summary).trim() || undefined,
+        })),
       });
-      const body = (await res.json().catch(() => ({}))) as {
-        token?: string;
-        error?: { message?: string };
-      };
-      if (!res.ok || !body.token)
-        setProblem(body.error?.message ?? 'The link could not be made. Try again.');
-      else
-        setMade((m) => ({
-          ...m,
-          [g.key]: portalUrl ? shortlistUrl(portalUrl, body.token!) : body.token!,
-        }));
-    } catch {
-      setProblem('The link could not be made. Try again.');
+      setMade((m) => ({
+        ...m,
+        [g.key]: portalUrl ? shortlistUrl(portalUrl, made.token) : made.token,
+      }));
+    } catch (e) {
+      setProblem(serviceMessage(e, 'The link could not be made. Try again.'));
     } finally {
       setBusy(null);
+    }
+  }
+
+  /** Only on the recruiter's click: their mail app opens with the reminder, and the time is kept. */
+  async function reminded(l: LinkSummary) {
+    try {
+      await api.shortlists.reminded(l.id);
+      setLinks((all) =>
+        all.map((x) => (x.id === l.id ? { ...x, lastRemindedAt: new Date().toISOString() } : x)),
+      );
+    } catch {
+      setProblem(
+        'Your email opened, but the reminder could not be noted here. It is still fine to send.',
+      );
     }
   }
 
@@ -101,7 +133,8 @@ export function ShortlistLinks({
         </h2>
         <p className="text-sm text-muted-foreground">
           Send a client one private link to everyone you put forward for an order. They answer
-          Interview or Pass, or ask a question, and it lands here. Links last 14 days.
+          Interview or Pass, or ask a question, and it lands here. Links last 14 days. A client who
+          has not answered by the date you set is flagged for a reminder.
         </p>
         {!portalUrl ? (
           <p className="mt-1 text-sm text-warning">
@@ -119,6 +152,7 @@ export function ShortlistLinks({
           {open.map((l) => {
             const s = linkState(l);
             const group = groups.find((g) => g.jobId === l.jobId && g.clientId === l.clientId);
+            const mail = reminderMail(l, group?.jobTitle ?? 'your order');
             return (
               <li
                 key={l.id}
@@ -129,10 +163,25 @@ export function ShortlistLinks({
                 </span>
                 <span className="text-muted-foreground">
                   to {l.contactName}, {l.people} {l.people === 1 ? 'person' : 'people'}
+                  {l.nameDisplay === 'INITIALS' ? ', initials only' : ''}
                 </span>
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${TONE[s.tone]}`}>
                   {s.text}
                 </span>
+                {l.quiet ? (
+                  <Button asChild variant="secondary" size="sm">
+                    <a
+                      href={mailLink(
+                        mail.subject,
+                        mail.body,
+                        group ? contactEmail(group, l.contactName) : undefined,
+                      )}
+                      onClick={() => void reminded(l)}
+                    >
+                      Remind client<span className="sr-only"> {l.contactName}</span>
+                    </a>
+                  </Button>
+                ) : null}
               </li>
             );
           })}
@@ -220,7 +269,32 @@ export function ShortlistLinks({
                     </div>
                   );
                 })}
-                <div className="flex flex-wrap items-center gap-2">
+                {g.nameDisplay === 'INITIALS' ? (
+                  <p className="text-sm text-muted-foreground">
+                    {g.clientName} sees people by initials only, as set on the client. Their names
+                    in your text are changed to initials too.
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor={`reply-${g.key}`} className="text-sm font-medium">
+                      Answer by
+                    </label>
+                    <input
+                      id={`reply-${g.key}`}
+                      type="date"
+                      aria-describedby={`reply-${g.key}-hint`}
+                      className={`${control} w-44`}
+                      min={today.slice(0, 10)}
+                      value={replyBy[g.key] ?? firstReply}
+                      onChange={(e) => setReplyBy((r) => ({ ...r, [g.key]: e.target.value }))}
+                    />
+                    <span id={`reply-${g.key}-hint`} className="sr-only">
+                      {replyByInstant(replyBy[g.key] ?? firstReply)
+                        ? `The client reads: Please reply by ${replyDay(replyByInstant(replyBy[g.key] ?? firstReply)!)}.`
+                        : ''}
+                    </span>
+                  </div>
                   <label className="sr-only" htmlFor={`contact-${g.key}`}>
                     Client contact name
                   </label>

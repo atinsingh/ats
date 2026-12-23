@@ -1,7 +1,7 @@
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { SubmittalsBoard } from '../../../components/submittals/SubmittalsBoard';
 import { draftNotes } from '../../../lib/ai-recruiter/live';
-import { loadContacts } from '../../../lib/clients/contacts-live';
+import { loadContacts, loadNameDisplay } from '../../../lib/clients/contacts-live';
 import { loadSubmittals } from '../../../lib/live/loaders';
 import { readRecruiterConfig } from '../../../lib/recruiter-config';
 import { representativeSubmittals } from '../../../lib/submittals/representative';
@@ -37,15 +37,17 @@ export default async function SubmittalsPage() {
         ),
         draftNotes(cfg, groups),
       ]);
-      for (const g of groups) g.contacts = contacts.get(g.clientId);
-      const res = await fetch(
-        `${cfg.applicationServiceUrl.replace(/\/$/, '')}/api/v1/submittals/shortlists`,
-        {
-          headers: cfg.headers,
-          cache: 'no-store',
-        },
+      const display = await loadNameDisplay(
+        cfg,
+        groups.map((g) => g.clientId),
       );
-      if (res.ok) links = (await res.json()) as LinkSummary[];
+      for (const g of groups) {
+        g.contacts = contacts.get(g.clientId);
+        g.nameDisplay = display.get(g.clientId);
+      }
+      links = await recruiterClient(cfg, cfg.applicationServiceUrl)
+        .shortlists.list()
+        .catch(() => []);
     } catch {
       groups = [];
     }
@@ -63,7 +65,10 @@ export default async function SubmittalsPage() {
       />
       <ShortlistLinks
         baseUrl={cfg.browser.application}
+        tenantId={cfg.tenantId}
         portalUrl={cfg.jobPortalUrl}
+        firmName={cfg.firmName}
+        today={now.toISOString()}
         ai={cfg.aiDrafts}
         groups={groups}
         links={links}

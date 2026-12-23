@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { CandidateNameDisplay } from '@jobocate/api-sdk';
 import {
   Card,
   cn,
@@ -13,6 +14,7 @@ import {
 
 import { RecruiterShell } from '../../../../components/RecruiterShell';
 import { AddContact } from '../../../../components/accounts/AddContact';
+import { NameDisplaySetting } from '../../../../components/accounts/NameDisplaySetting';
 import { WeeklyUpdate } from '../../../../components/accounts/WeeklyUpdate';
 import { StepPanel } from '../../../../components/steps/StepPanel';
 import {
@@ -29,6 +31,7 @@ import {
 import { toAccountContacts, toAccountOrders } from '../../../../lib/accounts/live';
 import { attention, CLIENT_STATUS_LABEL, type Client } from '../../../../lib/clients/clients';
 import { toClientRows } from '../../../../lib/clients/live';
+import { responsivenessText } from '../../../../lib/clients/responsiveness';
 import { representativeClients } from '../../../../lib/clients/representative';
 import { localDay } from '../../../../lib/interviews/interviews';
 import { readRecruiterConfig } from '../../../../lib/recruiter-config';
@@ -62,6 +65,9 @@ interface Loaded {
   orders: AccountOrder[];
   live: boolean;
   weekly: { draft: ReturnType<typeof weeklyUpdate>; failed: boolean };
+  /** IATS-271 */
+  nameDisplay: CandidateNameDisplay;
+  responsiveness: string | null;
 }
 
 /** shortcut: names the 60 newest people sent; a client with more reads "and 5 more". */
@@ -81,9 +87,11 @@ async function loadLive(id: string, now: Date): Promise<Loaded | null> {
     let submittals: Awaited<ReturnType<typeof jobsApi.submittals.list>> = [];
     let placements: Awaited<ReturnType<typeof jobsApi.placements.list>> = [];
     let read = false;
+    let responsiveness: string | null = null;
     if (cfg.applicationServiceUrl) {
       const appApi = recruiterClient(cfg, cfg.applicationServiceUrl);
-      [submittals, placements] = await Promise.all([
+      let quick: Awaited<ReturnType<typeof appApi.shortlists.responsiveness>> | null = null;
+      [submittals, placements, quick] = await Promise.all([
         appApi.submittals.list({ limit: 500 }).then(
           (rows) => {
             read = true;
@@ -92,7 +100,9 @@ async function loadLive(id: string, now: Date): Promise<Loaded | null> {
           () => [],
         ),
         appApi.placements.list(500).catch(() => []),
+        appApi.shortlists.responsiveness(id).catch(() => null),
       ]);
+      responsiveness = quick ? responsivenessText(quick) : null;
     }
     const main = contacts
       .filter((c) => c.active)
@@ -142,6 +152,8 @@ async function loadLive(id: string, now: Date): Promise<Loaded | null> {
             : null,
         failed: !read || missed,
       },
+      nameDisplay: rec.candidateNameDisplay ?? 'FULL',
+      responsiveness,
       client: toClientRows([rec], cfg.recruiterUserId)[0]!,
       contacts: toAccountContacts(contacts),
       orders: toAccountOrders(id, jobs, contacts, submittals, placements, now),
@@ -161,8 +173,10 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
     ...representativeAccount(now),
     live: false,
     weekly: { draft: null, failed: false },
+    nameDisplay: 'FULL',
+    responsiveness: null,
   };
-  const { client, contacts, orders, live, weekly } = loaded;
+  const { client, contacts, orders, live, weekly, nameDisplay, responsiveness } = loaded;
   const today = localDay(now, FIRM_TIME_ZONE);
   const steps = live ? await loadStepsAbout(cfg, 'CLIENT', id) : 'hidden';
   const people = contactSummaries(contacts, orders, now);
@@ -237,6 +251,16 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
           today={today}
           reminders={Array.isArray(steps) ? steps.filter((s) => !s.doneAt) : null}
         />
+
+        {live ? (
+          <NameDisplaySetting
+            apiBase={cfg.browser.job}
+            tenantId={cfg.tenantId}
+            clientId={id}
+            value={nameDisplay}
+            responsiveness={responsiveness}
+          />
+        ) : null}
 
         <Card asChild>
           <section aria-labelledby="next-title" className="flex flex-col gap-3 p-5 sm:p-6">

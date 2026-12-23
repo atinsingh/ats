@@ -38,6 +38,7 @@ import {
   clientsOf,
   filterSubmittals,
   followUpDue,
+  followUpText,
   formatBillRate,
   repliesWaiting,
   replyStep,
@@ -321,9 +322,16 @@ export function SubmittalsBoard({
                             Why: {PASS_REASONS.find(([r]) => r === s.passReason)?.[1]}
                           </span>
                         ) : null}
+                        {s.status === 'interview' && s.clientAvailability ? (
+                          <span className="block text-foreground">
+                            Times they offered: {s.clientAvailability}
+                          </span>
+                        ) : null}
                         {due ? (
                           <span className="block text-caption">
-                            Silent {clientSilence(s, at)} business days
+                            {s.replyBy
+                              ? `Follow up: ${followUpText(s)}`
+                              : `Silent ${clientSilence(s, at)} business days`}
                           </span>
                         ) : null}
                         {answered ? (

@@ -90,3 +90,17 @@ test('a submittal under the margin floor shows its margin to the approver', () =
   const [fine] = toSubmittalRows([rec({ payRate: 70, margin: 0.2432, belowMarginFloor: false })], names, ME);
   assert.equal(fine.block, undefined);
 });
+
+test('the times a client offered come through, and a reply-by from an open link', () => {
+  // IATS-271
+  const [s] = toSubmittalRows(
+    [rec({ status: 'INTERVIEW', clientAvailability: 'Tue or Wed after 2pm' })],
+    names,
+    ME,
+    new Map(),
+    new Map([['s1', '2026-11-27T23:59:59Z']]),
+  );
+  assert.equal(s!.clientAvailability, 'Tue or Wed after 2pm');
+  assert.equal(s!.replyBy, '2026-11-27T23:59:59Z');
+});
+
