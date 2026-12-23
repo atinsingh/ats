@@ -92,6 +92,7 @@ public class ShortlistService {
     private final ClientSettings clientSettings;
     private final NextStepService steps;
     private final CandidateUpdateService candidateUpdates;
+    private final CandidateNames candidateNames;
 
     public ShortlistService(
             NamedParameterJdbcTemplate jdbc,
@@ -99,13 +100,15 @@ public class ShortlistService {
             SubmittalJpaRepository submittalRows,
             ClientSettings clientSettings,
             NextStepService steps,
-            CandidateUpdateService candidateUpdates) {
+            CandidateUpdateService candidateUpdates,
+            CandidateNames candidateNames) {
         this.jdbc = jdbc;
         this.submittals = submittals;
         this.submittalRows = submittalRows;
         this.clientSettings = clientSettings;
         this.steps = steps;
         this.candidateUpdates = candidateUpdates;
+        this.candidateNames = candidateNames;
     }
 
     public record Item(UUID submittalId, String displayName, String summary) {}
@@ -177,10 +180,14 @@ public class ShortlistService {
             String name = trim(it.displayName());
             if (name == null || name.length() > 160) throw invalid("Each person needs a name to show (at most 160 characters)");
             if (it.summary() != null && it.summary().length() > MAX_SUMMARY) throw invalid("A summary can be at most " + MAX_SUMMARY + " characters");
-            if (hasContactDetails(it.summary())) throw contactDetails();
+            // The name too, and both together: a number split across the two is still a number.
+            if (hasContactDetails(name) || hasContactDetails(it.summary())
+                    || hasContactDetails(name + "\n" + (it.summary() == null ? "" : it.summary()))) {
+                throw contactDetails();
+            }
         }
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, status FROM submittals WHERE tenant_id = :t AND job_id = :j AND client_id = :c AND id IN (:ids)",
+                "SELECT id, status, candidate_profile_id FROM submittals WHERE tenant_id = :t AND job_id = :j AND client_id = :c AND id IN (:ids)",
                 new MapSqlParameterSource("t", tenant).addValue("j", cmd.jobId()).addValue("c", cmd.clientId())
                         .addValue("ids", seen));
         if (rows.size() != seen.size()) throw invalid("Every person shared must be submitted to this client for this order");
@@ -192,6 +199,27 @@ public class ShortlistService {
         // The client's own choice, from job-service for this tenant. Fails closed: no answer, no link.
         NameDisplay display = clientSettings.candidateNameDisplay(tenant, cmd.clientId());
         if (cmd.nameDisplay() == NameDisplay.INITIALS) display = NameDisplay.INITIALS;
+        // Initials only: what is stored and shown comes from the name on record in candidate-service,
+        // never the name the browser sent. A name that cannot be masked reliably stops the link.
+        Map<UUID, String> shown = new java.util.HashMap<>();
+        Map<UUID, String> summaries = new java.util.HashMap<>();
+        for (Item it : items) {
+            shown.put(it.submittalId(), trim(it.displayName()));
+            summaries.put(it.submittalId(), trim(it.summary()));
+        }
+        if (display == NameDisplay.INITIALS) {
+            for (Map<String, Object> r : rows) {
+                UUID sid = (UUID) r.get("id");
+                String real = candidateNames.fullName(tenant, (UUID) r.get("candidate_profile_id"));
+                NameMask.check(List.of(real));
+                String masked = NameMask.mask(summaries.get(sid), List.of(real, shown.get(sid)));
+                if (masked != null && masked.length() > MAX_SUMMARY) {
+                    throw invalid("A summary can be at most " + MAX_SUMMARY + " characters with initials in place of the name");
+                }
+                shown.put(sid, NameMask.initials(real));
+                summaries.put(sid, masked);
+            }
+        }
 
         UUID id = UUID.randomUUID();
         String token = InterviewBookingService.newToken();
@@ -214,7 +242,8 @@ public class ShortlistService {
                     VALUES (:l, :s, :t, :p, :n, :sum)
                     """,
                     new MapSqlParameterSource("l", id).addValue("s", it.submittalId()).addValue("t", tenant)
-                            .addValue("p", pos++).addValue("n", trim(it.displayName())).addValue("sum", trim(it.summary())));
+                            .addValue("p", pos++).addValue("n", shown.get(it.submittalId()))
+                            .addValue("sum", summaries.get(it.submittalId())));
         }
         return new Created(id, token, expires, replyBy);
     }
@@ -316,24 +345,43 @@ public class ShortlistService {
         String text = trim(answer);
         if (submittalId == null || text == null) throw invalid("Write the answer for the client");
         if (hasContactDetails(text)) throw contactDetails();
-        MapSqlParameterSource p = new MapSqlParameterSource("t", tenant).addValue("s", submittalId).addValue("a", text);
-        String open =
+        List<Map<String, Object>> held = jdbc.queryForList(
                 """
-                 FROM client_shortlist_links l
-                WHERE l.id = i.link_id AND l.tenant_id = :t AND i.tenant_id = :t AND i.submittal_id = :s
-                  AND l.revoked_at IS NULL AND l.expires_at > now()
-                """;
-        Integer longest = jdbc.queryForObject(
-                "SELECT max(length(coalesce(i.summary || E'\\n', ''))) FROM client_shortlist_items i WHERE EXISTS (SELECT 1" + open + ")",
-                p, Integer.class);
-        if (longest == null) {
+                SELECT i.link_id, i.summary, l.name_display, s.candidate_profile_id
+                  FROM client_shortlist_items i
+                  JOIN client_shortlist_links l ON l.id = i.link_id AND l.tenant_id = :t
+                  JOIN submittals s ON s.id = i.submittal_id AND s.tenant_id = :t
+                 WHERE i.tenant_id = :t AND i.submittal_id = :s AND l.revoked_at IS NULL AND l.expires_at > now()
+                """,
+                new MapSqlParameterSource("t", tenant).addValue("s", submittalId));
+        if (held.isEmpty()) {
             throw new ApplicationException(ApplicationErrorCodes.SHORTLIST_CLOSED, HttpStatus.CONFLICT,
                     "The client has no open link for this person. Make a new shortlist link with the answer in it.");
         }
-        if (longest + text.length() > MAX_SUMMARY) {
-            throw invalid("Keep the answer to " + Math.max(0, MAX_SUMMARY - longest) + " characters");
+        String real = null;
+        Map<UUID, String> next = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> h : held) {
+            String answerText = text;
+            if (NameDisplay.INITIALS.name().equals(h.get("name_display"))) {
+                if (real == null) real = candidateNames.fullName(tenant, (UUID) h.get("candidate_profile_id"));
+                NameMask.check(List.of(real));
+                answerText = NameMask.mask(text, List.of(real));
+            }
+            String before = (String) h.get("summary");
+            String combined = (before == null ? "" : before + "\n") + answerText;
+            // A number split between what was already shared and this answer is still a number.
+            if (hasContactDetails(combined)) throw contactDetails();
+            if (combined.length() > MAX_SUMMARY) {
+                int room = MAX_SUMMARY - (before == null ? 0 : before.length() + 1);
+                throw invalid("Keep the answer to " + Math.max(0, room) + " characters");
+            }
+            next.put((UUID) h.get("link_id"), combined);
         }
-        jdbc.update("UPDATE client_shortlist_items i SET summary = coalesce(i.summary || E'\\n', '') || :a" + open, p);
+        for (Map.Entry<UUID, String> e : next.entrySet()) {
+            jdbc.update("UPDATE client_shortlist_items SET summary = :sum WHERE tenant_id = :t AND link_id = :l AND submittal_id = :s",
+                    new MapSqlParameterSource("t", tenant).addValue("l", e.getKey()).addValue("s", submittalId)
+                            .addValue("sum", e.getValue()));
+        }
         submittals.recordClientUpdate(submittalId, null, "You answered the client's question", actorUserId);
     }
 
@@ -473,9 +521,10 @@ public class ShortlistService {
                     SubmittalStatus st = SubmittalStatus.valueOf(rs.getString("status"));
                     String name = rs.getString("display_name");
                     boolean initials = link.nameDisplay() == NameDisplay.INITIALS;
-                    // Applied here, on the server: the client's browser never receives the full name.
+                    // Applied here too, on the server: the client's browser never receives the full name.
                     return new ClientItem(rs.getObject("submittal_id", UUID.class), initials ? initials(name) : name,
-                            initials ? maskName(rs.getString("summary"), name) : rs.getString("summary"),
+                            // Masked against the name on record when it was written (see create and answer).
+                            rs.getString("summary"),
                             clientStatus(st, rs.getString("latest_note")), link.open() && rs.getBoolean("can_answer"));
                 }));
         return new ClientView(link.contactName(), link.jobId(), link.expiresAt(), link.open(), people,
@@ -492,46 +541,8 @@ public class ShortlistService {
         };
     }
 
-    /** "Dana Carter" is "D. C.": the first and last word. */
     static String initials(String name) {
-        List<String> parts = name == null ? List.of()
-                : Arrays.stream(name.trim().split("\\s+")).filter(w -> !w.isEmpty()).toList();
-        if (parts.isEmpty()) return "";
-        List<String> ends = parts.size() == 1 ? parts : List.of(parts.get(0), parts.get(parts.size() - 1));
-        List<String> out = new ArrayList<>();
-        for (String w : ends) {
-            w.codePoints().filter(Character::isLetter).findFirst()
-                    .ifPresent(c -> out.add(new String(Character.toChars(Character.toUpperCase(c))) + "."));
-        }
-        return String.join(" ", out);
-    }
-
-    /**
-     * A summary is the recruiter's own words and may name the person. When the client sees initials,
-     * each word of their name (whole words, any case) becomes the initials too.
-     */
-    static String maskName(String summary, String name) {
-        if (summary == null || name == null) return summary;
-        String with = Matcher.quoteReplacement(initials(name));
-        // The whole name first, so "Dana Carter" becomes "D. C." once, not "D. C. D. C.".
-        List<String> words = Arrays.stream(name.trim().split("\\s+"))
-                .map(w -> w.replaceAll("[^\\p{L}'-]", "")).filter(w -> w.length() >= 2).toList();
-        String out = summary;
-        if (words.size() > 1) {
-            out = word(String.join("\\s+", words.stream().map(Pattern::quote).toList())).matcher(out).replaceAll(with);
-        }
-        for (String word : name.trim().split("\\s+")) {
-            String bare = word.replaceAll("[^\\p{L}'-]", "");
-            if (bare.length() < 2) continue;
-            out = word(Pattern.quote(bare)).matcher(out).replaceAll(with);
-        }
-        return out;
-    }
-
-    /** Whole words only, any case. */
-    private static Pattern word(String regex) {
-        return Pattern.compile("(?<![\\p{L}\\p{N}])" + regex + "(?![\\p{L}\\p{N}])",
-                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        return NameMask.initials(name);
     }
 
     private static final Pattern EMAIL = Pattern.compile("[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+");

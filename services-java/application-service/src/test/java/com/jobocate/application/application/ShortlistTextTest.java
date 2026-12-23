@@ -10,32 +10,14 @@ import org.junit.jupiter.api.Test;
 class ShortlistTextTest {
 
     @Test
-    void initialsUseTheFirstAndLastName() {
-        assertThat(ShortlistService.initials("Dana Carter")).isEqualTo("D. C.");
-        assertThat(ShortlistService.initials("  mary ann van berg ")).isEqualTo("M. B.");
-        assertThat(ShortlistService.initials("Priya S.")).isEqualTo("P. S.");
-        assertThat(ShortlistService.initials("Madonna")).isEqualTo("M.");
-        assertThat(ShortlistService.initials("Élodie Ørsted")).isEqualTo("É. Ø.");
-    }
-
-    @Test
-    void theNameIsTakenOutOfTheSummaryWhenTheClientSeesInitials() {
-        assertThat(ShortlistService.maskName("Dana Carter has led teams. DANA is free; carter's rate is $95.", "Dana Carter"))
-                .isEqualTo("D. C. has led teams. D. C. is free; D. C.'s rate is $95.");
-        // Whole words only: "Danalyn" and "Carterville" stay.
-        assertThat(ShortlistService.maskName("Worked with Danalyn in Carterville", "Dana Carter"))
-                .isEqualTo("Worked with Danalyn in Carterville");
-        assertThat(ShortlistService.maskName(null, "Dana Carter")).isNull();
-        assertThat(ShortlistService.maskName("Sam (S.) did it", "S.")).isEqualTo("Sam (S.) did it");
-    }
-
-    @Test
     void contactDetailsAreFoundButYearsAndRatesAreNot() {
         assertThat(ShortlistService.hasContactDetails("Reach her at sam.l@example.test")).isTrue();
         assertThat(ShortlistService.hasContactDetails("Call +1 (416) 555-0199 any time")).isTrue();
         assertThat(ShortlistService.hasContactDetails("416.555.0199")).isTrue();
         assertThat(ShortlistService.hasContactDetails("Java 2015 - 2023, $95/hr, 12 years")).isFalse();
         assertThat(ShortlistService.hasContactDetails(null)).isFalse();
+        // Split across the name and the summary, it is still a phone number.
+        assertThat(ShortlistService.hasContactDetails("Sam 416 555" + "\n" + "0199 ready")).isTrue();
     }
 
     @Test

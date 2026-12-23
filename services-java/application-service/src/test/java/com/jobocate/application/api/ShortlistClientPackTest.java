@@ -142,6 +142,66 @@ class ShortlistClientPackTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$[1].waitingNames[0]").value("Dana Carter"));
     }
 
+    private UUID candidateOf(String sub) {
+        return db.queryForObject("SELECT candidate_profile_id FROM submittals WHERE id = ?::uuid", UUID.class, sub);
+    }
+
+    @Test
+    void initialsComeFromTheNameOnRecordNotTheNameTheBrowserSent() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        TestClientSettings.DISPLAY.put(client, NameDisplay.INITIALS);
+        String sub = sentToClient(t, job, client);
+        TestClientSettings.NAMES.put(candidateOf(sub), "José O’Brien");
+        // The browser sent a nickname; the summary uses the real name without its accent.
+        String token = made(t, pack(job, client, sub, "Joe", "Jose OBrien, or Joe, is ready. O'Brien has 8 years."))
+                .get("token").asText();
+        lookup(token).andExpect(jsonPath("$.people[0].name").value("J. O."))
+                .andExpect(jsonPath("$.people[0].summary").value("J. O., or J. O., is ready. J. O. has 8 years."));
+        assertThat(db.queryForObject("SELECT display_name FROM client_shortlist_items WHERE submittal_id = ?::uuid",
+                String.class, sub)).isEqualTo("J. O.");
+
+        // The recruiter's answer to a question is masked the same way before the client reads it.
+        mvc.perform(as(post("/api/v1/submittals/shortlists/answers"), t).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"submittalId\":\"" + sub + "\",\"answer\":\"José can start on the 5th\"}"))
+                .andExpect(status().isNoContent());
+        lookup(token).andExpect(jsonPath("$.people[0].summary").value(containsString("J. O. can start on the 5th")));
+    }
+
+    @Test
+    void anInitialsOnlyLinkIsRefusedWhenTheNameCannotBeMaskedReliably() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        TestClientSettings.DISPLAY.put(client, NameDisplay.INITIALS);
+        String sub = sentToClient(t, job, client);
+        TestClientSettings.NAMES.put(candidateOf(sub), "J.");
+        create(t, pack(job, client, sub, "J.")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.message").value(containsString("initials only")));
+        assertThat(db.queryForObject("SELECT count(*) FROM client_shortlist_links WHERE tenant_id = ?::uuid",
+                Long.class, t.toString())).isZero();
+    }
+
+    @Test
+    void contactDetailsAreRefusedInTheNameAndAcrossTheNameAndSummary() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String sub = sentToClient(t, job, client);
+        create(t, pack(job, client, sub, "Sam sam.l@example.test", "8 years")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.message").value(containsString("contact details")));
+        create(t, pack(job, client, sub, "Sam 416 555", "0199 is her cell")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.message").value(containsString("contact details")));
+
+        // An answer that finishes a number started in the summary already shared.
+        made(t, pack(job, client, sub, "Sam L.", "Ask about 416 555"));
+        mvc.perform(as(post("/api/v1/submittals/shortlists/answers"), t).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"submittalId\":\"" + sub + "\",\"answer\":\"0199 works\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.message").value(containsString("contact details")));
+    }
+
     @Test
     void noLinkIsMadeWhenJobServiceCannotSayHowTheClientWantsNamesShown() throws Exception {
         UUID t = UUID.randomUUID();

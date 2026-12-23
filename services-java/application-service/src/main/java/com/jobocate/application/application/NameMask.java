@@ -1,0 +1,181 @@
+package com.jobocate.application.application;
+
+import com.jobocate.application.domain.ApplicationErrorCodes;
+import com.jobocate.application.domain.ApplicationException;
+import java.lang.Character.UnicodeScript;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
+
+/**
+ * IATS-271: takes a person's name out of free text for a client who sees people by initials only.
+ *
+ * <p>The name and the text are compared on a folded copy: NFKC, typographic apostrophes and hyphens
+ * as plain ones, accents removed, invisible format characters dropped, lower case. Matches are mapped
+ * back to the original text, which is otherwise left exactly as written. In spaced scripts only whole
+ * words match; in scripts written without spaces (Chinese, Japanese, Thai and similar) any occurrence
+ * does. Every match becomes the person's initials, once for a run of name words.
+ */
+final class NameMask {
+
+    private static final Set<UnicodeScript> UNSPACED = EnumSet.of(
+            UnicodeScript.HAN, UnicodeScript.HIRAGANA, UnicodeScript.KATAKANA, UnicodeScript.THAI,
+            UnicodeScript.LAO, UnicodeScript.KHMER, UnicodeScript.MYANMAR, UnicodeScript.TIBETAN);
+
+    private static final String APOSTROPHES = "\u2018\u2019\u201A\u201B\u02BC\u02BB\u2032\u0060\u00B4\uFF07";
+    private static final String HYPHENS = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D";
+
+    private NameMask() {}
+
+    /** A folded copy and, for each of its characters, the original range it came from. */
+    private record Folded(String text, int[] from, int[] to) {}
+
+    private static Folded fold(String s) {
+        StringBuilder out = new StringBuilder();
+        List<int[]> map = new ArrayList<>();
+        int i = 0;
+        while (i < s.length()) {
+            int cp = s.codePointAt(i);
+            int n = Character.charCount(cp);
+            String piece = foldPiece(new String(Character.toChars(cp)));
+            for (int k = 0; k < piece.length(); k++) {
+                out.append(piece.charAt(k));
+                map.add(new int[] {i, i + n});
+            }
+            i += n;
+        }
+        int[] from = new int[map.size()];
+        int[] to = new int[map.size()];
+        for (int k = 0; k < map.size(); k++) {
+            from[k] = map.get(k)[0];
+            to[k] = map.get(k)[1];
+        }
+        return new Folded(out.toString(), from, to);
+    }
+
+    private static String foldPiece(String piece) {
+        String k = Normalizer.normalize(piece, Normalizer.Form.NFKC);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < k.length(); i++) {
+            char c = k.charAt(i);
+            if (APOSTROPHES.indexOf(c) >= 0) b.append('\'');
+            else if (HYPHENS.indexOf(c) >= 0) b.append('-');
+            else if (c == '\u00AD' || Character.getType(c) == Character.FORMAT) continue;
+            else b.append(c);
+        }
+        return Normalizer.normalize(b.toString(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean unspaced(String term) {
+        return term.codePoints().anyMatch(cp -> UNSPACED.contains(UnicodeScript.of(cp)));
+    }
+
+    private static boolean wordChar(char c) {
+        return Character.isLetterOrDigit(c);
+    }
+
+    /**
+     * What to look for: each name word folded, its parts split at hyphens and apostrophes (and the
+     * word written without them, or with a space instead), and for
+     * an unspaced script every run of two or more characters (a given name is not split off by a space).
+     * A single letter in a spaced script is an initial already and is skipped.
+     */
+    static List<String> terms(List<String> names) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String name : names) {
+            if (name == null) continue;
+            for (String word : name.trim().split("\\s+")) {
+                String w = foldPiece(word).replaceAll("[^\\p{L}\\p{N}'-]", "");
+                if (w.isEmpty()) continue;
+                List<String> candidates = new ArrayList<>();
+                candidates.add(w);
+                for (String part : w.split("['-]")) candidates.add(part);
+                // "O'Brien" is also written "OBrien" or "O Brien"; "Anne-Marie" as "Annemarie".
+                if (w.matches(".*['-].*")) {
+                    candidates.add(w.replaceAll("['-]", ""));
+                    candidates.add(w.replaceAll("['-]", " "));
+                }
+                for (String c : candidates) {
+                    if (unspaced(c)) {
+                        for (int len = Math.min(2, c.length()); len <= c.length(); len++) {
+                            for (int at = 0; at + len <= c.length(); at++) out.add(c.substring(at, at + len));
+                        }
+                    } else if (c.replaceAll("['\\s-]", "").length() >= 2) {
+                        out.add(c);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** Refuses, with a reason, a name that cannot be taken out of text reliably. */
+    static void check(List<String> names) {
+        if (terms(names).isEmpty()) {
+            throw new ApplicationException(ApplicationErrorCodes.VALIDATION_FAILED, HttpStatus.BAD_REQUEST,
+                    "A person's name on record is too short to take out of the text reliably, so this "
+                            + "client's shortlist cannot be shared by initials only. Fix the name on record first.");
+        }
+    }
+
+    /** {@code names}: the name on record first, then any other name the firm used for the person. */
+    static String mask(String text, List<String> names) {
+        if (text == null || text.isEmpty() || names.isEmpty()) return text;
+        String with = initials(names.get(0));
+        Folded f = fold(text);
+        List<int[]> ranges = new ArrayList<>();
+        List<String> terms = terms(names);
+        terms.sort(Comparator.comparingInt(String::length).reversed());
+        for (String term : terms) {
+            boolean anywhere = unspaced(term);
+            for (int at = f.text().indexOf(term); at >= 0; at = f.text().indexOf(term, at + 1)) {
+                int end = at + term.length();
+                if (!anywhere && ((at > 0 && wordChar(f.text().charAt(at - 1)))
+                        || (end < f.text().length() && wordChar(f.text().charAt(end))))) {
+                    continue;
+                }
+                // Up to the next folded character, so marks and invisible characters dropped by the
+                // fold go with the name.
+                int origEnd = end < f.from().length ? f.from()[end] : text.length();
+                ranges.add(new int[] {f.from()[at], Math.max(f.to()[end - 1], origEnd)});
+            }
+        }
+        if (ranges.isEmpty()) return text;
+        ranges.sort(Comparator.comparingInt((int[] r) -> r[0]));
+        List<int[]> merged = new ArrayList<>();
+        for (int[] r : ranges) {
+            int[] last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+            // Overlapping, touching or only whitespace apart: one run of the name, one set of initials.
+            if (last != null && (r[0] <= last[1] || text.substring(last[1], r[0]).isBlank())) {
+                last[1] = Math.max(last[1], r[1]);
+            } else {
+                merged.add(new int[] {r[0], r[1]});
+            }
+        }
+        StringBuilder out = new StringBuilder(text);
+        for (int k = merged.size() - 1; k >= 0; k--) out.replace(merged.get(k)[0], merged.get(k)[1], with);
+        return out.toString();
+    }
+
+    /** "Dana Carter" is "D. C.": the first letter of the first and last word. */
+    static String initials(String name) {
+        List<String> parts = name == null ? List.of()
+                : List.of(name.trim().split("\\s+")).stream().filter(w -> !w.isEmpty()).toList();
+        if (parts.isEmpty()) return "";
+        List<String> ends = parts.size() == 1 ? parts : List.of(parts.get(0), parts.get(parts.size() - 1));
+        List<String> out = new ArrayList<>();
+        for (String w : ends) {
+            w.codePoints().filter(Character::isLetter).findFirst()
+                    .ifPresent(c -> out.add(new String(Character.toChars(Character.toUpperCase(c))) + "."));
+        }
+        return String.join(" ", out);
+    }
+}
