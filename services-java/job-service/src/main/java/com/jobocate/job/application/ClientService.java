@@ -75,6 +75,12 @@ public class ClientService {
         return new ClientView(c, openJobs(tenant, List.of(c)).getOrDefault(c.getId(), 0L));
     }
 
+    /** For the internal caller, which names the tenant itself (IATS-271). Empty in another firm. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<CandidateNameDisplay> nameDisplay(UUID tenantId, UUID id) {
+        return clients.findByTenantIdAndId(tenantId, id).map(ClientEntity::getCandidateNameDisplay);
+    }
+
     @Transactional
     public ClientView create(ClientInput in, UUID actorUserId) {
         UUID tenant = TenantContext.requireTenant();
