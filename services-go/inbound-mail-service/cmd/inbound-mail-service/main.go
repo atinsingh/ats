@@ -17,6 +17,7 @@ import (
 
 	"github.com/jobocate/inbound-mail-service/internal/appclient"
 	"github.com/jobocate/inbound-mail-service/internal/config"
+	"github.com/jobocate/inbound-mail-service/internal/proxyproto"
 	"github.com/jobocate/inbound-mail-service/internal/ratelimit"
 	"github.com/jobocate/inbound-mail-service/internal/recipients"
 	"github.com/jobocate/inbound-mail-service/internal/smtpd"
@@ -39,6 +40,7 @@ func main() {
 	}
 	limiter := ratelimit.New(ratelimit.Limits{
 		MaxConcurrent: cfg.MaxConnPerIP, ConnsPerMinute: cfg.ConnPerMinute, MessagesPerHour: cfg.MsgPerHour,
+		MaxConnections: cfg.MaxConnections, IPv6Factor56: cfg.IPv6Factor56, IPv6Factor48: cfg.IPv6Factor48,
 	}, nil)
 
 	client := appclient.New(cfg.AppURL, cfg.InternalToken)
@@ -70,13 +72,19 @@ func main() {
 	go func() {
 		log.Info("smtp_listen", "addr", cfg.SMTPAddr, "hostname", cfg.SMTPHostname, "starttls", tlsCfg != nil,
 			"max_bytes", cfg.MaxBytes, "max_recipients", cfg.MaxRecipients, "max_conn_per_ip", cfg.MaxConnPerIP,
-			"conn_per_minute", cfg.ConnPerMinute, "msg_per_hour", cfg.MsgPerHour)
+			"conn_per_minute", cfg.ConnPerMinute, "msg_per_hour", cfg.MsgPerHour,
+			"max_connections", cfg.MaxConnections, "trusted_proxies", len(cfg.TrustedProxies))
 		base, err := net.Listen("tcp", cfg.SMTPAddr)
 		if err != nil {
 			log.Error("smtp_listen_failed", "error", err)
 			os.Exit(1)
 		}
-		ln := &ratelimit.Listener{Listener: base, Limiter: limiter, Hostname: cfg.SMTPHostname,
+		// TCP -> PROXY header (trusted balancers only) -> rate limits -> SMTP.
+		proxied := &proxyproto.Listener{Listener: base, Trusted: cfg.TrustedProxies, HeaderTimeout: cfg.ProxyHeaderTimeout,
+			OnReject: func(remote net.Addr, err error) {
+				log.Warn("proxy_header_rejected", "source", remote.String(), "error", err)
+			}}
+		ln := &ratelimit.Listener{Listener: proxied, Limiter: limiter, Hostname: cfg.SMTPHostname,
 			OnRefuse: func(ip net.IP, r ratelimit.Reason) {
 				log.Info("connection_rate_limited", "network", ratelimit.Key(ip), "limit", string(r))
 			}}

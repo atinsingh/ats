@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"bufio"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -156,5 +157,82 @@ func TestListenerRefusesWith421(t *testing.T) {
 		c.Close()
 	case <-time.After(3 * time.Second):
 		t.Fatal("slot not released on close")
+	}
+}
+
+func TestGlobalConcurrentCap(t *testing.T) {
+	l := New(Limits{MaxConnections: 2}, newClock().now)
+	r1, _ := l.OpenConn(net.ParseIP("192.0.2.1"))
+	_, ok := l.OpenConn(net.ParseIP("198.51.100.1"))
+	if ok != OK {
+		t.Fatal("second refused")
+	}
+	if _, r := l.OpenConn(net.ParseIP("203.0.113.1")); r != TooManyTotal {
+		t.Fatalf("third: %q", r)
+	}
+	r1()
+	if _, r := l.OpenConn(net.ParseIP("203.0.113.1")); r != OK {
+		t.Fatalf("after release: %q", r)
+	}
+}
+
+func TestIPv6AggregatesLimitSpreadAcrossSlash64s(t *testing.T) {
+	c := newClock()
+	// 1 per /64, 4 per /56, 16 per /48.
+	l := New(Limits{MessagesPerHour: 1}, c.now)
+	allowed := 0
+	for i := 0; i < 8; i++ {
+		// Eight /64s inside one /56.
+		if l.AllowMessage(net.ParseIP(fmt.Sprintf("2001:db8:7:%x::1", i))) {
+			allowed++
+		}
+	}
+	if allowed != 4 {
+		t.Fatalf("/56 allowed %d, want 4", allowed)
+	}
+}
+
+func TestFloodInsideOneSlash48CannotEvictItsThrottle(t *testing.T) {
+	c := newClock()
+	l := New(Limits{MessagesPerHour: 1, MaxTracked: 40}, c.now)
+	allowed := 0
+	// 300 different /64s spread over many /56s of one /48: each /64 and /56 is fresh, the /48 is not.
+	for i := 0; i < 300; i++ {
+		c.t = c.t.Add(time.Second)
+		ip := net.ParseIP(fmt.Sprintf("2001:db8:9:%02x%02x::1", i%256, i/256))
+		if ip == nil {
+			t.Fatal("bad test address")
+		}
+		if l.AllowMessage(ip) {
+			allowed++
+		}
+		if l.Tracked() > 40 {
+			t.Fatalf("tracked %d over cap", l.Tracked())
+		}
+	}
+	if allowed != 16 {
+		t.Fatalf("/48 allowed %d, want 16", allowed)
+	}
+	if !l.Has("2001:db8:9::/48") {
+		t.Fatal("the throttled /48 was evicted")
+	}
+	// Its hour ends: it can be evicted and counting starts again.
+	c.t = c.t.Add(time.Hour)
+	if !l.AllowMessage(net.ParseIP("2001:db8:9:ffff::1")) {
+		t.Fatal("new hour refused")
+	}
+}
+
+func TestThrottledEntriesAreNotEvictedWhenTableIsFull(t *testing.T) {
+	c := newClock()
+	l := New(Limits{MessagesPerHour: 1, MaxTracked: 2}, c.now)
+	l.AllowMessage(net.ParseIP("192.0.2.1")) // at its limit for the hour
+	l.AllowMessage(net.ParseIP("192.0.2.2")) // at its limit too
+	// The table is full of throttled entries: a newcomer is refused rather than evicting them.
+	if l.AllowMessage(net.ParseIP("192.0.2.3")) {
+		t.Fatal("newcomer evicted a throttled entry")
+	}
+	if l.AllowMessage(net.ParseIP("192.0.2.1")) {
+		t.Fatal("throttle forgotten")
 	}
 }

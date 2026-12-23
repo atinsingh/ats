@@ -5,9 +5,12 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jobocate/inbound-mail-service/internal/proxyproto"
 )
 
 type Config struct {
@@ -25,6 +28,12 @@ type Config struct {
 	MaxConnPerIP   int
 	ConnPerMinute  int
 	MsgPerHour     int
+	MaxConnections int
+	IPv6Factor56   int
+	IPv6Factor48   int
+	// TrustedProxies may send a PROXY protocol header; empty disables PROXY.
+	TrustedProxies     []*net.IPNet
+	ProxyHeaderTimeout time.Duration
 }
 
 // Load reads env through getenv (os.Getenv in production).
@@ -60,6 +69,25 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.MsgPerHour, err = strconv.Atoi(get("INBOUND_MSG_PER_HOUR", "200")); err != nil || c.MsgPerHour < 1 {
 		return c, fmt.Errorf("INBOUND_MSG_PER_HOUR: must be a whole number >= 1")
+	}
+	for _, n := range []struct {
+		key string
+		def string
+		dst *int
+	}{
+		{"INBOUND_MAX_CONNECTIONS", "1000", &c.MaxConnections},
+		{"INBOUND_IPV6_56_FACTOR", "4", &c.IPv6Factor56},
+		{"INBOUND_IPV6_48_FACTOR", "16", &c.IPv6Factor48},
+	} {
+		if *n.dst, err = strconv.Atoi(get(n.key, n.def)); err != nil || *n.dst < 1 {
+			return c, fmt.Errorf("%s: must be a whole number >= 1", n.key)
+		}
+	}
+	if c.TrustedProxies, err = proxyproto.ParseCIDRs(get("INBOUND_TRUSTED_PROXY_CIDRS", "")); err != nil {
+		return c, fmt.Errorf("INBOUND_TRUSTED_PROXY_CIDRS: %v", err)
+	}
+	if c.ProxyHeaderTimeout, err = time.ParseDuration(get("INBOUND_PROXY_HEADER_TIMEOUT", "5s")); err != nil || c.ProxyHeaderTimeout <= 0 {
+		return c, fmt.Errorf("INBOUND_PROXY_HEADER_TIMEOUT: must be a positive duration such as 5s")
 	}
 	if c.LookupCacheTTL, err = time.ParseDuration(get("INBOUND_LOOKUP_CACHE_TTL", "5m")); err != nil || c.LookupCacheTTL <= 0 {
 		return c, fmt.Errorf("INBOUND_LOOKUP_CACHE_TTL: must be a positive duration such as 5m")
