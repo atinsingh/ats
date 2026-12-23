@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -40,9 +41,9 @@ func main() {
 	}
 	limiter := ratelimit.New(ratelimit.Limits{
 		MaxConcurrent: cfg.MaxConnPerIP, ConnsPerMinute: cfg.ConnPerMinute, MessagesPerHour: cfg.MsgPerHour,
-		MaxDataPerNetwork:  cfg.MaxDataPerNetwork,
-		FailedRcptsPerHour: cfg.MaxFailedRcptPerHour,
-		MaxConnections:     cfg.MaxConnections, MaxConcurrentData: cfg.MaxConcurrentData, DataByteBudget: cfg.DataByteBudget,
+		MaxDataPerNetwork: cfg.MaxDataPerNetwork,
+		FailedRcpts:       cfg.MaxFailedRcpt, FailWindow: cfg.FailedRcptWindow, Overrides: cfg.RelayOverrides,
+		MaxConnections: cfg.MaxConnections, MaxConcurrentData: cfg.MaxConcurrentData, DataByteBudget: cfg.DataByteBudget,
 		IPv4Factor24: cfg.IPv4Factor24, IPv6Factor56: cfg.IPv6Factor56, IPv6Factor48: cfg.IPv6Factor48,
 	}, nil)
 
@@ -61,6 +62,12 @@ func main() {
 	})
 
 	mux := http.NewServeMux()
+	// Prometheus text format; scrape from inside the cluster only.
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		fmt.Fprintf(w, "# HELP inbound_rcpt_ceiling_hits_total RCPTs answered 450 because the network was over its failed-recipient ceiling.\n"+
+			"# TYPE inbound_rcpt_ceiling_hits_total counter\ninbound_rcpt_ceiling_hits_total %d\n", limiter.CeilingHits())
+	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))

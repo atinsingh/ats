@@ -205,9 +205,11 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 	// Before anything else, so the answer cannot depend on whether the address exists: over the
 	// failed-recipient ceiling every recipient from the network gets the same temporary failure,
 	// with no lookup. A relay retries later; a guesser learns nothing.
-	if s.b.deps.Limiter != nil && s.b.deps.Limiter.RcptBlocked(s.ip) {
-		s.b.deps.Log.Info("rcpt_ceiling", "network", ratelimit.Key(s.ip))
-		return errRcptCeiling
+	if s.b.deps.Limiter != nil {
+		if blocked, hits := s.b.deps.Limiter.RcptBlocked(s.ip); blocked {
+			s.b.deps.Log.Info("rcpt_ceiling_hit", "network", ratelimit.Key(s.ip), "hits", hits)
+			return errRcptCeiling
+		}
 	}
 	addr, ok := normalize(to)
 	if !ok {
@@ -420,9 +422,7 @@ func buildPayload(m *mailparse.Message, auth mailauth.Results, envFrom string, r
 			SPFDomain: opt(auth.SPFDomain), Aligned: auth.Aligned},
 		Helo: opt(helo),
 	}
-	if p.Bounce {
-		p.OriginalMessageID = opt(m.OriginalMessageID)
-	}
+	p.DSNAction = opt(m.DSNAction)
 	if m.Date != nil {
 		d := m.Date.Format(time.RFC3339)
 		p.Date = &d

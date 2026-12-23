@@ -370,32 +370,92 @@ func TestDataSlotsAndBytesPerNetwork(t *testing.T) {
 	}
 }
 
+func blocked(l *Limiter, ip net.IP) bool {
+	b, _ := l.RcptBlocked(ip)
+	return b
+}
+
 func TestFailedRecipientCeiling(t *testing.T) {
 	c := newClock()
-	l := New(Limits{FailedRcptsPerHour: 3, MaxTracked: 4}, c.now)
+	l := New(Limits{FailedRcpts: 3, FailWindow: 10 * time.Minute, MaxTracked: 4}, c.now)
 	bad := net.ParseIP("192.0.2.1")
 	for i := 0; i < 3; i++ {
-		if l.RcptBlocked(bad) {
+		if blocked(l, bad) {
 			t.Fatalf("blocked after %d", i)
 		}
 		l.FailedRcpt(bad)
 	}
-	if !l.RcptBlocked(bad) || l.RcptBlocked(net.ParseIP("198.51.100.1")) {
+	if !blocked(l, bad) || blocked(l, net.ParseIP("198.51.100.1")) {
 		t.Fatal("ceiling not per network")
 	}
-	// A /24 neighbour shares the /24 ceiling (3 x 4 = 12): one address cannot fill it alone.
-	if l.RcptBlocked(net.ParseIP("192.0.2.2")) {
+	if blocked(l, net.ParseIP("192.0.2.2")) {
 		t.Fatal("neighbour blocked by one address's /32 count")
 	}
-	// Churning the table cannot evict the count; it expires with the hour.
 	for i := 0; i < 20; i++ {
 		l.AllowMessage(net.IPv4(10, byte(i), 0, 1))
 	}
-	if !l.RcptBlocked(bad) {
+	if !blocked(l, bad) {
 		t.Fatal("failure count evicted")
 	}
-	c.t = c.t.Add(time.Hour)
-	if l.RcptBlocked(bad) {
-		t.Fatal("ceiling outlived the hour")
+	if _, hits := l.RcptBlocked(bad); hits < 3 || l.CeilingHits() < 3 {
+		t.Fatalf("hits not counted: %d total %d", hits, l.CeilingHits())
+	}
+}
+
+func TestCeilingSlidesWithTheWindow(t *testing.T) {
+	c := newClock()
+	l := New(Limits{FailedRcpts: 4, FailWindow: 10 * time.Minute}, c.now)
+	ip := net.ParseIP("192.0.2.1")
+	for i := 0; i < 4; i++ {
+		l.FailedRcpt(ip)
+	}
+	if !blocked(l, ip) {
+		t.Fatal("not blocked at the ceiling")
+	}
+	// Half a window later the previous window still weighs half: 4 * 0.5 = 2 < 4.
+	c.t = c.t.Add(15 * time.Minute)
+	if blocked(l, ip) {
+		t.Fatal("still blocked once the failures slid out of the window")
+	}
+	// ...but new failures add to what remains: 2 + 2 = 4.
+	l.FailedRcpt(ip)
+	l.FailedRcpt(ip)
+	if !blocked(l, ip) {
+		t.Fatal("sliding remainder not counted")
+	}
+	c.t = c.t.Add(20 * time.Minute)
+	if blocked(l, ip) {
+		t.Fatal("blocked after two windows")
+	}
+}
+
+func TestOverrideRaisesTheCeilingForThatCIDROnly(t *testing.T) {
+	_, relay, _ := net.ParseCIDR("209.85.128.0/17")
+	l := New(Limits{FailedRcpts: 2, FailWindow: 10 * time.Minute, Overrides: []Override{{Net: relay, Limit: 6}}}, newClock().now)
+	inside, neighbour := net.ParseIP("209.85.200.1"), net.ParseIP("209.85.100.1") // neighbour is outside the /17
+	for i := 0; i < 5; i++ {
+		l.FailedRcpt(inside)
+	}
+	if blocked(l, inside) {
+		t.Fatal("relay blocked below its override")
+	}
+	l.FailedRcpt(inside)
+	if !blocked(l, inside) {
+		t.Fatal("relay has no ceiling at all")
+	}
+	for i := 0; i < 2; i++ {
+		l.FailedRcpt(neighbour)
+	}
+	if !blocked(l, neighbour) {
+		t.Fatal("override applied outside its CIDR")
+	}
+	// A /32 override never lifts the shared /24: the relay's failures count only inside it.
+	_, one, _ := net.ParseCIDR("198.51.100.7/32")
+	l2 := New(Limits{FailedRcpts: 2, Overrides: []Override{{Net: one, Limit: 10}}}, newClock().now)
+	for i := 0; i < 9; i++ {
+		l2.FailedRcpt(net.ParseIP("198.51.100.7"))
+	}
+	if blocked(l2, net.ParseIP("198.51.100.7")) || blocked(l2, net.ParseIP("198.51.100.8")) {
+		t.Fatal("relay blocked under its override, or its failures filled the neighbours' /24")
 	}
 }

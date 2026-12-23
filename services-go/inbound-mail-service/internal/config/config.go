@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jobocate/inbound-mail-service/internal/proxyproto"
+	"github.com/jobocate/inbound-mail-service/internal/ratelimit"
 )
 
 type Config struct {
@@ -38,7 +39,9 @@ type Config struct {
 	ProxyHeaderTimeout      time.Duration
 	ProxyMaxPending         int
 	MaxFailedRcptPerSession int
-	MaxFailedRcptPerHour    int
+	MaxFailedRcpt           int // failed-recipient ceiling per FailedRcptWindow
+	FailedRcptWindow        time.Duration
+	RelayOverrides          []ratelimit.Override
 	MaxConcurrentData       int
 	MaxDataPerNetwork       int
 	DataDeadline            time.Duration
@@ -88,7 +91,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}{
 		{"INBOUND_MAX_CONNECTIONS", "1000", &c.MaxConnections},
 		{"INBOUND_MAX_FAILED_RCPT_PER_SESSION", "5", &c.MaxFailedRcptPerSession},
-		{"INBOUND_MAX_FAILED_RCPT_PER_HOUR", "50", &c.MaxFailedRcptPerHour},
+		{"INBOUND_MAX_FAILED_RCPT", "50", &c.MaxFailedRcpt},
 		{"INBOUND_MAX_CONCURRENT_DATA", "32", &c.MaxConcurrentData},
 		{"INBOUND_MAX_DATA_PER_NETWORK", "4", &c.MaxDataPerNetwork},
 		{"INBOUND_IPV4_24_FACTOR", "4", &c.IPv4Factor24},
@@ -122,6 +125,12 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.MaxConnPerIP > c.MaxConnections/share {
 		return c, fmt.Errorf("INBOUND_MAX_CONN_PER_IP must not exceed INBOUND_MAX_CONNECTIONS/4")
 	}
+	if c.FailedRcptWindow, err = time.ParseDuration(get("INBOUND_FAILED_RCPT_WINDOW", "10m")); err != nil || c.FailedRcptWindow < time.Minute || c.FailedRcptWindow > 30*time.Minute {
+		return c, fmt.Errorf("INBOUND_FAILED_RCPT_WINDOW: must be a duration from 1m to 30m, such as 10m")
+	}
+	if c.RelayOverrides, err = parseOverrides(get("INBOUND_RELAY_CEILING_OVERRIDES", ""), c.MaxFailedRcpt); err != nil {
+		return c, fmt.Errorf("INBOUND_RELAY_CEILING_OVERRIDES: %v", err)
+	}
 	if c.LookupCacheTTL, err = time.ParseDuration(get("INBOUND_LOOKUP_CACHE_TTL", "5m")); err != nil || c.LookupCacheTTL <= 0 {
 		return c, fmt.Errorf("INBOUND_LOOKUP_CACHE_TTL: must be a positive duration such as 5m")
 	}
@@ -137,6 +146,40 @@ func Load(getenv func(string) string) (Config, error) {
 		return c, errors.New("INBOUND_TLS_CERT_FILE and INBOUND_TLS_KEY_FILE are required (set INBOUND_ENV=local only on a developer machine)")
 	}
 	return c, nil
+}
+
+// MaxRelayCeiling is the highest failed-recipient ceiling an override may set.
+const MaxRelayCeiling = 10_000
+
+// parseOverrides reads "CIDR=limit,CIDR=limit". Each limit must be at least the default ceiling
+// and at most MaxRelayCeiling; CIDRs must be valid and not overlap.
+func parseOverrides(list string, def int) ([]ratelimit.Override, error) {
+	var out []ratelimit.Override
+	for _, part := range strings.Split(list, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		cidr, lim, ok := strings.Cut(part, "=")
+		if !ok {
+			return nil, fmt.Errorf("%q: want CIDR=limit", part)
+		}
+		_, n, err := net.ParseCIDR(strings.TrimSpace(cidr))
+		if err != nil {
+			return nil, fmt.Errorf("%q: bad CIDR", cidr)
+		}
+		v, err := strconv.Atoi(strings.TrimSpace(lim))
+		if err != nil || v < def || v > MaxRelayCeiling {
+			return nil, fmt.Errorf("%q: limit must be a whole number from %d (INBOUND_MAX_FAILED_RCPT) to %d", part, def, MaxRelayCeiling)
+		}
+		for _, o := range out {
+			if o.Net.Contains(n.IP) || n.Contains(o.Net.IP) {
+				return nil, fmt.Errorf("%q overlaps %s", cidr, o.Net)
+			}
+		}
+		out = append(out, ratelimit.Override{Net: n, Limit: v})
+	}
+	return out, nil
 }
 
 // LoadTLS reads the STARTTLS certificate and key. Both or neither: (nil, nil) when neither is

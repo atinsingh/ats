@@ -61,10 +61,11 @@ type Message struct {
 	Attachments   []Attachment
 	AutoSubmitted bool
 	Report        bool // multipart/report (delivery or disposition notification)
-	// OriginalMessageID is, for a report, the Message-ID (or X-Insyght-Message) of the message it
-	// is about, read from its message/rfc822 or text/rfc822-headers part; with angle brackets.
-	OriginalMessageID string
-	Truncated         bool // parts or text were cut at a limit
+	// DSNAction is set only for a real delivery status notification (multipart/report with
+	// report-type=delivery-status): "failed" if any recipient block says Action: failed, else
+	// the first action seen (delayed, delivered, relayed, expanded).
+	DSNAction string
+	Truncated bool // parts or text were cut at a limit
 }
 
 // ErrMalformed means the top-level header could not be read at all.
@@ -124,6 +125,7 @@ func Parse(raw []byte, lim Limits) (*Message, error) {
 
 	w := &walker{lim: lim, out: out}
 	w.walk(ent, 0)
+	out.DSNAction = pickAction(w.actions)
 	if out.Report {
 		out.AutoSubmitted = true // a DSN or MDN is automatic by definition
 	}
@@ -136,25 +138,38 @@ func Parse(raw []byte, lim Limits) (*Message, error) {
 	return out, nil
 }
 
-// embeddedID reads the Message-ID, else X-Insyght-Message, from an embedded header block.
-func embeddedID(data []byte) string {
-	if !bytes.Contains(data, []byte("\r\n\r\n")) && !bytes.Contains(data, []byte("\n\n")) {
-		data = append(append([]byte(nil), data...), "\r\n\r\n"...)
+var dsnActionValues = map[string]bool{"failed": true, "delayed": true, "delivered": true, "relayed": true, "expanded": true}
+
+// dsnActions reads the Action fields of a message/delivery-status body (RFC 3464 2.3.3), in order.
+func dsnActions(data []byte) []string {
+	var out []string
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		name, value, ok := strings.Cut(line, ":")
+		if !ok || !strings.EqualFold(strings.TrimSpace(name), "action") {
+			continue
+		}
+		v := strings.ToLower(strings.TrimSpace(value))
+		if i := strings.IndexAny(v, " ;("); i >= 0 {
+			v = v[:i]
+		}
+		if dsnActionValues[v] {
+			out = append(out, v)
+		}
 	}
-	ent, err := message.Read(bytes.NewReader(data))
-	if ent == nil || (err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err)) {
-		return ""
+	return out
+}
+
+// pickAction is "failed" if any recipient failed, else the first action, else "".
+func pickAction(actions []string) string {
+	for _, a := range actions {
+		if a == "failed" {
+			return a
+		}
 	}
-	h := mail.Header{Header: ent.Header}
-	if id, err := h.MessageID(); err == nil && id != "" {
-		return "<" + CleanLine(id) + ">"
+	if len(actions) > 0 {
+		return actions[0]
 	}
-	v := CleanLine(strings.TrimSpace(ent.Header.Get("X-Insyght-Message")))
-	v = strings.TrimSuffix(strings.TrimPrefix(v, "<"), ">")
-	if v == "" || len(v) > 250 || strings.ContainsAny(v, " <>") {
-		return ""
-	}
-	return "<" + v + ">"
+	return ""
 }
 
 // CleanBody removes NUL and every other control character except tab, newline and carriage
@@ -184,7 +199,6 @@ func CleanLine(s string) string {
 func (m *Message) clean() {
 	m.MessageID, m.FromAddress, m.FromName = CleanLine(m.MessageID), CleanLine(m.FromAddress), CleanLine(m.FromName)
 	m.Subject, m.InReplyTo, m.FromDomain = CleanLine(m.Subject), CleanLine(m.InReplyTo), CleanLine(m.FromDomain)
-	m.OriginalMessageID = CleanLine(m.OriginalMessageID)
 	for _, list := range [][]string{m.To, m.Cc, m.References} {
 		for i := range list {
 			list[i] = CleanLine(list[i])
@@ -244,6 +258,10 @@ type walker struct {
 	parts int
 	plain strings.Builder
 	html  strings.Builder
+	// dsnDepth is the depth of a multipart/report with report-type=delivery-status we are inside
+	// (0: none). Only its own message/delivery-status child is read for actions.
+	dsnDepth int
+	actions  []string
 }
 
 func (w *walker) walk(e *message.Entity, depth int) {
@@ -257,6 +275,10 @@ func (w *walker) walk(e *message.Entity, depth int) {
 	if mr := e.MultipartReader(); mr != nil {
 		if ct == "multipart/report" {
 			w.out.Report = true
+			if strings.EqualFold(strings.TrimSpace(params["report-type"]), "delivery-status") && w.dsnDepth == 0 {
+				w.dsnDepth = depth + 1
+				defer func() { w.dsnDepth = 0 }()
+			}
 		}
 		for {
 			p, err := mr.NextPart()
@@ -284,16 +306,14 @@ func (w *walker) walk(e *message.Entity, depth int) {
 		w.appendText(&w.plain, e.Body, false)
 	case !attachment && ct == "text/html":
 		w.appendText(&w.html, e.Body, true)
+	case ct == "message/delivery-status" && w.dsnDepth == depth:
+		w.out.Report = true
+		data, _ := io.ReadAll(io.LimitReader(e.Body, 64<<10))
+		_, _ = io.Copy(io.Discard, e.Body)
+		w.actions = append(w.actions, dsnActions(data)...)
 	case ct == "message/delivery-status" || ct == "message/disposition-notification":
 		w.out.Report = true
 		_, _ = io.Copy(io.Discard, io.LimitReader(e.Body, w.lim.MaxPartBytes))
-	case ct == "message/rfc822" || ct == "text/rfc822-headers" || ct == "message/global" || ct == "message/global-headers":
-		// The returned original (or its headers): only its id is read, never its body.
-		data, _ := io.ReadAll(io.LimitReader(e.Body, 64<<10))
-		_, _ = io.Copy(io.Discard, e.Body)
-		if w.out.OriginalMessageID == "" {
-			w.out.OriginalMessageID = embeddedID(data)
-		}
 	default:
 		// Counted, never kept. A compressed file stays compressed: this reads its encoded form.
 		n, _ := io.Copy(io.Discard, e.Body)

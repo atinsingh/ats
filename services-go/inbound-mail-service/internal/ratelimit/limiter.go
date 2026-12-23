@@ -5,8 +5,9 @@
 //   - Every client is counted at network levels: IPv4 /32 and /24, IPv6 /64, /56 and /48. Wider
 //     levels multiply the per-network values by a factor, but a level's share of any global
 //     resource is clamped to a quarter of the global cap. Any level over refuses.
-//   - One failed-recipient ceiling per network level per hour. Over it, smtpd answers every RCPT
-//     from that network with the same temporary failure, without a lookup.
+//   - One failed-recipient ceiling per network level over a short sliding window (default 10m),
+//     raised for known relays by CIDR overrides. Over it, smtpd answers every RCPT from that
+//     network with the same temporary failure, without a lookup.
 //   - The table is bounded. Idle entries not at a limit are evicted least recently used first
 //     (O(1)); held or busy entries are never evicted, and a newcomer is refused instead.
 package ratelimit
@@ -22,11 +23,17 @@ import (
 // Limits are the per-network values for the narrowest level (/32 or /64) and the global caps used
 // to clamp every level's share. Zero means no limit for that dimension.
 type Limits struct {
-	MaxConcurrent      int // open connections per network
-	ConnsPerMinute     int
-	MessagesPerHour    int
-	MaxDataPerNetwork  int // bodies in flight per network
-	FailedRcptsPerHour int // the failed-recipient ceiling
+	MaxConcurrent     int // open connections per network
+	ConnsPerMinute    int
+	MessagesPerHour   int
+	MaxDataPerNetwork int // bodies in flight per network
+	FailedRcpts       int // the failed-recipient ceiling per FailWindow
+	// FailWindow is the sliding window the ceiling counts over (default 10m).
+	FailWindow time.Duration
+	// Overrides raise the ceiling for known relays: every level whose network lies inside an
+	// override's CIDR uses its Limit. For an address inside an override, only those levels
+	// count, so a relay's failures never fill its neighbours' wider counters.
+	Overrides []Override
 
 	// Global caps; a level's share is clamped to a quarter of each.
 	MaxConnections    int
@@ -38,6 +45,12 @@ type Limits struct {
 	IPv6Factor48 int // default 16
 
 	MaxTracked int // default 100,000
+}
+
+// Override raises the failed-recipient ceiling for one CIDR.
+type Override struct {
+	Net   *net.IPNet
+	Limit int
 }
 
 // Share is the fraction of a global cap one network level may hold (1/Share).
@@ -59,8 +72,11 @@ type entry struct {
 	conns      int
 	msgStart   time.Time
 	msgs       int
-	failStart  time.Time
-	fails      int
+	failStart  time.Time // start of the current failure window
+	fails      int       // failures in the current window
+	prevFails  int       // failures in the window before it
+	hits       uint64    // ceiling hits (narrowest level only)
+	failWindow time.Duration
 	dataActive int
 	bytes      int64
 
@@ -74,11 +90,12 @@ type Limiter struct {
 	lim Limits
 	now func() time.Time
 
-	mu       sync.Mutex
-	entries  map[string]*entry
-	idle     *list.List // least recently used first
-	waiting  expiryHeap // held entries by hold end
-	inFlight int
+	mu        sync.Mutex
+	totalHits uint64
+	entries   map[string]*entry
+	idle      *list.List // least recently used first
+	waiting   expiryHeap // held entries by hold end
+	inFlight  int
 }
 
 // New builds a limiter. now may be nil (time.Now).
@@ -95,29 +112,70 @@ func New(lim Limits, now func() time.Time) *Limiter {
 	def(&lim.IPv6Factor56, 4)
 	def(&lim.IPv6Factor48, 16)
 	def(&lim.MaxTracked, 100_000)
+	if lim.FailWindow <= 0 {
+		lim.FailWindow = 10 * time.Minute
+	}
 	return &Limiter{lim: lim, now: now, entries: map[string]*entry{}, idle: list.New()}
 }
 
 type level struct {
 	key    string
 	factor int
+	net    *net.IPNet
 }
 
 func (l *Limiter) levels(ip net.IP) []level {
 	if ip == nil {
-		return []level{{"unknown", 1}}
+		return []level{{"unknown", 1, nil}}
+	}
+	mk := func(ip net.IP, bits, total, factor int, suffix string) level {
+		n := &net.IPNet{IP: ip.Mask(net.CIDRMask(bits, total)), Mask: net.CIDRMask(bits, total)}
+		return level{n.IP.String() + suffix, factor, n}
 	}
 	if v4 := ip.To4(); v4 != nil {
-		return []level{
-			{v4.String(), 1},
-			{v4.Mask(net.CIDRMask(24, 32)).String() + "/24", l.lim.IPv4Factor24},
-		}
+		return []level{mk(v4, 32, 32, 1, ""), mk(v4, 24, 32, l.lim.IPv4Factor24, "/24")}
 	}
 	return []level{
-		{ip.Mask(net.CIDRMask(64, 128)).String() + "/64", 1},
-		{ip.Mask(net.CIDRMask(56, 128)).String() + "/56", l.lim.IPv6Factor56},
-		{ip.Mask(net.CIDRMask(48, 128)).String() + "/48", l.lim.IPv6Factor48},
+		mk(ip, 64, 128, 1, "/64"),
+		mk(ip, 56, 128, l.lim.IPv6Factor56, "/56"),
+		mk(ip, 48, 128, l.lim.IPv6Factor48, "/48"),
 	}
+}
+
+// within reports whether network n lies entirely inside cidr.
+func within(n, cidr *net.IPNet) bool {
+	if n == nil || cidr == nil {
+		return false
+	}
+	nOnes, nBits := n.Mask.Size()
+	cOnes, cBits := cidr.Mask.Size()
+	return nBits == cBits && cOnes <= nOnes && cidr.Contains(n.IP)
+}
+
+// override is the ceiling override covering network n, or nil.
+func (l *Limiter) override(n *net.IPNet) *Override {
+	for i := range l.lim.Overrides {
+		if within(n, l.lim.Overrides[i].Net) {
+			return &l.lim.Overrides[i]
+		}
+	}
+	return nil
+}
+
+// failLevels are the entries the failure ceiling applies to for ip: all of them, or for an
+// address inside an override only the levels inside it.
+func (l *Limiter) failLevels(ip net.IP, es []*entry) []*entry {
+	lv := l.levels(ip)
+	if len(lv) == 0 || l.override(lv[0].net) == nil {
+		return es
+	}
+	var out []*entry
+	for i, v := range lv {
+		if l.override(v.net) != nil {
+			out = append(out, es[i])
+		}
+	}
+	return out
 }
 
 // Key is the narrowest network an address is counted under.
@@ -138,18 +196,21 @@ func clamp(v, global int) int {
 	return v
 }
 
-func (l *Limiter) newEntry(key string, f int, now time.Time) *entry {
+func (l *Limiter) newEntry(key string, f int, n *net.IPNet, now time.Time) *entry {
 	e := &entry{
 		key: key, factor: f,
 		concLimit: clamp(l.lim.MaxConcurrent*f, l.lim.MaxConnections),
 		connLimit: l.lim.ConnsPerMinute * f,
 		msgLimit:  l.lim.MessagesPerHour * f,
 		dataLimit: clamp(l.lim.MaxDataPerNetwork*f, l.lim.MaxConcurrentData),
-		failLimit: l.lim.FailedRcptsPerHour * f,
-		connStart: now, msgStart: now, failStart: now, heapIdx: -1,
+		failLimit: l.lim.FailedRcpts * f,
+		connStart: now, msgStart: now, failStart: now, heapIdx: -1, failWindow: l.lim.FailWindow,
 	}
 	if l.lim.DataByteBudget > 0 {
 		e.byteLimit = l.lim.DataByteBudget / Share
+	}
+	if o := l.override(n); o != nil {
+		e.failLimit = o.Limit * f
 	}
 	return e
 }
@@ -177,7 +238,7 @@ func (l *Limiter) lookup(ip net.IP, now time.Time) ([]*entry, Reason) {
 				l.settleAll(out, now)
 				return nil, TooMany
 			}
-			e = l.newEntry(v.key, v.factor, now)
+			e = l.newEntry(v.key, v.factor, v.net, now)
 			l.entries[v.key] = e
 		}
 		l.detach(e)
@@ -269,32 +330,65 @@ func (l *Limiter) AllowMessage(ip net.IP) bool {
 	return true
 }
 
-// RcptBlocked is checked before every recipient lookup: true when any level of the network is at
-// its failed-recipient ceiling for this hour. The caller then answers every RCPT alike.
-func (l *Limiter) RcptBlocked(ip net.IP) bool {
-	if l.lim.FailedRcptsPerHour <= 0 {
-		return false
+// rollFails moves the two-bucket sliding window forward.
+func (l *Limiter) rollFails(e *entry, now time.Time) {
+	w := l.lim.FailWindow
+	switch d := now.Sub(e.failStart); {
+	case d >= 2*w:
+		e.failStart, e.fails, e.prevFails = now, 0, 0
+	case d >= w:
+		e.failStart, e.prevFails, e.fails = e.failStart.Add(w), e.fails, 0
 	}
-	now := l.now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	es, r := l.lookup(ip, now)
-	if r != OK {
-		return true
-	}
-	defer l.settleAll(es, now)
-	for _, e := range es {
-		roll(&e.failStart, &e.fails, now, time.Hour)
-		if e.fails >= e.failLimit {
-			return true
-		}
-	}
-	return false
 }
 
-// FailedRcpt counts one refused recipient at every level of the network.
+// failEstimate is the sliding-window count: the previous window weighted by how much of it
+// still overlaps the last FailWindow, plus the current one.
+func (l *Limiter) failEstimate(e *entry, now time.Time) float64 {
+	w := float64(l.lim.FailWindow)
+	overlap := 1 - float64(now.Sub(e.failStart))/w
+	if overlap < 0 {
+		overlap = 0
+	}
+	return float64(e.prevFails)*overlap + float64(e.fails)
+}
+
+// RcptBlocked is checked before every recipient lookup: true when any applicable level of the
+// network is at its failed-recipient ceiling over the last FailWindow. hits is how many times
+// this network (its narrowest level) has hit the ceiling. The caller answers every RCPT alike.
+func (l *Limiter) RcptBlocked(ip net.IP) (blocked bool, hits uint64) {
+	if l.lim.FailedRcpts <= 0 {
+		return false, 0
+	}
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	es, r := l.lookup(ip, now)
+	if r != OK {
+		l.totalHits++
+		return true, 0
+	}
+	defer l.settleAll(es, now)
+	for _, e := range l.failLevels(ip, es) {
+		l.rollFails(e, now)
+		if l.failEstimate(e, now) >= float64(e.failLimit) {
+			es[0].hits++
+			l.totalHits++
+			return true, es[0].hits
+		}
+	}
+	return false, es[0].hits
+}
+
+// CeilingHits is the total number of ceiling hits since start (for /metrics).
+func (l *Limiter) CeilingHits() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.totalHits
+}
+
+// FailedRcpt counts one refused recipient at every applicable level of the network.
 func (l *Limiter) FailedRcpt(ip net.IP) {
-	if l.lim.FailedRcptsPerHour <= 0 {
+	if l.lim.FailedRcpts <= 0 {
 		return
 	}
 	now := l.now()
@@ -304,8 +398,8 @@ func (l *Limiter) FailedRcpt(ip net.IP) {
 	if r != OK {
 		return
 	}
-	for _, e := range es {
-		roll(&e.failStart, &e.fails, now, time.Hour)
+	for _, e := range l.failLevels(ip, es) {
+		l.rollFails(e, now)
 		e.fails++
 	}
 	l.settleAll(es, now)
@@ -404,14 +498,14 @@ func (e *entry) heldUntil(now time.Time) time.Time {
 	if e.msgLimit > 0 && 2*e.msgs >= e.msgLimit && now.Sub(e.msgStart) < time.Hour {
 		later(e.msgStart.Add(time.Hour))
 	}
-	if e.failLimit > 0 && 2*e.fails >= e.failLimit && now.Sub(e.failStart) < time.Hour {
-		later(e.failStart.Add(time.Hour))
+	if e.failLimit > 0 && 2*(e.fails+e.prevFails) >= e.failLimit && now.Sub(e.failStart) < 2*e.failWindow {
+		later(e.failStart.Add(2 * e.failWindow))
 	}
 	return until
 }
 
 func (e *entry) expired(now time.Time) bool {
-	return now.Sub(e.msgStart) >= time.Hour && now.Sub(e.connStart) >= time.Minute && now.Sub(e.failStart) >= time.Hour
+	return now.Sub(e.msgStart) >= time.Hour && now.Sub(e.connStart) >= time.Minute && now.Sub(e.failStart) >= 2*e.failWindow
 }
 
 func (l *Limiter) detach(e *entry) {

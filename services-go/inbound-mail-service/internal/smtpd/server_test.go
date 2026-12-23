@@ -465,7 +465,7 @@ func TestOverTheCeilingEveryRecipientGetsTheSameTemporaryFailure(t *testing.T) {
 	clock := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
 	now := func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
-	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2}, now)
+	lim := ratelimit.New(ratelimit.Limits{FailedRcpts: 2, FailWindow: 10 * time.Minute}, now)
 	addr := startCfg(t, app, func(*Config) {}, lim)
 	for i := 0; i < 2; i++ {
 		if err := send(t, addr, "relay@provider.example", []string{fmt.Sprintf("guess%d@reply.agency.example", i)}, reply); code(err) != 550 {
@@ -498,12 +498,18 @@ func TestOverTheCeilingEveryRecipientGetsTheSameTemporaryFailure(t *testing.T) {
 	if app.lookups != lookups {
 		t.Fatal("a recipient was looked up over the ceiling (timing oracle)")
 	}
-	// The relay retries after the hour and its valid mail arrives.
+	// Still within the window: still 450. After it, the relay's retry gets through.
 	mu.Lock()
-	clock = clock.Add(time.Hour)
+	clock = clock.Add(5 * time.Minute)
+	mu.Unlock()
+	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); code(err) != 450 {
+		t.Fatalf("inside the window: %v", err)
+	}
+	mu.Lock()
+	clock = clock.Add(16 * time.Minute)
 	mu.Unlock()
 	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
-		t.Fatalf("after the hour: %v", err)
+		t.Fatalf("after the window: %v", err)
 	}
 	if len(app.stored) != 1 {
 		t.Fatalf("stored %d", len(app.stored))
@@ -628,25 +634,28 @@ func TestPerNetworkDataSlots(t *testing.T) {
 	}
 }
 
-func TestBouncePostsTheOriginalMessageID(t *testing.T) {
-	app := &fakeApp{accept: map[string]bool{"sam@reply.agency.example": true}}
+func TestBouncePostsDSNActionToAVERPAddress(t *testing.T) {
+	verp := "bounces+0123456789abcdef0123456789abcdef-89abcdef01234567@reply.agency.example"
+	app := &fakeApp{accept: map[string]bool{verp: true, "sam@reply.agency.example": true}}
 	addr := start(t, app, 1<<20)
 	dsn := "From: MAILER-DAEMON@mx.client.example\r\nSubject: Undeliverable\r\n" +
 		"Content-Type: multipart/report; report-type=delivery-status; boundary=\"r\"\r\n\r\n" +
-		"--r\r\nContent-Type: message/delivery-status\r\n\r\nAction: failed\r\n" +
+		"--r\r\nContent-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; mx\r\n\r\n" +
+		"Final-Recipient: rfc822; dana@client.example\r\nAction: failed\r\nStatus: 5.1.1\r\n" +
 		"--r\r\nContent-Type: text/rfc822-headers\r\n\r\nMessage-ID: <out-7@reply.agency.example>\r\n\r\n--r--\r\n"
-	if err := send(t, addr, "", []string{"sam@reply.agency.example"}, dsn); err != nil {
+	// A '+' local (VERP) passes address checks and is looked up lowercased.
+	if err := send(t, addr, "", []string{strings.ToUpper(verp[:8]) + verp[8:]}, dsn); err != nil {
 		t.Fatal(err)
 	}
-	if len(app.stored) != 1 || !app.stored[0].Bounce || app.stored[0].OriginalMessageID == nil ||
-		*app.stored[0].OriginalMessageID != "<out-7@reply.agency.example>" {
+	if len(app.stored) != 1 || !app.stored[0].Bounce || app.stored[0].DSNAction == nil || *app.stored[0].DSNAction != "failed" ||
+		app.stored[0].Recipients[0] != verp {
 		t.Fatalf("%+v", app.stored)
 	}
-	// A normal reply carries none.
+	// A plain reply carries none.
 	if err := send(t, addr, "dana@client.example", []string{"sam@reply.agency.example"}, reply); err != nil {
 		t.Fatal(err)
 	}
-	if app.stored[1].OriginalMessageID != nil {
-		t.Fatal("originalMessageId on a non-bounce")
+	if app.stored[1].DSNAction != nil {
+		t.Fatal("dsnAction on a plain reply")
 	}
 }

@@ -178,53 +178,41 @@ func TestAutomaticMailRules(t *testing.T) {
 	}
 }
 
-func TestReportGivesTheOriginalMessageID(t *testing.T) {
-	dsn := `From: MAILER-DAEMON@mx.client.example
-Subject: Undelivered Mail Returned to Sender
-Content-Type: multipart/report; report-type=delivery-status; boundary="r"
+func dsn(reportType, status string) string {
+	return "From: MAILER-DAEMON@mx.client.example\nSubject: Delivery Status Notification\n" +
+		"Content-Type: multipart/report; report-type=" + reportType + "; boundary=\"r\"\n\n" +
+		"--r\nContent-Type: text/plain\n\nAbout your message.\n" +
+		"--r\nContent-Type: message/delivery-status\n\n" + status +
+		"--r\nContent-Type: text/rfc822-headers\n\nMessage-ID: <out-42@reply.agency.example>\n\n--r--\n"
+}
 
---r
-Content-Type: text/plain
-
-The mail could not be delivered.
---r
-Content-Type: message/delivery-status
-
-Action: failed
---r
-Content-Type: text/rfc822-headers
-
-From: Recruiter <sam@reply.agency.example>
-Message-ID: <out-42@reply.agency.example>
-Subject: Candidate
-
---r--
-`
-	m, err := Parse(crlf(dsn), DefaultLimits)
-	if err != nil || !m.Report || !m.AutoSubmitted || m.OriginalMessageID != "<out-42@reply.agency.example>" || len(m.Attachments) != 0 {
-		t.Fatalf("%+v %v", m, err)
+func TestDSNActions(t *testing.T) {
+	perMessage := "Reporting-MTA: dns; mx.client.example\n\n"
+	cases := map[string]struct{ status, want string }{
+		"failed among others": {perMessage + "Final-Recipient: rfc822; a@client.example\nAction: delayed\n\nFinal-Recipient: rfc822; b@client.example\nAction: Failed\nStatus: 5.1.1\n", "failed"},
+		"delayed":             {perMessage + "Final-Recipient: rfc822; a@client.example\nAction: delayed (will retry)\nStatus: 4.4.1\n", "delayed"},
+		"delivered":           {perMessage + "Final-Recipient: rfc822; a@client.example\nAction: delivered\n", "delivered"},
+		"unknown action":      {perMessage + "Final-Recipient: rfc822; a@client.example\nAction: exploded\n", ""},
 	}
-	mdn := `From: dana@client.example
-Subject: Read: Candidate
-Content-Type: multipart/report; report-type=disposition-notification; boundary="r"
-
---r
-Content-Type: message/disposition-notification
-
-Disposition: automatic-action/MDN-sent-automatically; displayed
---r
-Content-Type: message/rfc822
-
-From: sam@reply.agency.example
-X-Insyght-Message: out-43@reply.agency.example
-Subject: Candidate
-
-body that must not be read
---r--
-`
-	m, err = Parse(crlf(mdn), DefaultLimits)
-	if err != nil || !m.AutoSubmitted || m.OriginalMessageID != "<out-43@reply.agency.example>" || strings.Contains(m.TextBody, "must not be read") {
-		t.Fatalf("mdn: %+v %v", m, err)
+	for name, c := range cases {
+		m, err := Parse(crlf(dsn("delivery-status", c.status)), DefaultLimits)
+		if err != nil || m.DSNAction != c.want || !m.Report || !m.AutoSubmitted {
+			t.Fatalf("%s: action=%q report=%v err=%v", name, m.DSNAction, m.Report, err)
+		}
+	}
+	// An MDN is a report but carries no delivery action.
+	mdn := strings.Replace(dsn("disposition-notification", "Action: failed\n"), "message/delivery-status", "message/disposition-notification", 1)
+	if m, err := Parse(crlf(mdn), DefaultLimits); err != nil || m.DSNAction != "" || !m.Report {
+		t.Fatalf("mdn: %q %v", m.DSNAction, err)
+	}
+	// A delivery-status part outside a delivery-status report is ignored.
+	if m, _ := Parse(crlf(dsn("disposition-notification", "Action: failed\n")), DefaultLimits); m.DSNAction != "" {
+		t.Fatalf("wrong report-type gave %q", m.DSNAction)
+	}
+	// A plain message claiming to be a bounce gives none.
+	fake := "From: MAILER-DAEMON@mx.client.example\nSubject: Undelivered Mail\nContent-Type: text/plain\n\nAction: failed\nStatus: 5.1.1\n"
+	if m, _ := Parse(crlf(fake), DefaultLimits); m.DSNAction != "" || m.Report {
+		t.Fatalf("plain text claimed a DSN: %q", m.DSNAction)
 	}
 }
 

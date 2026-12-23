@@ -131,7 +131,7 @@ func TestProxyAndAggregateSettings(t *testing.T) {
 
 func TestInboundTokenTLSAndSessionLimits(t *testing.T) {
 	c, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}))
-	if err != nil || c.InboundToken != "t" || c.MaxFailedRcptPerSession != 5 || c.MaxFailedRcptPerHour != 50 || c.MaxConcurrentData != 32 {
+	if err != nil || c.InboundToken != "t" || c.MaxFailedRcptPerSession != 5 || c.MaxFailedRcpt != 50 || c.FailedRcptWindow != 10*time.Minute || c.MaxConcurrentData != 32 {
 		t.Fatalf("%+v %v", c, err)
 	}
 	// The old shared token is not read any more.
@@ -147,7 +147,7 @@ func TestInboundTokenTLSAndSessionLimits(t *testing.T) {
 		"INBOUND_TLS_CERT_FILE": cert, "INBOUND_TLS_KEY_FILE": key})); err != nil {
 		t.Fatalf("production with TLS: %v", err)
 	}
-	for _, k := range []string{"INBOUND_MAX_FAILED_RCPT_PER_SESSION", "INBOUND_MAX_FAILED_RCPT_PER_HOUR", "INBOUND_MAX_CONCURRENT_DATA"} {
+	for _, k := range []string{"INBOUND_MAX_FAILED_RCPT_PER_SESSION", "INBOUND_MAX_FAILED_RCPT", "INBOUND_MAX_CONCURRENT_DATA"} {
 		if _, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local", k: "0"})); err == nil {
 			t.Fatalf("%s=0 accepted", k)
 		}
@@ -191,6 +191,37 @@ func TestModelSharesAreValidated(t *testing.T) {
 			m[a] = b
 		}
 		if _, err := Load(env(m)); err == nil {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+}
+
+func TestFailureWindowAndRelayOverrides(t *testing.T) {
+	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}
+	with := func(extra map[string]string) (Config, error) {
+		m := map[string]string{}
+		for a, b := range base {
+			m[a] = b
+		}
+		for a, b := range extra {
+			m[a] = b
+		}
+		return Load(env(m))
+	}
+	c, err := with(map[string]string{"INBOUND_RELAY_CEILING_OVERRIDES": "209.85.128.0/17=500, 2001:4860::/32=1000", "INBOUND_FAILED_RCPT_WINDOW": "5m"})
+	if err != nil || len(c.RelayOverrides) != 2 || c.RelayOverrides[1].Limit != 1000 || c.FailedRcptWindow != 5*time.Minute {
+		t.Fatalf("%+v %v", c.RelayOverrides, err)
+	}
+	for _, bad := range []map[string]string{
+		{"INBOUND_FAILED_RCPT_WINDOW": "31m"},
+		{"INBOUND_FAILED_RCPT_WINDOW": "30s"},
+		{"INBOUND_RELAY_CEILING_OVERRIDES": "209.85.128.0/17"},                // no limit
+		{"INBOUND_RELAY_CEILING_OVERRIDES": "209.85.128.0/33=500"},            // bad CIDR
+		{"INBOUND_RELAY_CEILING_OVERRIDES": "209.85.128.0/17=10"},             // below the default 50
+		{"INBOUND_RELAY_CEILING_OVERRIDES": "209.85.128.0/17=10001"},          // above the max
+		{"INBOUND_RELAY_CEILING_OVERRIDES": "10.0.0.0/8=100,10.1.0.0/16=200"}, // overlap
+	} {
+		if _, err := with(bad); err == nil {
 			t.Fatalf("accepted %v", bad)
 		}
 	}

@@ -59,9 +59,12 @@ application-service and the AI worker.
   `Precedence: bulk|junk|auto_reply`, or a report (DSN or MDN, `multipart/report`).
   `Precedence: list` is not automatic (a client replying through Google Groups sets it), and
   vendor headers and subjects are not used. `bounce` for a null reverse path, a report, or a
-  MAILER-DAEMON/postmaster sender; for a bounce, `originalMessageId` is the `Message-ID` (or
-  `X-Insyght-Message`) of the returned original, read from its `message/rfc822` or
-  `text/rfc822-headers` part, with angle brackets. application-service never classifies
+  MAILER-DAEMON/postmaster sender. Only a real `multipart/report; report-type=delivery-status`
+  sets `dsnAction`: `failed` if any recipient block in its `message/delivery-status` part says
+  `Action: failed`, else the first action (`delayed`, `delivered`, `relayed`, `expanded`). MDNs
+  and plain messages that only claim to be bounces carry none. Bounces arrive at the VERP
+  envelope `bounces+<row>-<mac>@reply.<domain>`; application-service checks that token, this
+  service only passes the (lowercased) address on. application-service never classifies
   automatic mail as decisions.
 - **Control characters.** NUL and other control characters are removed from every parsed text
   field (tab, line feed and carriage return are kept in bodies only).
@@ -89,18 +92,25 @@ One model, implemented in `internal/ratelimit` and applied by `internal/smtpd`:
    /24 or /48 can take more than its share. `config.Load` refuses per-network values above those
    fractions, and a byte budget whose quarter cannot hold one `INBOUND_MAX_BYTES` message.
    Rates (`INBOUND_CONN_PER_MINUTE`, `INBOUND_MSG_PER_HOUR`) are per level as well.
-3. **Failed recipients.** One counter per network level per hour
-   (`INBOUND_MAX_FAILED_RCPT_PER_HOUR`), checked before the recipient lookup. Below the ceiling
-   normal SMTP applies: an unknown recipient gets `550 5.1.1`. At or over it, **every** `RCPT`
-   from that network gets the same `450 4.7.1`, whatever the recipient, with no lookup, so the
-   answer (and its timing) reveals nothing about which addresses exist. A legitimate relay
-   (a client's mail provider) keeps the message queued and retries; it gets through once the
-   hour's count expires. A session also ends with `421` after
-   `INBOUND_MAX_FAILED_RCPT_PER_SESSION` refusals.
+3. **Failed recipients.** One counter per network level over a short sliding window
+   (`INBOUND_MAX_FAILED_RCPT` per `INBOUND_FAILED_RCPT_WINDOW`, default 50 per 10 minutes),
+   checked before the recipient lookup. Below the ceiling normal SMTP applies: an unknown
+   recipient gets `550 5.1.1`. At or over it, **every** `RCPT` from that network gets the same
+   `450 4.7.1`, whatever the recipient, with no lookup, so the answer (and its timing) reveals
+   nothing about which addresses exist. Each hit is logged as `rcpt_ceiling_hit` with the
+   network key and its hit count, and counted in `inbound_rcpt_ceiling_hits_total` on
+   `/metrics`. A session also ends with `421` after `INBOUND_MAX_FAILED_RCPT_PER_SESSION`
+   refusals.
+   **Known relays.** `INBOUND_RELAY_CEILING_OVERRIDES` raises the ceiling for listed CIDRs
+   (`CIDR=limit,...`, e.g. a client's mail provider): every level inside the CIDR uses the higher
+   limit, and for an address inside it only those levels count, so the relay never fills its
+   neighbours' wider counters. Add one when `rcpt_ceiling_hit` keeps naming a provider's network.
 4. **Slow bodies.** The body is read before a processing slot is taken, under an absolute
    deadline (`INBOUND_DATA_DEADLINE`, BDAT included; the connection is closed on expiry).
 5. **Store failures** stay `451` (the sender retries); outside the limits above there is no
    special mode.
+   **Residual risk:** valid mail through a relay over the ceiling is delayed by up to
+   `INBOUND_FAILED_RCPT_WINDOW` (the relay retries the `450`), never lost.
 6. **Memory.** The table is bounded. Idle entries not at a limit are evicted least recently used
    first (O(1)). An entry at a limit, with at least half its hourly messages or failures used, or
    with a connection or body in flight, is never evicted; when it is new and nothing can be
@@ -108,7 +118,7 @@ One model, implemented in `internal/ratelimit` and applied by `internal/smtpd`:
 
 **Accepted risk: recruiter-address enumeration.** Below the ceiling, a sender can learn whether a
 recruiter's reply address (`<name>@reply.<agency-domain>`) exists, about
-`INBOUND_MAX_FAILED_RCPT_PER_HOUR` guesses per network per hour. Those addresses are not secret
+`INBOUND_MAX_FAILED_RCPT` guesses per network per window. Those addresses are not secret
 (they are the From of every submittal). Thread addresses (`s-<token>@`) carry a 160-bit random
 token, so they cannot be guessed.
 
@@ -118,12 +128,14 @@ token, so they cannot be guessed.
 |---|---|---|
 | `SMTP_ADDR` | `:2525` | SMTP listen address (publish port 25 to it in production) |
 | `SMTP_HOSTNAME` | `localhost` | Name in the greeting; the MX host, e.g. `mx.insyght.app` |
-| `HTTP_ADDR` | `:8097` | `/healthz` |
+| `HTTP_ADDR` | `:8097` | `/healthz` and `/metrics` (in-cluster only) |
 | `APPLICATION_SERVICE_INTERNAL_URL` | (required) | e.g. `http://application-service:8084` |
 | `JOBOCATE_INBOUND_TOKEN` | (required, secret) | This service's own bearer token for application-service's inbound-mail routes only; application-service must be configured with the same value. `JOBOCATE_INTERNAL_TOKEN` is not read |
 | `INBOUND_ENV` | `production` | `local` only on a developer machine: allows starting without a STARTTLS certificate. Any other value requires `INBOUND_TLS_CERT_FILE`/`INBOUND_TLS_KEY_FILE` |
 | `INBOUND_MAX_FAILED_RCPT_PER_SESSION` | `5` | Refused recipients that end a session with `421` |
-| `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Failed-recipient ceiling per network level per hour; at it every RCPT from the network gets `450 4.7.1` |
+| `INBOUND_MAX_FAILED_RCPT` | `50` | Failed-recipient ceiling per network level per window; at it every RCPT from the network gets `450 4.7.1` |
+| `INBOUND_FAILED_RCPT_WINDOW` | `10m` | Sliding window for that ceiling (1m..30m) |
+| `INBOUND_RELAY_CEILING_OVERRIDES` | unset | `CIDR=limit,...` higher ceilings for known relays (limit from `INBOUND_MAX_FAILED_RCPT` to 10000; CIDRs must not overlap) |
 | `INBOUND_IPV4_24_FACTOR` | `4` | Multiplier on the per-network values for an IPv4 /24 |
 | `INBOUND_MAX_CONCURRENT_DATA` | `32` | Messages parsed, checked and delivered at once |
 | `INBOUND_MAX_DATA_PER_NETWORK` | `4` | Bodies one network may send at once (at most `INBOUND_MAX_CONCURRENT_DATA`/4) |

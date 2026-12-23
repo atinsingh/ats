@@ -94,13 +94,20 @@ DKIM signature breaks. Locally, `docker compose` runs Mailpit on 1025 (SMTP) and
    than a quarter of a global cap (start-up refuses settings that would).
 4. Unknown recipients get 550; after `INBOUND_MAX_FAILED_RCPT_PER_SESSION` in one session the
    connection closes with 421.
-5. At `INBOUND_MAX_FAILED_RCPT_PER_HOUR` failed recipients per network per hour, every RCPT from that
-   network gets the same `450 4.7.1`, with no lookup, until the hour passes. Relays retry, so a burst
-   of mistyped addresses delays mail by up to an hour; it is not lost.
+5. At `INBOUND_MAX_FAILED_RCPT` failed recipients per network within `INBOUND_FAILED_RCPT_WINDOW`
+   (default 50 per 10 minutes, a sliding window of at most 30), every RCPT from that network gets the
+   same `450 4.7.1`, with no lookup. Residual risk: valid mail through a relay over the ceiling is
+   delayed by up to the window, never lost.
+   Watch `rcpt_ceiling_hit` logs and `inbound_rcpt_ceiling_hits_total` on `/metrics`; repeated hits
+   from one provider's network mean it needs an override: add `CIDR=limit` to
+   `INBOUND_RELAY_CEILING_OVERRIDES` (limit between the default ceiling and 10000, no overlapping
+   CIDRs) and restart; only that CIDR gets the higher ceiling.
 6. Bodies must arrive within `INBOUND_DATA_DEADLINE`; store failures answer 451 and the sender retries.
-7. Bounces carry the original Message-ID back; auto-replies and DSN/MDN are flagged and never
-   classified as decisions (`Precedence: list` is not automatic).
-8. Accepted risk: recruiter reply addresses can be probed at the hourly ceiling rate (they are not
+7. Each sent message has its own VERP bounce address (`bounces+<id>-<mac>`); only an
+   `Action: failed` delivery report to the client email's address marks it bounced (a bounced
+   recruiter copy is ignored). Auto-replies and DSN/MDN are never classified as decisions
+   (`Precedence: list` is not automatic).
+8. Accepted risk: recruiter reply addresses can be probed at the ceiling rate (they are not
    secret); thread addresses carry 160-bit random tokens.
 
 ## Real client addresses behind a load balancer
