@@ -98,9 +98,10 @@ test('the times a client offered come through, and a reply-by from an open link'
     names,
     ME,
     new Map(),
-    new Map([['s1', '2026-11-27T23:59:59Z']]),
+    new Map([['s1', { replyBy: '2026-11-27T23:59:59Z', replyByZone: 'America/Toronto' }]]),
   );
   assert.equal(s!.clientAvailability, 'Tue or Wed after 2pm');
   assert.equal(s!.replyBy, '2026-11-27T23:59:59Z');
+  assert.equal(s!.replyByZone, 'America/Toronto');
 });
 

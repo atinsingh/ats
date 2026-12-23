@@ -40,7 +40,7 @@ export function toSubmittalRows(
   /** Stage and next interview by application id. */
   stages: ReadonlyMap<string, { stage: string; bookedAt?: string }> = new Map(),
   /** IATS-271: reply-by dates of open shortlist links, by submittal id. */
-  replyBy: ReadonlyMap<string, string> = new Map(),
+  replyBy: ReadonlyMap<string, { replyBy: string; replyByZone?: string | null }> = new Map(),
 ): Submittal[] {
   return rows.map((r) => ({
     id: r.id,
@@ -67,7 +67,14 @@ export function toSubmittalRows(
     candidateId: r.candidateProfileId,
     applicationId: r.applicationId,
     ...(r.clientAvailability ? { clientAvailability: r.clientAvailability } : {}),
-    ...(replyBy.has(r.id) ? { replyBy: replyBy.get(r.id) } : {}),
+    ...(replyBy.has(r.id)
+      ? {
+          replyBy: replyBy.get(r.id)!.replyBy,
+          ...(replyBy.get(r.id)!.replyByZone
+            ? { replyByZone: replyBy.get(r.id)!.replyByZone! }
+            : {}),
+        }
+      : {}),
     ...stages.get(r.applicationId),
   }));
 }

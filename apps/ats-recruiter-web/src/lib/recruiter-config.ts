@@ -19,11 +19,6 @@ export type RecruiterConfig = {
   searchGatewayUrl: string | null;
   /** The public job portal, for candidate booking and client scorecard links. */
   jobPortalUrl: string | null;
-  /**
-   * The firm's name, shown to clients on shortlist links (IATS-271). Server config until firm
-   * settings exist; null leaves it off the link.
-   */
-  firmName: string | null;
   /** A real model writes drafts. False on the template stub, whose text is not worth offering. */
   aiDrafts: boolean;
   tenantId: string;
@@ -72,7 +67,6 @@ export async function readRecruiterConfig(): Promise<RecruiterConfig> {
     ),
     searchGatewayUrl: nullIfEmpty(process.env.SEARCH_GATEWAY_URL),
     jobPortalUrl: nullIfEmpty(process.env.NEXT_PUBLIC_JOB_PORTAL_URL),
-    firmName: process.env.RECRUITER_FIRM_NAME?.trim().slice(0, 120) || null,
     aiDrafts: process.env.AI_GATEWAY?.trim().toLowerCase() === 'litellm',
   };
   const auth = readAuthConfig();

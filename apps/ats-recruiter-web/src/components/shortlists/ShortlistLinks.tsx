@@ -14,7 +14,6 @@ import {
   linkState,
   reminderMail,
   replyByInstant,
-  replyDay,
   shortlistUrl,
   type LinkSummary,
   type ShortlistGroup,
@@ -39,7 +38,6 @@ export function ShortlistLinks({
   baseUrl,
   tenantId,
   portalUrl,
-  firmName,
   ai,
   groups,
   links: initialLinks,
@@ -48,8 +46,6 @@ export function ShortlistLinks({
   baseUrl: string;
   tenantId: string;
   portalUrl: string | null;
-  /** Shown to the client on the link (IATS-271). From the firm's own settings, or null. */
-  firmName: string | null;
   /** A real model is connected. */
   ai: boolean;
   groups: ShortlistGroup[];
@@ -78,7 +74,9 @@ export function ShortlistLinks({
       setProblem(`Give the name of the person at ${g.clientName} who will review.`);
       return;
     }
-    const due = replyByInstant(replyBy[g.key] ?? firstReply);
+    // The end of the chosen day where the recruiter is; the client reads it with the zone named.
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const due = replyByInstant(replyBy[g.key] ?? firstReply, zone);
     if (!due) {
       setProblem('Choose the date you would like an answer by.');
       return;
@@ -90,7 +88,7 @@ export function ShortlistLinks({
         clientId: g.clientId,
         contactName: name,
         replyBy: due,
-        ...(firmName ? { firmName } : {}),
+        replyByZone: zone,
         items: g.people.map((p) => ({
           submittalId: p.submittalId,
           displayName: p.name,
@@ -290,9 +288,7 @@ export function ShortlistLinks({
                       onChange={(e) => setReplyBy((r) => ({ ...r, [g.key]: e.target.value }))}
                     />
                     <span id={`reply-${g.key}-hint`} className="sr-only">
-                      {replyByInstant(replyBy[g.key] ?? firstReply)
-                        ? `The client reads: Please reply by ${replyDay(replyByInstant(replyBy[g.key] ?? firstReply)!)}.`
-                        : ''}
+                      The client is asked to reply by the end of this day, in your time zone.
                     </span>
                   </div>
                   <label className="sr-only" htmlFor={`contact-${g.key}`}>

@@ -10,18 +10,25 @@ import {
 const ID = '1b4e28ba-2fa1-11d2-883f-0016d3cca427';
 
 test('only a known decision on a well-formed id is forwarded', () => {
-  assert.deepEqual(cleanResponse({ submittalId: ID, decision: 'PASS', note: '  too junior ', extra: 'x' }), {
-    submittalId: ID,
-    decision: 'PASS',
-    reason: null,
-    note: 'too junior',
-    availability: null,
-  });
-  const reason = (decision: string, r: unknown) => cleanResponse({ submittalId: ID, decision, reason: r })?.reason;
+  assert.deepEqual(
+    cleanResponse({ submittalId: ID, decision: 'PASS', note: '  too junior ', extra: 'x' }),
+    {
+      submittalId: ID,
+      decision: 'PASS',
+      reason: null,
+      note: 'too junior',
+      availability: null,
+    },
+  );
+  const reason = (decision: string, r: unknown) =>
+    cleanResponse({ submittalId: ID, decision, reason: r })?.reason;
   assert.equal(reason('PASS', 'PAY'), 'PAY');
   assert.equal(reason('PASS', 'AGE'), null);
   assert.equal(reason('INTERVIEW', 'PAY'), null);
-  assert.equal(cleanResponse({ submittalId: ID, decision: 'MORE_INFO', note: 'Rate?' })?.decision, 'MORE_INFO');
+  assert.equal(
+    cleanResponse({ submittalId: ID, decision: 'MORE_INFO', note: 'Rate?' })?.decision,
+    'MORE_INFO',
+  );
   assert.equal(cleanResponse({ submittalId: ID, decision: 'HIRE' }), null);
   assert.equal(cleanResponse({ submittalId: '../x', decision: 'PASS' }), null);
   assert.equal(cleanResponse(null), null);
@@ -64,9 +71,16 @@ test('the reply-by line is shown only while someone is still waiting', () => {
     replyBy: '2026-12-24T23:59:59Z',
     firmName: 'Harbour Staffing',
     open: true,
-    people: [{ submittalId: 'a', name: 'D. C.', summary: null, status: 'WAITING', canAnswer: true }],
+    people: [
+      { submittalId: 'a', name: 'D. C.', summary: null, status: 'WAITING', canAnswer: true },
+    ],
   };
-  assert.equal(replyByText(view), 'Please reply by Thursday 24 December');
+  assert.equal(replyByText(view), 'Please reply by end of Thursday 24 December (UTC)');
+  // The end of the day where the recruiter set it: 23:59 in Toronto is the 25th in UTC.
+  assert.equal(
+    replyByText({ ...view, replyBy: '2026-12-25T04:59:00Z', replyByZone: 'America/Toronto' }),
+    'Please reply by end of Thursday 24 December (EST)',
+  );
   assert.equal(replyByText({ ...view, people: [] }), null);
   assert.equal(replyByText({ ...view, open: false }), null);
   assert.equal(replyByText({ ...view, replyBy: undefined }), null);

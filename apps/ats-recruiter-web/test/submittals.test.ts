@@ -53,6 +53,11 @@ test('on a shortlist link, the follow-up waits for the reply-by date the client 
   assert.equal(followUpDue(s, new Date('2026-11-26T12:00:00Z')), false);
   assert.equal(followUpDue(s, new Date('2026-11-28T00:00:00Z')), true);
   assert.equal(followUpText(s), 'no answer by Friday 27 November, the date they were given');
+  // Read in the zone the date was set in.
+  assert.equal(
+    followUpText({ ...s, replyBy: '2026-11-28T04:59:00Z', replyByZone: 'America/Toronto' }),
+    'no answer by Friday 27 November, the date they were given',
+  );
   assert.equal(
     followUpText({ ...s, replyBy: undefined }),
     'no client reply in over 3 business days',

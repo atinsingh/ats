@@ -100,28 +100,28 @@ export async function loadSubmittals(
   const [names, stages, replyBy] = await Promise.all([
     loadSubmittalNames(cfg, rows),
     loadStages(cfg, rows),
-    loadReplyBy(cfg),
+    loadReplyBy(cfg, rows),
   ]);
   return toSubmittalRows(rows, names, cfg.recruiterUserId, stages, replyBy);
 }
 
 /**
  * IATS-271: a client on an open shortlist link was given a reply-by date, so they are chased after
- * it. The earliest open date wins when a person is on more than one link. None when links can't load.
+ * it. Asked for the people still with a client on this page, from every open link (not a capped
+ * list); the earliest date wins. None when it can't be read.
  */
-async function loadReplyBy(cfg: RecruiterConfig): Promise<Map<string, string>> {
-  const links = await recruiterClient(cfg, cfg.applicationServiceUrl!)
-    .shortlists.list()
+async function loadReplyBy(
+  cfg: RecruiterConfig,
+  rows: readonly SubmittalRecord[],
+): Promise<Map<string, { replyBy: string; replyByZone: string | null }>> {
+  const ids = rows.filter((r) => r.status === 'CLIENT_REVIEWING').map((r) => r.id);
+  if (!ids.length) return new Map();
+  const found = await recruiterClient(cfg, cfg.applicationServiceUrl!)
+    .shortlists.replyBy(ids.slice(0, 500))
     .catch(() => []);
-  const out = new Map<string, string>();
-  for (const l of links) {
-    if (!l.open) continue;
-    for (const id of l.waitingSubmittalIds ?? []) {
-      const known = out.get(id);
-      if (!known || l.replyBy < known) out.set(id, l.replyBy);
-    }
-  }
-  return out;
+  return new Map(
+    found.map((f) => [f.submittalId, { replyBy: f.replyBy, replyByZone: f.replyByZone }]),
+  );
 }
 
 /** Where each person a client has answered about now stands, and their next booked interview. */

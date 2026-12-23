@@ -67,7 +67,6 @@ export default async function SubmittalsPage() {
         baseUrl={cfg.browser.application}
         tenantId={cfg.tenantId}
         portalUrl={cfg.jobPortalUrl}
-        firmName={cfg.firmName}
         today={now.toISOString()}
         ai={cfg.aiDrafts}
         groups={groups}

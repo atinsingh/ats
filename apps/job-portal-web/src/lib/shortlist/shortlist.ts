@@ -19,6 +19,8 @@ export type ShortlistView = {
   expiresAt: string;
   /** IATS-271: when the firm asked for an answer. Missing from an older service. */
   replyBy?: string;
+  /** IATS-271: the IANA zone the recruiter set the date in; null on older links (read as UTC). */
+  replyByZone?: string | null;
   /** IATS-271: the staffing firm that sent the shortlist, when it set its name. */
   firmName?: string | null;
   open: boolean;
@@ -85,14 +87,23 @@ export function waitingCount(view: ShortlistView): number {
     .length;
 }
 
-/** "Please reply by Thursday 24 December" while someone still waits on an open link, else null. */
+/**
+ * "Please reply by end of Thursday 24 December (EST)" while someone still waits on an open link,
+ * else null. The day and zone are the recruiter's, so the client knows when the end of it is.
+ */
 export function replyByText(view: ShortlistView): string | null {
   if (!view.open || !view.replyBy || waitingCount(view) === 0) return null;
-  const day = new Date(view.replyBy).toLocaleDateString('en-GB', {
+  const timeZone = view.replyByZone || 'UTC';
+  const at = new Date(view.replyBy);
+  const day = at.toLocaleDateString('en-GB', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-    timeZone: 'UTC',
+    timeZone,
   });
-  return `Please reply by ${day}`;
+  const zone =
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' })
+      .formatToParts(at)
+      .find((p) => p.type === 'timeZoneName')?.value ?? 'UTC';
+  return `Please reply by end of ${day} (${zone})`;
 }

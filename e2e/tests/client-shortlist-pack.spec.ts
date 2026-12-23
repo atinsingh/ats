@@ -62,7 +62,8 @@ test('a client reads a client-ready pack by initials, offers times, and the recr
         jobId: job.id,
         clientId: client.id,
         contactName: 'Dana',
-        firmName: 'Harbour Staffing',
+        // Ignored: the firm's own name is read for the tenant.
+        firmName: 'Someone Else Staffing',
         nameDisplay: 'FULL',
         items: [
           {
@@ -79,8 +80,9 @@ test('a client reads a client-ready pack by initials, offers times, and the recr
       await browser.newContext({ viewport: { width: 360, height: 780 } })
     ).newPage();
     await phone.goto(`${PORTAL_URL}/shortlist/${link.token}`);
-    await expect(phone.getByText('From Harbour Staffing')).toBeVisible();
-    await expect(phone.getByText(/^Please reply by \w+ \d+ \w+\.$/)).toBeVisible();
+    await expect(phone.getByText(/^From /)).toBeVisible();
+    await expect(phone.getByText('From Someone Else Staffing')).toHaveCount(0);
+    await expect(phone.getByText(/^Please reply by end of \w+ \d+ \w+ \(.+\)\.$/)).toBeVisible();
     for (const part of person!.fullName
       .trim()
       .split(/\s+/)

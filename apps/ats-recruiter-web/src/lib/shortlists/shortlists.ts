@@ -5,6 +5,8 @@
 
 import type { CandidateNameDisplay, ShortlistLink } from '@jobocate/api-sdk';
 
+import { zonedToIso } from '../interviews/interviews.ts';
+
 export type ShortlistRecord = {
   id: string;
   candidateProfileId: string;
@@ -89,14 +91,23 @@ export function shortlistUrl(portalBase: string, token: string): string {
   return `${portalBase.replace(/\/$/, '')}/shortlist/${encodeURIComponent(token)}`;
 }
 
-/** "Wednesday 23 December", as the client reads it on their link. */
-export const replyDay = (iso: string) =>
+/** "Wednesday 23 December", in the zone the date was chosen in (UTC on older links). */
+export const replyDay = (iso: string, zone?: string | null) =>
   new Date(iso).toLocaleDateString('en-GB', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-    timeZone: 'UTC',
+    timeZone: zone || 'UTC',
   });
+
+/** "end of Wednesday 23 December (EST)", as the client reads it on their link. */
+export function replyDayWithZone(iso: string, zone?: string | null): string {
+  const name =
+    new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', timeZoneName: 'short' })
+      .formatToParts(new Date(iso))
+      .find((p) => p.type === 'timeZoneName')?.value ?? 'UTC';
+  return `end of ${replyDay(iso, zone)} (${name})`;
+}
 
 const DAY = 86_400_000;
 const isWeekday = (t: number) => ![0, 6].includes(new Date(t).getUTCDay());
@@ -111,10 +122,10 @@ export function defaultReplyBy(now: Date): string {
   return new Date(t).toISOString().slice(0, 10);
 }
 
-/** A chosen day runs to its end (UTC), as the service's default does. */
-export function replyByInstant(date: string): string | undefined {
+/** A chosen day runs to its end where the recruiter is (their browser's time zone). */
+export function replyByInstant(date: string, zone: string): string | undefined {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date))
-    ? `${date}T23:59:59Z`
+    ? zonedToIso(date, '23:59', zone)
     : undefined;
 }
 
@@ -136,8 +147,8 @@ export function reminderMail(l: LinkSummary, jobTitle: string): { subject: strin
     subject: `Reminder: ${jobTitle} shortlist`,
     body:
       `Hi ${first},\n\n` +
-      `A reminder about the shortlist for ${jobTitle} I sent you on ${replyDay(l.createdAt)}. ` +
-      `${who} ${verb} still waiting for your answer. I asked for a reply by ${replyDay(l.replyBy)}.\n\n` +
+      `A reminder about the shortlist for ${jobTitle} I sent you on ${replyDay(l.createdAt, l.replyByZone)}. ` +
+      `${who} ${verb} still waiting for your answer. I asked for a reply by ${replyDayWithZone(l.replyBy, l.replyByZone)}.\n\n` +
       'Use the link in my earlier email: for each person you can ask for an interview, pass, or ask me a question. ' +
       'If the link is lost, tell me and I will send a new one.\n\nThanks',
   };
@@ -146,9 +157,11 @@ export function reminderMail(l: LinkSummary, jobTitle: string): { subject: strin
 /** One line on where a link stands, quiet clients first in the wording. */
 export function linkState(l: LinkSummary): { text: string; tone: 'warning' | 'muted' | 'ok' } {
   if (!l.open) return { text: 'Closed', tone: 'muted' };
-  const due = replyDay(l.replyBy);
+  const due = replyDay(l.replyBy, l.replyByZone);
   if (l.quiet) {
-    const reminded = l.lastRemindedAt ? ` Reminded ${replyDay(l.lastRemindedAt)}.` : '';
+    const reminded = l.lastRemindedAt
+      ? ` Reminded ${replyDay(l.lastRemindedAt, l.replyByZone)}.`
+      : '';
     return {
       text:
         (l.firstViewedAt

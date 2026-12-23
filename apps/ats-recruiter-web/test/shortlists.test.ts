@@ -5,6 +5,8 @@ import {
   linkState,
   reminderMail,
   replyByInstant,
+  replyDay,
+  replyDayWithZone,
   shortlistGroups,
   shortlistUrl,
   type LinkSummary,
@@ -39,7 +41,8 @@ test('the link points at the portal', () => {
 const base: LinkSummary = {
   id: 'l', jobId: 'j', clientId: 'c', contactName: 'Dana Carter', createdAt: '2026-12-21T15:00:00Z',
   expiresAt: '2027-01-04T15:00:00Z', open: true, firstViewedAt: null, lastResponseAt: null, people: 3,
-  waiting: 2, quiet: false, replyBy: '2026-12-23T23:59:59Z', lastRemindedAt: null, nameDisplay: 'FULL',
+  waiting: 2, quiet: false, replyBy: '2026-12-24T04:59:59Z', replyByZone: 'America/Toronto',
+  lastRemindedAt: null, nameDisplay: 'FULL',
   waitingNames: ['Priya S.', 'Sam L.'], waitingSubmittalIds: ['s1', 's2'],
 };
 
@@ -67,17 +70,26 @@ test('the reminder names who is still waiting and the date, and needs no link', 
   assert.match(mail.body, /^Hi Dana,/);
   assert.match(mail.body, /Priya S\. and Sam L\. are still waiting for your answer/);
   assert.match(mail.body, /sent you on Monday 21 December/);
-  assert.match(mail.body, /by Wednesday 23 December/);
+  assert.match(mail.body, /reply by end of Wednesday 23 December \(EST\)/);
   assert.match(mail.body, /link in my earlier email/);
   assert.doesNotMatch(mail.body, /\/shortlist\//);
   const one = reminderMail({ ...base, waiting: 1, waitingNames: ['D. C.'] }, 'Java developer');
   assert.match(one.body, /D\. C\. is still waiting/);
 });
 
+test('the reply-by day reads in the zone it was chosen in, with the zone named', () => {
+  // 23:59 in Toronto is already the next day in UTC.
+  assert.equal(replyDay('2026-12-24T04:59:59Z', 'America/Toronto'), 'Wednesday 23 December');
+  assert.equal(replyDayWithZone('2026-12-24T04:59:59Z', 'America/Toronto'), 'end of Wednesday 23 December (EST)');
+  assert.equal(replyDayWithZone('2026-12-23T23:59:59Z', null), 'end of Wednesday 23 December (UTC)');
+});
+
 test('the default reply-by is two weekdays out, and a chosen day runs to its end', () => {
   assert.equal(defaultReplyBy(new Date('2026-12-21T10:00:00Z')), '2026-12-23');
   assert.equal(defaultReplyBy(new Date('2026-12-24T10:00:00Z')), '2026-12-28');
   assert.equal(defaultReplyBy(new Date('2026-12-26T10:00:00Z')), '2026-12-29');
-  assert.equal(replyByInstant('2026-12-23'), '2026-12-23T23:59:59Z');
-  assert.equal(replyByInstant('nonsense'), undefined);
+  assert.equal(replyByInstant('2026-12-23', 'UTC'), '2026-12-23T23:59:00.000Z');
+  // The end of the day where the recruiter is, not in UTC.
+  assert.equal(replyByInstant('2026-12-23', 'America/Toronto'), '2026-12-24T04:59:00.000Z');
+  assert.equal(replyByInstant('nonsense', 'UTC'), undefined);
 });

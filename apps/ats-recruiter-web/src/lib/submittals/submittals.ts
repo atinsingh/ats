@@ -73,6 +73,8 @@ export interface Submittal {
   clientAvailability?: string;
   /** IATS-271: the reply-by date on an open shortlist link that still waits on this person. */
   replyBy?: string;
+  /** The zone that date was chosen in, to read it as the client does. */
+  replyByZone?: string;
   /** Why it cannot go out. Set when status is "blocked". */
   block?: { kind: 'duplicate' | 'margin'; detail: string };
 }
@@ -123,7 +125,7 @@ export function followUpText(s: Submittal): string {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-    timeZone: 'UTC',
+    timeZone: s.replyByZone || 'UTC',
   });
   return `no answer by ${day}, the date they were given`;
 }
