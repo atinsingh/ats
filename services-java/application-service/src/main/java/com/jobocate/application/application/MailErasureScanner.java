@@ -90,15 +90,23 @@ public class MailErasureScanner {
         }
     }
 
-    private enum Kind { DELETE, REDACT, FLAG }
+    enum Kind { DELETE, REDACT, FLAG }
 
-    /** {@code redactNames}: strong names are redacted too. {@code reason}: why it is flagged, or null. */
-    private record Plan(UUID id, Kind kind, UUID threadId, boolean outbound, boolean email, String reason, Map<String, Object> row) {}
+    /**
+     * The decision for one message: ids and metadata only, never its text, so a large firm is scanned
+     * with memory bounded by the number of matches. {@code reason}: why it is flagged, or null.
+     */
+    record Plan(UUID id, Kind kind, UUID threadId, boolean outbound, String reason) {}
 
     /** The firm's verified domains, and whether the erased person's address is one of the firm's or a client's. */
     record Excluded(List<String> domains, boolean personIsExcluded) {}
 
     public Outcome scan(UUID tenant, Fingerprints fp) {
+        return scan(tenant, fp, () -> { });
+    }
+
+    /** {@code betweenPlanAndExecute} runs after every message is planned and before any is changed (tests). */
+    Outcome scan(UUID tenant, Fingerprints fp, Runnable betweenPlanAndExecute) {
         if (fp == null || !fp.present()) return new Outcome(0, 0, 0);
         if (fingerprinter == null || !fingerprinter.kid().equals(fp.kid())) {
             log.warn("candidate.erased fingerprints use key {} but this service has {}; mail not scanned",
@@ -126,6 +134,7 @@ public class MailErasureScanner {
             }
             if (rows.size() < PAGE) break;
         }
+        betweenPlanAndExecute.run();
         long deletes = plans.stream().filter(p -> p.kind() == Kind.DELETE).count();
         boolean bulk = deletes > MAX_DELETES;
         if (bulk) log.warn("erasure would delete {} messages in tenant {}; redacted and flagged for review instead", deletes, tenant);
@@ -144,10 +153,10 @@ public class MailErasureScanner {
                     deleted++;
                 }
                 case REDACT -> {
+                    if (!redactRow(tenant, fp, ex, p.id(), reason)) continue;
                     dropProposals(tenant, p.id());
-                    redactRow(tenant, fp, ex, p.row(), reason);
                     if (p.outbound()) cancelSend(tenant, p.id());
-                    if (p.email() && p.threadId() != null) threads.add(p.threadId());
+                    if (p.threadId() != null) threads.add(p.threadId());
                     redacted++;
                     if (reason != null) flagged++;
                 }
@@ -179,25 +188,39 @@ public class MailErasureScanner {
         if (email) {
             boolean unmatched = r.get("submittal_id") == null && thread == null && !"CALL".equals(r.get("route"));
             String reason = excludedMatch ? EXCLUDED_ADDRESS : weak ? WEAK_NAME : null;
-            return new Plan(id, unmatched ? Kind.DELETE : Kind.REDACT, thread, outbound, true, reason, r);
+            return new Plan(id, unmatched ? Kind.DELETE : Kind.REDACT, thread, outbound, reason);
         }
-        if (excludedMatch) return new Plan(id, Kind.FLAG, thread, outbound, false, EXCLUDED_ADDRESS, r);
-        if (strong) return new Plan(id, Kind.REDACT, thread, outbound, false, NAME_ONLY, r);
-        if (weak) return new Plan(id, Kind.FLAG, thread, outbound, false, WEAK_NAME, r);
+        if (excludedMatch) return new Plan(id, Kind.FLAG, thread, outbound, EXCLUDED_ADDRESS);
+        if (strong) return new Plan(id, Kind.REDACT, thread, outbound, NAME_ONLY);
+        if (weak) return new Plan(id, Kind.FLAG, thread, outbound, WEAK_NAME);
         return null;
     }
 
-    /** Second pass: each field and file name redacted for the address and any strong name. */
-    private void redactRow(UUID tenant, Fingerprints fp, Excluded ex, Map<String, Object> r, String reason) {
-        MapSqlParameterSource p = new MapSqlParameterSource("t", tenant).addValue("id", r.get("id"));
+    /**
+     * Second pass: the row is read again under a lock, so spans are worked out on what it holds now,
+     * and each field and file name is redacted for the address and any strong name. False when the
+     * row is gone.
+     */
+    private boolean redactRow(UUID tenant, Fingerprints fp, Excluded ex, UUID id, String reason) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                """
+                SELECT id, from_address, from_name, to_addresses, subject, body_text, attachments::text AS attachments
+                  FROM mail_messages WHERE tenant_id = :t AND id = :id FOR UPDATE
+                """, new MapSqlParameterSource("t", tenant).addValue("id", id));
+        if (rows.isEmpty()) return false;
+        Map<String, Object> r = rows.get(0);
+        MapSqlParameterSource p = new MapSqlParameterSource("t", tenant).addValue("id", id);
+        boolean any = false;
         for (String k : FIELDS) {
             String v = (String) r.get(k);
             Found f = find(tenant, v, fp, ex);
             if ("from_address".equals(k)) {
+                any |= f.email();
                 p.addValue(k, f.email() ? null : v);
             } else {
                 List<Span> spans = new ArrayList<>(f.emails());
                 spans.addAll(f.strongNames());
+                any |= !spans.isEmpty();
                 p.addValue(k, spans.isEmpty() ? v : redact(v, spans));
             }
         }
@@ -207,8 +230,13 @@ public class MailErasureScanner {
             Found f = find(tenant, name, fp, ex);
             List<Span> spans = new ArrayList<>(f.emails());
             spans.addAll(f.strongNames());
-            if (!spans.isEmpty()) a.put("filename", redact(name, spans));
+            if (!spans.isEmpty()) {
+                any = true;
+                a.put("filename", redact(name, spans));
+            }
         }
+        // It changed since it was planned and no longer names the person: nothing to do.
+        if (!any) return false;
         p.addValue("att", r.get("attachments") == null ? null : write(attachments));
         p.addValue("flag", reason != null).addValue("reason", reason);
         jdbc.update(
@@ -220,9 +248,10 @@ public class MailErasureScanner {
                        erasure_review_reason = CASE WHEN :flag THEN :reason ELSE erasure_review_reason END
                  WHERE tenant_id = :t AND id = :id
                 """, p);
+        return true;
     }
 
-    /** The thread's own subject and contact name, once one of its messages carried the person's address. */
+    /** The thread's own subject and contact name, once one of its messages was redacted. */
     private void redactThread(UUID tenant, Fingerprints fp, Excluded ex, UUID thread) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT subject, client_name FROM mail_threads WHERE tenant_id = :t AND id = :id",

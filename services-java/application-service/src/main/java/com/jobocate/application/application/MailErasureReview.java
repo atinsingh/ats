@@ -83,21 +83,26 @@ public class MailErasureReview {
         if (t == null) {
             jdbc.update(
                     """
-                    UPDATE mail_messages SET body_text = NULL, subject = NULL, from_name = NULL, attachments = NULL,
+                    UPDATE mail_messages SET body_text = NULL, subject = NULL, from_name = NULL, from_address = NULL,
+                           to_addresses = NULL, attachments = NULL,
                            proposal_span = NULL, erasure_review = false, erasure_review_reason = NULL
                      WHERE tenant_id = :t AND id = :id
                     """, p);
+            redactThread(tenant, id, null);
         } else {
             jdbc.update(
                     """
                     UPDATE mail_messages SET body_text = replace(body_text, :x, '[removed]'), subject = replace(subject, :x, '[removed]'),
                            from_name = replace(from_name, :x, '[removed]'),
+                           to_addresses = regexp_replace(to_addresses, :rx, '[removed]', 'gi'),
+                           from_address = CASE WHEN position(lower(:x) IN lower(from_address)) > 0 THEN NULL ELSE from_address END,
                            attachments = CASE WHEN attachments IS NULL THEN NULL
                                               ELSE CAST(replace(attachments::text, :x, '[removed]') AS jsonb) END,
                            proposal_span = NULL, erasure_review = false, erasure_review_reason = NULL
                      WHERE tenant_id = :t AND id = :id
-                    """, p.addValue("x", t));
+                    """, p.addValue("x", t).addValue("rx", regexQuote(t)));
         }
+        redactThread(tenant, id, t);
         dropProposals(tenant, id);
         jdbc.update(
                 """
@@ -119,6 +124,36 @@ public class MailErasureReview {
                 params(tenant, id));
         audit.record(tenant, "mail.erasure_review.dismiss", "mail_message", id, Map.<String, Object>of("reason", String.valueOf(reason), "actor", String.valueOf(actor)));
         return new Remaining(count(tenant));
+    }
+
+    /**
+     * The message's thread: its subject and contact name lose the text (or, with no text given, the
+     * subject and contact name are cleared). The client's address is kept unless the text is in it.
+     */
+    private void redactThread(UUID tenant, UUID mailId, String text) {
+        MapSqlParameterSource p = params(tenant, mailId);
+        if (text == null) {
+            jdbc.update(
+                    """
+                    UPDATE mail_threads th SET subject = NULL, client_name = NULL
+                      FROM mail_messages m
+                     WHERE m.tenant_id = :t AND m.id = :id AND th.tenant_id = :t AND th.id = m.thread_id
+                    """, p);
+            return;
+        }
+        jdbc.update(
+                """
+                UPDATE mail_threads th SET subject = replace(th.subject, :x, '[removed]'),
+                       client_name = replace(th.client_name, :x, '[removed]'),
+                       client_email = CASE WHEN position(lower(:x) IN lower(th.client_email)) > 0 THEN NULL ELSE th.client_email END
+                  FROM mail_messages m
+                 WHERE m.tenant_id = :t AND m.id = :id AND th.tenant_id = :t AND th.id = m.thread_id
+                """, p.addValue("x", text));
+    }
+
+    /** The text as a literal for a Postgres regular expression. */
+    static String regexQuote(String s) {
+        return s.replaceAll("([\\\\.^$|?*+()\\[\\]{}])", "\\\\$1");
     }
 
     /** The flagged row of this firm, locked; another firm's or an unflagged one is not found. */

@@ -444,4 +444,38 @@ class ErasureMailTest extends IntegrationTestBase {
         assertThat(flagged(a)).isFalse();
         assertThat(reason(a)).isNull();
     }
+
+    @Test
+    void reviewRedactionClearsAddressesAndTheThreadsOwnFields() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = send(tenant, s[0], s[1]);
+        String exact = inbound(reply(replyTo, "Jane Doe asked about it"));
+        String full = inbound(reply(replyTo, "Jane Doe again"));
+        db.update("UPDATE mail_messages SET from_address = 'dana@client-firm.example',"
+                + " to_addresses = 'Dana@CLIENT-firm.example, other@x.example' WHERE id = ?::uuid", exact);
+        db.update("UPDATE mail_threads SET subject = 'For dana@client-firm.example' WHERE submittal_id = ?::uuid", UUID.fromString(s[0]));
+        erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "Jane Doe", null));
+        assertThat(reason(exact)).isEqualTo("name_only");
+
+        mvc.perform(as(post("/api/v1/mail/erasure-review/{id}/redact", exact), tenant).header("X-Jobocate-Roles", "TENANT_ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"text\":\"dana@client-firm.example\"}"))
+                .andExpect(status().isOk());
+        Map<String, Object> row = db.queryForMap("SELECT from_address, to_addresses FROM mail_messages WHERE id = ?::uuid", exact);
+        assertThat(row.get("from_address")).isNull();
+        assertThat(row.get("to_addresses")).isEqualTo("[removed], other@x.example");
+        Map<String, Object> thread = db.queryForMap("SELECT subject, client_email FROM mail_threads WHERE submittal_id = ?::uuid",
+                UUID.fromString(s[0]));
+        assertThat(thread.get("subject")).isEqualTo("For [removed]");
+        assertThat(thread.get("client_email")).isNull();
+
+        admin(post("/api/v1/mail/erasure-review/{id}/redact", full), tenant, "TENANT_ADMIN").andExpect(status().isOk());
+        Map<String, Object> cleared = db.queryForMap(
+                "SELECT from_address, to_addresses, body_text, subject FROM mail_messages WHERE id = ?::uuid", full);
+        assertThat(cleared.values()).containsOnlyNulls();
+        Map<String, Object> threadCleared = db.queryForMap("SELECT subject, client_name FROM mail_threads WHERE submittal_id = ?::uuid",
+                UUID.fromString(s[0]));
+        assertThat(threadCleared.values()).containsOnlyNulls();
+    }
 }
