@@ -38,6 +38,15 @@ export default function SettingsPage() {
           Connect your own Outlook to send approved candidate emails and read free and busy times.
         </span>
       </Link>
+      <Link
+        href="/recruiter/settings/mail-domain"
+        className="mb-4 block rounded-xl bg-card p-4 text-sm shadow-card hover:bg-muted"
+      >
+        <span className="font-semibold">Your agency mail domain</span>
+        <span className="block text-muted-foreground">
+          Send submittals from Insyght on your own domain, and have client replies land in Insyght.
+        </span>
+      </Link>
       <SettingsBoard
         connections={representativeConnections(ago)}
         policy={representativePolicy()}

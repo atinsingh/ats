@@ -145,6 +145,22 @@ const COMMANDS: CommandItem[] = [
     keywords: KEYWORDS[n.href],
   })),
   {
+    id: 'client-replies',
+    label: 'Client replies',
+    href: '/recruiter/submittals/replies',
+    icon: 'inbox',
+    group: 'Go to',
+    keywords: ['replies', 'decisions', 'client email', 'interview', 'pass', 'forwarded', 'phone'],
+  },
+  {
+    id: 'mail-domain',
+    label: 'Agency mail domain',
+    href: '/recruiter/settings/mail-domain',
+    icon: 'send',
+    group: 'Go to',
+    keywords: ['dkim', 'spf', 'dmarc', 'dns', 'domain', 'sending', 'reply address'],
+  },
+  {
     id: 'new-job',
     label: 'New job',
     href: '/recruiter/jobs/new',

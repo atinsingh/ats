@@ -39,6 +39,12 @@ test('a recent client reply means no chase', () => {
   assert.equal(nextAction(o, now, tz).label, 'On track');
 });
 
+test('no chase while a reply or recorded decision is waiting', () => {
+  const o: DeskOrder = { ...representativeDesk(now)[0]!, lastClientActivityAt: null };
+  assert.match(nextAction(o, now, tz).label, /^Chase/);
+  assert.doesNotMatch(nextAction({ ...o, repliesWaiting: 1 }, now, tz).label, /^Chase/);
+});
+
 test('desk load', () => {
   const rows = deskRows(representativeDesk(now), now, tz);
   assert.deepEqual(deskLoad(rows), { open: 5, needAction: 4, awaitingClient: 3, oldestDays: 12 });

@@ -50,7 +50,10 @@ import {
 import { Stat, StatStrip } from '../StatStrip';
 import { AddPassReason } from './AddPassReason';
 import { AnswerClient } from './AnswerClient';
+import { LogDecision } from './LogDecision';
 import { RecordReply, type ApiTarget } from './RecordReply';
+import { SendFromInsyght } from './SendFromInsyght';
+import { SubmittalHistory } from './SubmittalHistory';
 
 const STATUS_TONE: Record<SubmittalStatus, string> = {
   'awaiting-approval': 'bg-info-soft text-info',
@@ -214,8 +217,8 @@ export function SubmittalsBoard({
           ) : (
             <Table className="min-w-[820px]">
               <TableCaption className="sr-only">
-                Submittals, people who need you first. Follow-up due means the client has been
-                silent for more than {FOLLOW_UP_BUSINESS_DAYS} business days.
+                Submittals, people who need you first. Follow-up due means there has been no
+                recorded decision for more than {FOLLOW_UP_BUSINESS_DAYS} business days.
               </TableCaption>
               <TableHeader>
                 <TableRow className="border-b border-border text-left text-caption text-muted-foreground">
@@ -297,6 +300,11 @@ export function SubmittalsBoard({
                               Reply needs you
                             </Badge>
                           ) : null}
+                          {s.replyWaiting ? (
+                            <span className="block text-caption font-medium text-foreground">
+                              A reply or call is waiting on you. No chase until it is dealt with.
+                            </span>
+                          ) : null}
                           {due ? (
                             <Badge
                               variant="warning"
@@ -331,7 +339,7 @@ export function SubmittalsBoard({
                           <span className="block text-caption">
                             {s.replyBy
                               ? `Follow up: ${followUpText(s)}`
-                              : `Silent ${clientSilence(s, at)} business days`}
+                              : `No recorded decision for ${clientSilence(s, at)} business days`}
                           </span>
                         ) : null}
                         {answered ? (
@@ -342,24 +350,47 @@ export function SubmittalsBoard({
                       </TableCell>
                       <TableCell className="px-3 py-3">{s.owner}</TableCell>
                       <TableCell className="px-4 py-3 text-right">
-                        {api && askedQuestion(s) ? (
-                          <AnswerClient
-                            {...api}
-                            submittalId={s.id}
-                            candidate={s.candidate}
-                            client={s.client}
-                            question={s.latest}
-                          />
-                        ) : api && withClient ? (
-                          <RecordReply
-                            {...api}
-                            submittalId={s.id}
-                            candidate={s.candidate}
-                            client={s.client}
-                          />
-                        ) : api && s.status === 'client-passed' && s.passReason === 'NOT_SAID' ? (
-                          <AddPassReason {...api} submittalId={s.id} candidate={s.candidate} />
-                        ) : null}
+                        <div className="flex flex-col items-end gap-2">
+                          {api &&
+                          (s.status === 'awaiting-approval' || s.status === 'client-reviewing') ? (
+                            <SendFromInsyght
+                              {...api}
+                              submittalId={s.id}
+                              candidate={s.candidate}
+                              job={s.job}
+                              client={s.client}
+                            />
+                          ) : null}
+                          {api && withClient ? (
+                            <LogDecision
+                              {...api}
+                              submittalId={s.id}
+                              candidate={s.candidate}
+                              client={s.client}
+                            />
+                          ) : null}
+                          {api && askedQuestion(s) ? (
+                            <AnswerClient
+                              {...api}
+                              submittalId={s.id}
+                              candidate={s.candidate}
+                              client={s.client}
+                              question={s.latest}
+                            />
+                          ) : api && withClient ? (
+                            <RecordReply
+                              {...api}
+                              submittalId={s.id}
+                              candidate={s.candidate}
+                              client={s.client}
+                            />
+                          ) : api && s.status === 'client-passed' && s.passReason === 'NOT_SAID' ? (
+                            <AddPassReason {...api} submittalId={s.id} candidate={s.candidate} />
+                          ) : null}
+                          {api && s.submittedAt ? (
+                            <SubmittalHistory {...api} submittalId={s.id} candidate={s.candidate} />
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   );

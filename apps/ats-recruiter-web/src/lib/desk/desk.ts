@@ -15,6 +15,8 @@ export interface DeskOrder extends AccountOrder {
   firstShortlistAt?: string | null;
   /** The client's last reply on any submittal for this order. */
   lastClientActivityAt?: string | null;
+  /** IATS-273: submittals on the order with a reply or call waiting on you, or a fresh decision. */
+  repliesWaiting?: number;
 }
 
 /** Days without a client reply, with submittals waiting, before chasing the PIC. */
@@ -61,14 +63,15 @@ export function nextAction(o: DeskOrder, now: Date, timeZone: string): NextActio
       href: `/recruiter/applications?job=${o.id}&view=needs-review`,
     };
   }
-  if (o.awaitingClient > 0) {
+  // Never chase while an outside reply or a recorded decision is waiting on the recruiter.
+  if (o.awaitingClient > 0 && !o.repliesWaiting) {
     const quiet = o.lastClientActivityAt
       ? Math.floor((now.getTime() - Date.parse(o.lastClientActivityAt)) / DAY)
       : null;
     if (quiet === null || quiet >= CHASE_DAYS) {
       return {
         label: o.picName ? `Chase ${o.picName} for feedback` : 'Chase the client for feedback',
-        why: `${o.awaitingClient} waiting, no client reply ${quiet === null ? 'on record' : `in ${quiet} days`} (rule: ${CHASE_DAYS}).`,
+        why: `${o.awaitingClient} waiting, no recorded decision ${quiet === null ? 'on record' : `in ${quiet} days`} (rule: ${CHASE_DAYS}).`,
         tone: 'warning',
         href: `/recruiter/clients/${o.clientId}`,
       };

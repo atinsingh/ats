@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { SubmittalsBoard } from '../../../components/submittals/SubmittalsBoard';
 import { draftNotes } from '../../../lib/ai-recruiter/live';
@@ -55,8 +57,20 @@ export default async function SubmittalsPage() {
   return (
     <RecruiterShell
       title="Submittals"
-      subtitle="Everyone you have put forward, by client and status. A client silent for more than 3 business days is flagged for a follow-up."
+      subtitle="Everyone you have put forward, by client and status. No recorded decision for more than 3 business days is flagged for a follow-up, unless a reply or call is still waiting on you."
     >
+      <p className="mb-4 text-sm">
+        <Link
+          href="/recruiter/submittals/replies"
+          className="font-semibold text-primary hover:underline"
+        >
+          Client replies to confirm
+        </Link>
+        <span className="text-muted-foreground">
+          {' '}
+          · replies to submittals sent from Insyght, and decisions to check
+        </span>
+      </p>
       <SubmittalsBoard
         submittals={live ?? representativeSubmittals(now)}
         now={now.toISOString()}

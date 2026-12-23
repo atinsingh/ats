@@ -67,6 +67,7 @@ export function toSubmittalRows(
     candidateId: r.candidateProfileId,
     applicationId: r.applicationId,
     ...(r.clientAvailability ? { clientAvailability: r.clientAvailability } : {}),
+    ...(r.replyWaiting ? { replyWaiting: true } : {}),
     ...(replyBy.has(r.id)
       ? {
           replyBy: replyBy.get(r.id)!.replyBy,

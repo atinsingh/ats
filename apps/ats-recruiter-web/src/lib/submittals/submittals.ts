@@ -77,11 +77,16 @@ export interface Submittal {
   replyBy?: string;
   /** The zone that date was chosen in, to read it as the client does. */
   replyByZone?: string;
+  /**
+   * IATS-273: a reply or logged call newer than the last thing sent is still unresolved, or a
+   * decision was recorded since. No chase or pause is suggested while this is set.
+   */
+  replyWaiting?: boolean;
   /** Why it cannot go out. Set when status is "blocked". */
   block?: { kind: 'duplicate' | 'margin'; detail: string };
 }
 
-/** A client silent for more than this many business days gets a follow-up flag. */
+/** No recorded decision for more than this many business days gets a follow-up flag. */
 export const FOLLOW_UP_BUSINESS_DAYS = 3;
 
 /** Statuses a person still has to act on before anything goes to the client. */
@@ -115,6 +120,8 @@ export function clientSilence(s: Submittal, now: Date): number | null {
  * Anyone else is chased after more than 3 business days of silence.
  */
 export function followUpDue(s: Submittal, now: Date): boolean {
+  // An outside reply or a recorded decision is waiting: chasing now would chase an answer.
+  if (s.replyWaiting) return false;
   if (s.replyBy) return s.status === 'client-reviewing' && now.getTime() > Date.parse(s.replyBy);
   const days = clientSilence(s, now);
   return days !== null && days > FOLLOW_UP_BUSINESS_DAYS;
@@ -122,7 +129,7 @@ export function followUpDue(s: Submittal, now: Date): boolean {
 
 /** Why the follow-up is due, for the line under it. */
 export function followUpText(s: Submittal): string {
-  if (!s.replyBy) return 'no client reply in over 3 business days';
+  if (!s.replyBy) return 'no recorded decision in over 3 business days';
   const day = new Date(s.replyBy).toLocaleDateString('en-GB', {
     weekday: 'long',
     day: 'numeric',

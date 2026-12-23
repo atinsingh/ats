@@ -62,7 +62,7 @@ test('on a shortlist link, the follow-up waits for the reply-by date the client 
   );
   assert.equal(
     followUpText({ ...s, replyBy: undefined }),
-    'no client reply in over 3 business days',
+    'no recorded decision in over 3 business days',
   );
   assert.equal(followUpDue({ ...s, status: 'interview' }, new Date('2026-12-30T12:00:00Z')), false);
 });
