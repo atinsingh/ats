@@ -1,0 +1,124 @@
+package mailauth
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"net"
+	"strings"
+	"testing"
+
+	"github.com/emersion/go-msgauth/dkim"
+)
+
+// FakeDNS answers from maps; anything else is NXDOMAIN.
+type FakeDNS struct {
+	TXT map[string][]string
+	MX  map[string][]*net.MX
+	IP  map[string][]net.IPAddr
+}
+
+func notFound(name string) error {
+	return &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+}
+
+func (f FakeDNS) LookupTXT(_ context.Context, name string) ([]string, error) {
+	if v, ok := f.TXT[strings.TrimSuffix(strings.ToLower(name), ".")]; ok {
+		return v, nil
+	}
+	return nil, notFound(name)
+}
+func (f FakeDNS) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
+	if v, ok := f.MX[name]; ok {
+		return v, nil
+	}
+	return nil, notFound(name)
+}
+func (f FakeDNS) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	if v, ok := f.IP[host]; ok {
+		return v, nil
+	}
+	return nil, notFound(host)
+}
+func (FakeDNS) LookupAddr(_ context.Context, addr string) ([]string, error) {
+	return nil, notFound(addr)
+}
+
+type brokenDNS struct{ FakeDNS }
+
+func (brokenDNS) LookupTXT(context.Context, string) ([]string, error) {
+	return nil, &net.DNSError{Err: "timeout", IsTemporary: true, IsTimeout: true}
+}
+
+const sample = "From: Dana <dana@client.example>\r\nTo: s-abc@reply.agency.example\r\nSubject: Re: candidate\r\nMessage-ID: <r1@client.example>\r\n\r\nYes, interview please.\r\n"
+
+func signed(t *testing.T, domain string) ([]byte, string) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := dkim.Sign(&out, strings.NewReader(sample), &dkim.SignOptions{Domain: domain, Selector: "s1", Signer: key}); err != nil {
+		t.Fatal(err)
+	}
+	pub, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	return out.Bytes(), "v=DKIM1; k=rsa; p=" + base64.StdEncoding.EncodeToString(pub)
+}
+
+func TestSignedAlignedMessagePassesAll(t *testing.T) {
+	raw, rec := signed(t, "client.example")
+	dns := FakeDNS{TXT: map[string][]string{
+		"s1._domainkey.client.example": {rec},
+		"_dmarc.client.example":        {"v=DMARC1; p=reject"},
+		"client.example":               {"v=spf1 ip4:192.0.2.10 -all"},
+	}}
+	got := Check(context.Background(), dns, Input{Raw: raw, RemoteIP: net.ParseIP("192.0.2.10"), Helo: "mx.client.example", EnvelopeFrom: "dana@client.example", FromDomain: "client.example"})
+	if got != (Results{SPF: "pass", DKIM: "pass", DKIMDomain: "client.example", DMARC: "pass"}) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestTamperedBodyFailsDKIMButIsStillReported(t *testing.T) {
+	raw, rec := signed(t, "client.example")
+	raw = bytes.Replace(raw, []byte("interview"), []byte("pass on"), 1)
+	dns := FakeDNS{TXT: map[string][]string{
+		"s1._domainkey.client.example": {rec},
+		"_dmarc.client.example":        {"v=DMARC1; p=reject"},
+		"client.example":               {"v=spf1 -all"},
+	}}
+	got := Check(context.Background(), dns, Input{Raw: raw, RemoteIP: net.ParseIP("203.0.113.5"), Helo: "x", EnvelopeFrom: "dana@client.example", FromDomain: "client.example"})
+	if got.DKIM != "fail" || got.SPF != "fail" || got.DMARC != "fail" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestSubdomainUsesOrganizationalDMARCAndRelaxedAlignment(t *testing.T) {
+	raw, rec := signed(t, "client.example")
+	dns := FakeDNS{TXT: map[string][]string{
+		"s1._domainkey.client.example": {rec},
+		"_dmarc.client.example":        {"v=DMARC1; p=none"},
+	}}
+	got := Check(context.Background(), dns, Input{Raw: raw, FromDomain: "eu.client.example"})
+	if got.DMARC != "pass" || got.SPF != "none" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestUnsignedNoPolicy(t *testing.T) {
+	got := Check(context.Background(), FakeDNS{}, Input{Raw: []byte(sample), FromDomain: "client.example"})
+	if got != (Results{SPF: "none", DKIM: "none", DMARC: "none"}) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestDNSOutageIsTemperrorNotPanic(t *testing.T) {
+	raw, _ := signed(t, "client.example")
+	got := Check(context.Background(), brokenDNS{}, Input{Raw: raw, RemoteIP: net.ParseIP("192.0.2.1"), EnvelopeFrom: "a@client.example", FromDomain: "client.example"})
+	if got.DKIM != "temperror" || got.DMARC != "temperror" || got.SPF != "temperror" {
+		t.Fatalf("%+v", got)
+	}
+}

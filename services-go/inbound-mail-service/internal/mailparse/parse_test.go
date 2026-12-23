@@ -1,0 +1,204 @@
+package mailparse
+
+import (
+	"strings"
+	"testing"
+)
+
+func crlf(s string) []byte { return []byte(strings.ReplaceAll(s, "\n", "\r\n")) }
+
+func TestPlainReply(t *testing.T) {
+	m, err := Parse(crlf(`From: Dana Client <Dana@Client.example>
+To: s-abc@reply.agency.example
+Cc: boss@client.example
+Subject: Re: Candidate for Senior Accountant
+Message-ID: <reply-1@client.example>
+In-Reply-To: <out-1@reply.agency.example>
+References: <root@reply.agency.example> <out-1@reply.agency.example>
+Date: Tue, 22 Dec 2026 10:00:00 +0000
+Content-Type: text/plain; charset=utf-8
+
+Yes please, we'd like to interview them on Thursday.
+`), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.FromAddress != "dana@client.example" || m.FromName != "Dana Client" {
+		t.Fatalf("from: %q %q", m.FromAddress, m.FromName)
+	}
+	if m.MessageID != "<reply-1@client.example>" || m.InReplyTo != "<out-1@reply.agency.example>" {
+		t.Fatalf("ids: %q %q", m.MessageID, m.InReplyTo)
+	}
+	if len(m.References) != 2 || m.References[1] != "<out-1@reply.agency.example>" {
+		t.Fatalf("refs: %v", m.References)
+	}
+	if len(m.Cc) != 1 || m.Cc[0] != "boss@client.example" {
+		t.Fatalf("cc: %v", m.Cc)
+	}
+	if !strings.Contains(m.TextBody, "interview them on Thursday") || m.AutoSubmitted || m.Report {
+		t.Fatalf("body %q auto=%v report=%v", m.TextBody, m.AutoSubmitted, m.Report)
+	}
+	if m.Date == nil || m.Date.Year() != 2026 || len(m.RawSHA256) != 64 {
+		t.Fatalf("date/hash: %v %q", m.Date, m.RawSHA256)
+	}
+}
+
+func TestHTMLOnlyBodyBecomesText(t *testing.T) {
+	m, err := Parse(crlf(`From: a@client.example
+Subject: Re: x
+Content-Type: text/html; charset=utf-8
+
+<html><head><title>t</title><style>p{color:red}</style></head><body><p>We will <b>pass</b> &amp; thanks.</p>
+<script>alert(1)</script><a href="http://169.254.169.254/latest">click</a><br>Regards</body></html>
+`), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "We will pass & thanks.\n\nclick\nRegards"
+	if m.TextBody != want {
+		t.Fatalf("got %q want %q", m.TextBody, want)
+	}
+}
+
+func TestNestedMultipartPrefersPlainAndListsAttachments(t *testing.T) {
+	m, err := Parse(crlf(`From: a@client.example
+Subject: Re: shortlist
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/alternative; boundary="inner"
+
+--inner
+Content-Type: text/plain
+
+Plain words here.
+--inner
+Content-Type: text/html
+
+<p>HTML words here.</p>
+--inner--
+--outer
+Content-Type: application/zip; name="cv.zip"
+Content-Disposition: attachment; filename="cv.zip"
+Content-Transfer-Encoding: base64
+
+UEsDBAoAAAAAAA==
+--outer--
+`), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.TextBody != "Plain words here." {
+		t.Fatalf("body %q", m.TextBody)
+	}
+	if len(m.Attachments) != 1 || m.Attachments[0].Filename != "cv.zip" || m.Attachments[0].ContentType != "application/zip" || m.Attachments[0].Size != 10 {
+		t.Fatalf("attachments %+v", m.Attachments)
+	}
+}
+
+func TestDeepNestingAndManyPartsAreCut(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("From: a@client.example\nSubject: deep\nContent-Type: multipart/mixed; boundary=\"b0\"\n\n")
+	depth := 15
+	for i := 0; i < depth; i++ {
+		b.WriteString("--b" + itoa(i) + "\nContent-Type: multipart/mixed; boundary=\"b" + itoa(i+1) + "\"\n\n")
+	}
+	b.WriteString("--b" + itoa(depth) + "\nContent-Type: text/plain\n\ntoo deep\n--b" + itoa(depth) + "--\n")
+	for i := depth - 1; i >= 0; i-- {
+		b.WriteString("--b" + itoa(i) + "--\n")
+	}
+	m, err := Parse(crlf(b.String()), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Truncated || strings.Contains(m.TextBody, "too deep") {
+		t.Fatalf("expected cut at depth, body=%q truncated=%v", m.TextBody, m.Truncated)
+	}
+
+	var many strings.Builder
+	many.WriteString("From: a@client.example\nSubject: many\nContent-Type: multipart/mixed; boundary=\"x\"\n\n")
+	for i := 0; i < 150; i++ {
+		many.WriteString("--x\nContent-Type: application/octet-stream\nContent-Disposition: attachment; filename=\"f.bin\"\n\nAAAA\n")
+	}
+	many.WriteString("--x--\n")
+	m, err = Parse(crlf(many.String()), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Truncated || len(m.Attachments) >= 100 {
+		t.Fatalf("parts not capped: %d truncated=%v", len(m.Attachments), m.Truncated)
+	}
+}
+
+func TestOversizedTextIsCapped(t *testing.T) {
+	lim := DefaultLimits
+	lim.MaxTextChars = 50
+	m, err := Parse(crlf("From: a@client.example\nSubject: big\nContent-Type: text/plain\n\n"+strings.Repeat("word ", 1000)+"\n"), lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len([]rune(m.TextBody)) != 50 || !m.Truncated {
+		t.Fatalf("len=%d truncated=%v", len([]rune(m.TextBody)), m.Truncated)
+	}
+}
+
+func TestAutoRepliesAreFlagged(t *testing.T) {
+	cases := map[string]string{
+		"auto-submitted": "Auto-Submitted: auto-replied\n",
+		"precedence":     "Precedence: bulk\n",
+		"x-autoreply":    "X-Autoreply: yes\n",
+		"x-autorespond":  "X-Autorespond: yes\n",
+		"exchange":       "X-Auto-Response-Suppress: All\n",
+	}
+	for name, hdr := range cases {
+		m, err := Parse(crlf("From: a@client.example\nSubject: Re: x\n"+hdr+"Content-Type: text/plain\n\nI am away.\n"), DefaultLimits)
+		if err != nil || !m.AutoSubmitted {
+			t.Fatalf("%s: auto=%v err=%v", name, m != nil && m.AutoSubmitted, err)
+		}
+	}
+	m, _ := Parse(crlf("From: a@client.example\nSubject: Automatic reply: Candidate\nContent-Type: text/plain\n\nAway.\n"), DefaultLimits)
+	if !m.AutoSubmitted {
+		t.Fatal("OOO subject not flagged")
+	}
+	m, _ = Parse(crlf("From: a@client.example\nSubject: Re: x\nAuto-Submitted: no\nContent-Type: text/plain\n\nInterview please.\n"), DefaultLimits)
+	if m.AutoSubmitted {
+		t.Fatal("Auto-Submitted: no flagged as automatic")
+	}
+}
+
+func TestBounceIsDetected(t *testing.T) {
+	m, err := Parse(crlf(`From: Mail Delivery System <MAILER-DAEMON@mx.client.example>
+Subject: Undelivered Mail Returned to Sender
+Content-Type: multipart/report; report-type=delivery-status; boundary="r"
+
+--r
+Content-Type: text/plain
+
+The mail could not be delivered.
+--r
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns; mx.client.example
+Action: failed
+--r--
+`), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Report || !IsBounceSender("bounces@x.example", m.FromAddress) {
+		t.Fatalf("report=%v", m.Report)
+	}
+	if !IsBounceSender("", "dana@client.example") || IsBounceSender("dana@client.example", "dana@client.example") {
+		t.Fatal("null sender rule")
+	}
+}
+
+func TestMalformedHeader(t *testing.T) {
+	if _, err := Parse([]byte("this is not a header line without colon\r\n\r\nbody"), DefaultLimits); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func itoa(i int) string {
+	return strings.TrimSpace(strings.Repeat(" ", 0) + string(rune('a'+i)))
+}

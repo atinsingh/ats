@@ -130,6 +130,34 @@ services:
       - "16686:16686"
       - "14250:14250"
 
+  # IATS-273: local stand-in for the SMTP relay that sends submittals. Point notification-service's
+  # JOBOCATE_SMTP_* settings at localhost:1025 and read what was sent at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  # IATS-273: inbound SMTP for reply.<agency-domain>. Off by default (profile "mail"). Expects
+  # application-service on the host (make java). Send test replies to localhost:2525.
+  inbound-mail-service:
+    profiles: ["mail"]
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.go-service
+      args: { SERVICE_PATH: services-go/inbound-mail-service, BIN: inbound-mail-service }
+    environment:
+      SMTP_ADDR: ":2525"
+      SMTP_HOSTNAME: localhost
+      HTTP_ADDR: ":8097"
+      APPLICATION_SERVICE_INTERNAL_URL: ${APPLICATION_SERVICE_INTERNAL_URL:-http://host.docker.internal:8084}
+      JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN:-jobocate-internal-dev-token}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "2525:2525"
+      - "8097:8097"
+
 volumes:
   pg_data:
   redpanda_data:

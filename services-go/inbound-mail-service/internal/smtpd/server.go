@@ -1,0 +1,282 @@
+// Package smtpd is the inbound SMTP receiver for reply.<agency-domain> (the MX target).
+//
+// It is a final-destination server only: it never relays, offers no AUTH, and accepts a
+// recipient only when application-service says it belongs to a verified reply subdomain. A
+// message is handed to application-service before the 250 reply, so a refusal is said in the
+// SMTP session and this service never sends a bounce of its own (no backscatter).
+package smtpd
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/mail"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/emersion/go-smtp"
+
+	"github.com/jobocate/inbound-mail-service/internal/appclient"
+	"github.com/jobocate/inbound-mail-service/internal/mailauth"
+	"github.com/jobocate/inbound-mail-service/internal/mailparse"
+)
+
+// Recipients answers whether an address is accepted (cached in production).
+type Recipients interface {
+	Accepts(ctx context.Context, address string) (bool, error)
+}
+
+// Deliverer stores one parsed message in application-service.
+type Deliverer interface {
+	Deliver(ctx context.Context, m appclient.InboundMail) (appclient.Stored, error)
+}
+
+// Config for one server.
+type Config struct {
+	Addr          string
+	Hostname      string
+	MaxBytes      int64
+	MaxRecipients int
+	TLS           *tls.Config // nil: no STARTTLS
+	Timeout       time.Duration
+}
+
+// Deps are the collaborators.
+type Deps struct {
+	Recipients Recipients
+	Deliverer  Deliverer
+	Resolver   mailauth.Resolver
+	Log        *slog.Logger
+	Now        func() time.Time
+}
+
+// New builds the go-smtp server.
+func New(cfg Config, deps Deps) *smtp.Server {
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 60 * time.Second
+	}
+	s := smtp.NewServer(&backend{cfg: cfg, deps: deps})
+	s.Addr = cfg.Addr
+	s.Domain = cfg.Hostname
+	s.MaxMessageBytes = cfg.MaxBytes
+	s.MaxRecipients = cfg.MaxRecipients
+	s.MaxLineLength = 4096
+	s.ReadTimeout = cfg.Timeout
+	s.WriteTimeout = cfg.Timeout
+	s.TLSConfig = cfg.TLS
+	s.AllowInsecureAuth = false
+	return s
+}
+
+type backend struct {
+	cfg  Config
+	deps Deps
+}
+
+func (b *backend) NewSession(c *smtp.Conn) (smtp.Session, error) {
+	var ip net.IP
+	if addr, ok := c.Conn().RemoteAddr().(*net.TCPAddr); ok {
+		ip = addr.IP
+	}
+	return &session{b: b, conn: c, ip: ip}, nil
+}
+
+type session struct {
+	b      *backend
+	conn   *smtp.Conn
+	ip     net.IP
+	from   string
+	rcpts  []string
+	hasMsg bool
+}
+
+var (
+	errNoSuchUser = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 1, 1}, Message: "No such recipient here"}
+	errBadAddress = &smtp.SMTPError{Code: 501, EnhancedCode: smtp.EnhancedCode{5, 1, 3}, Message: "Bad recipient address"}
+	errTempLookup = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 4, 3}, Message: "Temporary lookup failure, try again later"}
+	errTempStore  = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 3, 0}, Message: "Temporary failure, try again later"}
+	errRejected   = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 7, 1}, Message: "Message refused"}
+	errMalformed  = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 6, 0}, Message: "Malformed message"}
+	errTooBig     = &smtp.SMTPError{Code: 552, EnhancedCode: smtp.EnhancedCode{5, 3, 4}, Message: "Message too big"}
+	errNoRcpt     = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 5, 1}, Message: "No valid recipients"}
+)
+
+func (s *session) Mail(from string, _ *smtp.MailOptions) error {
+	if from != "" {
+		if _, err := mail.ParseAddress("<" + from + ">"); err != nil || len(from) > 254 {
+			return &smtp.SMTPError{Code: 501, EnhancedCode: smtp.EnhancedCode{5, 1, 7}, Message: "Bad sender address"}
+		}
+	}
+	s.from = from
+	s.rcpts = nil
+	return nil
+}
+
+// normalize lowercases and checks one plain address (no source routes, no quoted local parts).
+func normalize(addr string) (string, bool) {
+	a := strings.ToLower(strings.TrimSpace(addr))
+	if len(a) > 254 || strings.Count(a, "@") != 1 || strings.ContainsAny(a, " \t\r\n\"<>,;:\\()[]%!") {
+		return "", false
+	}
+	local, domain, _ := strings.Cut(a, "@")
+	if local == "" || len(local) > 64 || domain == "" || !strings.Contains(domain, ".") || strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") {
+		return "", false
+	}
+	return a, true
+}
+
+func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
+	addr, ok := normalize(to)
+	if !ok {
+		return errBadAddress
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	accept, err := s.b.deps.Recipients.Accepts(ctx, addr)
+	if err != nil {
+		// Fail closed: the sender keeps the mail and retries; we never guess.
+		s.b.deps.Log.Warn("rcpt_lookup_failed", "rcpt", Mask(addr), "error", err)
+		return errTempLookup
+	}
+	if !accept {
+		// Covers relay attempts too: any domain that is not a verified reply subdomain is unknown.
+		s.b.deps.Log.Info("rcpt_rejected", "rcpt", Mask(addr), "remote_ip", s.ip.String())
+		return errNoSuchUser
+	}
+	for _, r := range s.rcpts {
+		if r == addr {
+			return nil
+		}
+	}
+	s.rcpts = append(s.rcpts, addr)
+	return nil
+}
+
+func (s *session) Data(r io.Reader) error {
+	if len(s.rcpts) == 0 {
+		return errNoRcpt
+	}
+	raw, err := io.ReadAll(io.LimitReader(r, s.b.cfg.MaxBytes+1))
+	if err != nil {
+		if errors.Is(err, smtp.ErrDataTooLarge) {
+			return errTooBig
+		}
+		return errTempStore
+	}
+	if int64(len(raw)) > s.b.cfg.MaxBytes {
+		_, _ = io.Copy(io.Discard, r)
+		return errTooBig
+	}
+	msg, err := mailparse.Parse(raw, mailparse.DefaultLimits)
+	if err != nil {
+		return errMalformed
+	}
+	fromDomain := ""
+	if _, d, ok := strings.Cut(msg.FromAddress, "@"); ok {
+		fromDomain = d
+	}
+	auth := mailauth.Check(context.Background(), s.b.deps.Resolver, mailauth.Input{
+		Raw: raw, RemoteIP: s.ip, Helo: s.conn.Hostname(), EnvelopeFrom: s.from, FromDomain: fromDomain,
+	})
+	payload := buildPayload(msg, auth, s.from, orderRecipients(s.rcpts), s.ip, s.conn.Hostname(), s.b.deps.Now())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	stored, err := s.b.deps.Deliverer.Deliver(ctx, payload)
+	switch {
+	case err == nil:
+		s.b.deps.Log.Info("mail_stored", "id", stored.ID, "route", stored.Route, "duplicate", stored.Duplicate,
+			"rcpts", len(s.rcpts), "bytes", len(raw), "spf", auth.SPF, "dkim", auth.DKIM, "dmarc", auth.DMARC,
+			"auto", payload.AutoSubmitted, "bounce", payload.Bounce)
+		return nil
+	case errors.Is(err, appclient.ErrUnknownRecipient):
+		return errNoSuchUser
+	case errors.Is(err, appclient.ErrRejected):
+		return errRejected
+	default:
+		s.b.deps.Log.Warn("mail_store_failed", "error", err, "rcpts", len(s.rcpts))
+		return errTempStore
+	}
+}
+
+func (s *session) Reset() {
+	s.from = ""
+	s.rcpts = nil
+}
+
+func (s *session) Logout() error { return nil }
+
+// orderRecipients puts thread addresses (s-<token>@) first: application-service routes by the first
+// recipient it recognises, and a thread token is the exact match.
+func orderRecipients(rcpts []string) []string {
+	out := append([]string(nil), rcpts...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return strings.HasPrefix(out[i], "s-") && !strings.HasPrefix(out[j], "s-")
+	})
+	return out
+}
+
+func buildPayload(m *mailparse.Message, auth mailauth.Results, envFrom string, rcpts []string, ip net.IP, helo string, now time.Time) appclient.InboundMail {
+	p := appclient.InboundMail{
+		RawSHA256:     m.RawSHA256,
+		MessageID:     opt(m.MessageID),
+		EnvelopeFrom:  opt(strings.ToLower(envFrom)),
+		Recipients:    rcpts,
+		FromAddress:   opt(m.FromAddress),
+		FromName:      opt(m.FromName),
+		To:            nonNil(m.To),
+		Cc:            nonNil(m.Cc),
+		Subject:       opt(m.Subject),
+		InReplyTo:     opt(m.InReplyTo),
+		References:    nonNil(m.References),
+		ReceivedAt:    now.UTC().Format(time.RFC3339),
+		TextBody:      opt(m.TextBody),
+		Attachments:   []appclient.Attachment{},
+		AutoSubmitted: m.AutoSubmitted,
+		Bounce:        m.Report || mailparse.IsBounceSender(envFrom, m.FromAddress),
+		Auth:          appclient.Auth{SPF: auth.SPF, DKIM: auth.DKIM, DKIMDomain: opt(auth.DKIMDomain), DMARC: auth.DMARC},
+		Helo:          opt(helo),
+	}
+	if m.Date != nil {
+		d := m.Date.Format(time.RFC3339)
+		p.Date = &d
+	}
+	if ip != nil {
+		s := ip.String()
+		p.RemoteIP = &s
+	}
+	for _, a := range m.Attachments {
+		p.Attachments = append(p.Attachments, appclient.Attachment(a))
+	}
+	return p
+}
+
+func opt(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// Mask keeps the first character and the domain: "dana@client.example" -> "d***@client.example".
+func Mask(addr string) string {
+	at := strings.LastIndexByte(addr, '@')
+	if at < 1 {
+		return "***"
+	}
+	return addr[:1] + "***" + addr[at:]
+}
