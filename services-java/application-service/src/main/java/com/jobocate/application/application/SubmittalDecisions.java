@@ -11,6 +11,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -110,57 +111,74 @@ public class SubmittalDecisions {
         UUID id = log(tenant, submittalId, decision,
                 decision == Decision.PASS ? (reason == null ? PassReason.NOT_SAID : reason) : null,
                 channel, receivedAt, mailMessageId, actor, queueZone, note);
+        Long version = jdbc.queryForObject("SELECT version FROM submittals WHERE tenant_id = :t AND id = :s",
+                new MapSqlParameterSource("t", tenant).addValue("s", submittalId), Long.class);
         jdbc.update("""
-                UPDATE submittal_decisions SET previous_status = :ps, previous_pass_reason = :pr, previous_note = :pn
+                UPDATE submittal_decisions SET previous_status = :ps, previous_pass_reason = :pr, previous_note = :pn,
+                       resulting_version = :v
                  WHERE tenant_id = :t AND id = :id
-                """, new MapSqlParameterSource("t", tenant).addValue("id", id).addValue("ps", st.name())
+                """, new MapSqlParameterSource("t", tenant).addValue("id", id).addValue("ps", st.name()).addValue("v", version)
                 .addValue("pr", previousReason == null ? null : previousReason.name()).addValue("pn", previousNote));
         return id;
     }
 
     /**
-     * IATS-273: a recruiter found a decision matched to the wrong submittal. Under the submittal's lock:
-     * the submittal goes back to what it was (when nothing has changed it since), the "Book the
-     * interview" step goes, and the candidate update draft the decision made is archived. Returns the
-     * mail message the decision came from, if any, so its caller can send it back for review.
+     * IATS-273: a recruiter found a decision matched to the wrong submittal. Under the submittal's lock
+     * the decision is claimed atomically (a second correction finds nothing to claim). The submittal is
+     * restored only when nothing changed it since: this is its newest live decision and its version is
+     * the one the decision left. Only then do the "Book the interview" step and the candidate update
+     * draft go. Returns the mail message the decision came from, if any.
      */
     @Transactional
-    public UUID revert(UUID decisionId, UUID actor) {
+    public Reverted revert(UUID decisionId, UUID actor) {
         UUID tenant = TenantContext.requireTenant();
-        MapSqlParameterSource q = new MapSqlParameterSource("t", tenant).addValue("id", decisionId);
-        Map<String, Object> d = jdbc.queryForList(
-                "SELECT submittal_id, decision, previous_status, previous_pass_reason, previous_note, wrong_match, mail_message_id"
-                        + " FROM submittal_decisions WHERE tenant_id = :t AND id = :id", q).stream().findFirst()
+        MapSqlParameterSource q = new MapSqlParameterSource("t", tenant).addValue("id", decisionId).addValue("u", actor);
+        UUID submittalId = jdbc.queryForList("SELECT submittal_id FROM submittal_decisions WHERE tenant_id = :t AND id = :id",
+                        q, UUID.class).stream().findFirst()
                 .orElseThrow(() -> new ApplicationException(ApplicationErrorCodes.MAIL_NOT_FOUND, HttpStatus.NOT_FOUND, "Decision not found"));
-        UUID submittalId = (UUID) d.get("submittal_id");
         // Lock order everywhere: the submittal first, then decision and mail rows.
         jdbc.queryForList("SELECT id FROM submittals WHERE tenant_id = :t AND id = :s FOR UPDATE",
                 new MapSqlParameterSource("t", tenant).addValue("s", submittalId), UUID.class);
-        jdbc.queryForList("SELECT id FROM submittal_decisions WHERE tenant_id = :t AND id = :id FOR UPDATE", q, UUID.class);
-        if (Boolean.TRUE.equals(d.get("wrong_match"))) {
+        List<Map<String, Object>> claimed = jdbc.queryForList(
+                """
+                UPDATE submittal_decisions SET wrong_match = true, wrong_match_at = now(), wrong_match_by_user_id = :u
+                 WHERE tenant_id = :t AND id = :id AND NOT wrong_match
+                RETURNING decision, previous_status, previous_pass_reason, previous_note, resulting_version, mail_message_id,
+                          captured_at
+                """, q);
+        if (claimed.isEmpty()) {
             throw new ApplicationException(ApplicationErrorCodes.SUBMITTAL_INVALID_STATE, HttpStatus.CONFLICT,
                     "This decision is already marked as a wrong match");
         }
+        Map<String, Object> d = claimed.get(0);
+        Integer newer = jdbc.queryForObject(
+                """
+                SELECT count(*) FROM submittal_decisions WHERE tenant_id = :t AND submittal_id = :s AND id <> :id
+                   AND NOT wrong_match AND captured_at >= :at
+                """, new MapSqlParameterSource("t", tenant).addValue("s", submittalId).addValue("id", decisionId)
+                        .addValue("at", d.get("captured_at")), Integer.class);
         SubmittalEntity s = submittals.get(submittalId);
         Decision decision = Decision.valueOf((String) d.get("decision"));
-        SubmittalStatus produced = switch (decision) {
-            case INTERVIEW -> SubmittalStatus.INTERVIEW;
-            case PASS -> SubmittalStatus.CLIENT_PASSED;
-            case QUESTION -> null;
-        };
         String previous = (String) d.get("previous_status");
-        if (previous != null && (produced == null || s.getStatus() == produced)) {
+        Number version = (Number) d.get("resulting_version");
+        boolean unchanged = (newer == null || newer == 0) && previous != null && version != null
+                && s.getVersion() != null && s.getVersion() == version.longValue()
+                && (decision != Decision.QUESTION || s.getStatus().name().equals(previous));
+        if (unchanged) {
             String reason = (String) d.get("previous_pass_reason");
             s.restore(SubmittalStatus.valueOf(previous), reason == null ? null : PassReason.valueOf(reason),
                     (String) d.get("previous_note"), Instant.now());
             s.setUpdatedByUserId(actor);
             rows.flush();
+            steps.dropClientInterview(submittalId);
+            candidateUpdates.afterClientAnswer(s, null, actor);
+            jdbc.update("UPDATE submittal_decisions SET reverted_at = now() WHERE tenant_id = :t AND id = :id", q);
         }
-        steps.dropClientInterview(submittalId);
-        candidateUpdates.afterClientAnswer(s, null, actor);
-        jdbc.update("UPDATE submittal_decisions SET reverted_at = now() WHERE tenant_id = :t AND id = :id", q);
-        return (UUID) d.get("mail_message_id");
+        return new Reverted((UUID) d.get("mail_message_id"), unchanged);
     }
+
+    /** {@code restored}: false when the submittal had moved on, so only the flag was set. */
+    public record Reverted(UUID mailMessageId, boolean restored) {}
 
     /** An audit row only, for a decision another path already applied (a shortlist link answer). */
     public UUID log(UUID tenant, UUID submittalId, Decision decision, PassReason reason, Channel channel, Instant receivedAt,

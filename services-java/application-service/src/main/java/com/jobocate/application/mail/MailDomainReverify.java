@@ -10,9 +10,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * IATS-273: checks every VERIFIED domain's DNS again each day. A domain whose records no longer check
- * out becomes FAILED, which stops sending from it until the agency fixes its DNS and verifies again.
- * Each domain is checked under its own tenant.
+ * IATS-273: checks every VERIFIED (and recently demoted) domain's DNS again each day. A failed lookup
+ * changes nothing; three definitive failures a day apart demote the domain, which stops new sends but
+ * keeps receiving replies on its existing threads. Each domain is checked under its own tenant.
  */
 @Component
 public class MailDomainReverify {
@@ -38,11 +38,14 @@ public class MailDomainReverify {
     public int reverifyAll() {
         int demoted = 0;
         for (UUID tenant : jdbc.queryForList(
-                "SELECT tenant_id FROM agency_mail_domains WHERE status = 'VERIFIED'", Map.of(), UUID.class)) {
+                """
+                SELECT tenant_id FROM agency_mail_domains
+                 WHERE status = 'VERIFIED' OR (status = 'FAILED' AND demoted_at > now() - interval '7 days')
+                """, Map.of(), UUID.class)) {
             UUID previous = TenantContext.currentTenantOrNull();
             try {
                 TenantContext.setCurrentTenant(tenant);
-                if (!"VERIFIED".equals(domains.verify(null).status())) demoted++;
+                if (!"VERIFIED".equals(domains.recheck(tenant))) demoted++;
             } catch (RuntimeException e) {
                 log.warn("re-verifying the mail domain of tenant {} failed: {}", tenant, e.getClass().getSimpleName());
             } finally {

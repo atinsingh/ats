@@ -136,15 +136,18 @@ public class InboundMailService {
         String a = DomainNames.address(address);
         if (a == null) return Optional.empty();
         String local = a.substring(0, a.indexOf('@'));
-        Optional<MailDomainService.Row> d = domains.verifiedByReplyHost(a.substring(a.indexOf('@') + 1));
+        Optional<MailDomainService.Row> d = domains.receivingReplyHost(a.substring(a.indexOf('@') + 1));
         if (d.isEmpty()) return Optional.empty();
         UUID tenant = d.get().tenantId();
+        boolean sending = "VERIFIED".equals(d.get().status());
         if (local.startsWith("s-") && local.length() > 2) {
             return jdbc.query("SELECT id, submittal_id FROM mail_threads WHERE tenant_id = :t AND token_hash = :h",
                     new MapSqlParameterSource("t", tenant).addValue("h", SubmittalMailService.hash(local.substring(2))),
                     (rs, n) -> new Target(tenant, "THREAD", rs.getObject("id", UUID.class), rs.getObject("submittal_id", UUID.class), a))
                     .stream().findFirst();
         }
+        // A demoted domain receives replies on its existing threads only.
+        if (!sending) return Optional.empty();
         if (DECISIONS.equals(local)) return Optional.of(new Target(tenant, "FORWARDING", null, null, a));
         // Delivery reports for what Insyght sent: kept, never read as a decision.
         if (SubmittalMailService.BOUNCES.equals(local)) return Optional.of(new Target(tenant, "REVIEW", null, null, a));
@@ -498,17 +501,13 @@ public class InboundMailService {
         if (actor == null) throw MailErrors.invalid("A person must correct a decision");
         decision(tenant, decisionId);
         // Locks the submittal, then the decision; restores the submittal, drops the step, archives the draft.
-        UUID mailId = decisions.revert(decisionId, actor);
-        DecisionView d = decision(tenant, decisionId);
+        UUID mailId = decisions.revert(decisionId, actor).mailMessageId();
         String n = note == null || note.isBlank() ? null : note.strip();
         if (n != null && n.length() > SubmittalService.MAX_NOTE) n = n.substring(0, SubmittalService.MAX_NOTE);
-        jdbc.update(
-                """
-                UPDATE submittal_decisions SET wrong_match = true, wrong_match_at = now(), wrong_match_by_user_id = :u,
-                       note = coalesce(:n, note)
-                 WHERE tenant_id = :t AND id = :id
-                """,
-                new MapSqlParameterSource("t", tenant).addValue("id", decisionId).addValue("u", actor).addValue("n", n));
+        if (n != null) {
+            jdbc.update("UPDATE submittal_decisions SET note = :n WHERE tenant_id = :t AND id = :id",
+                    new MapSqlParameterSource("t", tenant).addValue("id", decisionId).addValue("n", n));
+        }
         if (mailId != null) {
             MapSqlParameterSource q = new MapSqlParameterSource("t", tenant).addValue("id", mailId);
             jdbc.queryForList("SELECT id FROM mail_messages WHERE tenant_id = :t AND id = :id FOR UPDATE", q, UUID.class);

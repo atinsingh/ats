@@ -63,6 +63,25 @@ public class MailDelivery {
         return id;
     }
 
+    /** Fails every pending row of a tenant whose domain was removed or demoted, and drops the bytes. */
+    void failPending(UUID tenant, String reason) {
+        List<UUID> ids = jdbc.queryForList(
+                "SELECT id FROM mail_outbox WHERE tenant_id = :t AND sent_at IS NULL AND failed_at IS NULL FOR UPDATE",
+                new MapSqlParameterSource("t", tenant), UUID.class);
+        for (UUID id : ids) {
+            jdbc.update("UPDATE mail_messages SET delivery_status = 'FAILED' WHERE route = 'OUTBOUND' AND id ="
+                    + " (SELECT mail_message_id FROM mail_outbox WHERE id = :id)", new MapSqlParameterSource("id", id));
+            fail(new MapSqlParameterSource("id", id), reason);
+        }
+    }
+
+    private void fail(MapSqlParameterSource q, String reason) {
+        jdbc.update("UPDATE mail_outbox SET failed_at = now(), raw = NULL, last_error = :e WHERE id = :id", q.addValue("e", reason));
+        if (q.hasValue("m")) {
+            jdbc.update("UPDATE mail_messages SET delivery_status = 'FAILED' WHERE id = :m AND route = 'OUTBOUND'", q);
+        }
+    }
+
     /** Every due row, oldest first. */
     @Scheduled(fixedDelayString = "${jobocate.mail.delivery-delay-ms:30000}")
     public void deliverDue() {
@@ -78,12 +97,22 @@ public class MailDelivery {
         Boolean sent = tx.execute(status -> {
             List<Map<String, Object>> rows = jdbc.queryForList(
                     """
-                    SELECT id, mail_message_id, envelope_from, recipients, raw, attempts FROM mail_outbox
-                     WHERE id = :id AND sent_at IS NULL AND failed_at IS NULL FOR UPDATE SKIP LOCKED
+                    SELECT o.id, o.mail_message_id, o.envelope_from, o.recipients, o.raw, o.attempts,
+                           (SELECT d.reply_subdomain FROM agency_mail_domains d
+                             WHERE d.tenant_id = o.tenant_id AND d.status = 'VERIFIED') AS reply_host
+                      FROM mail_outbox o
+                     WHERE o.id = :id AND o.sent_at IS NULL AND o.failed_at IS NULL FOR UPDATE OF o SKIP LOCKED
                     """, new MapSqlParameterSource("id", id));
             if (rows.isEmpty()) return false;
             Map<String, Object> r = rows.get(0);
             MapSqlParameterSource q = new MapSqlParameterSource("id", id).addValue("m", r.get("mail_message_id"));
+            String envelope = (String) r.get("envelope_from");
+            String host = (String) r.get("reply_host");
+            if (host == null || !envelope.endsWith("@" + host)) {
+                // The domain was removed or demoted, or changed, after this was queued: never send it.
+                fail(q, "domain not verified");
+                return false;
+            }
             try {
                 relay.send((String) r.get("envelope_from"), Arrays.asList(((String) r.get("recipients")).split(",")),
                         (byte[]) r.get("raw"), id.toString());

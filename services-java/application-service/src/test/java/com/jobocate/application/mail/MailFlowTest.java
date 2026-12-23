@@ -63,6 +63,7 @@ class MailFlowTest extends IntegrationTestBase {
     void reset() {
         TestMail.RELAYED.clear();
         TestMail.relayDown = false;
+        TestMail.dnsDown = false;
     }
 
     private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder req, UUID tenant) {
@@ -871,18 +872,101 @@ class MailFlowTest extends IntegrationTestBase {
     }
 
     @Test
-    void aDomainThatStopsCheckingOutIsDemotedAndStopsSending() throws Exception {
+    void aDomainIsDemotedOnlyAfterThreeDefinitiveFailuresAndStillReceivesItsThreads() throws Exception {
         UUID tenant = UUID.randomUUID();
         String domain = verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        // A resolver outage proves nothing: never a demotion.
+        TestMail.dnsDown = true;
+        for (int i = 0; i < 4; i++) {
+            reverify.reverifyAll();
+            db.update("UPDATE agency_mail_domains SET last_failure_at = now() - interval '2 days' WHERE tenant_id = ?::uuid", tenant);
+        }
+        TestMail.dnsDown = false;
+        assertThat(db.queryForObject("SELECT status FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class, tenant.toString()))
+                .isEqualTo("VERIFIED");
+        // The DKIM record really is gone: one failure a day, demoted on the third.
         String selector = db.queryForObject("SELECT dkim_selector FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class,
                 tenant.toString());
-        TestMail.TXT.remove(selector + "._domainkey." + domain);
+        List<String> dkim = TestMail.TXT.remove(selector + "._domainkey." + domain);
+        reverify.reverifyAll();
+        reverify.reverifyAll();
+        assertThat(db.queryForObject("SELECT check_failures FROM agency_mail_domains WHERE tenant_id = ?::uuid", Integer.class,
+                tenant.toString())).isEqualTo(1);
+        db.update("UPDATE agency_mail_domains SET last_failure_at = now() - interval '2 days' WHERE tenant_id = ?::uuid", tenant);
+        reverify.reverifyAll();
+        assertThat(db.queryForObject("SELECT status FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class, tenant.toString()))
+                .isEqualTo("VERIFIED");
+        db.update("UPDATE agency_mail_domains SET last_failure_at = now() - interval '2 days' WHERE tenant_id = ?::uuid", tenant);
         reverify.reverifyAll();
         assertThat(db.queryForObject("SELECT status FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class, tenant.toString()))
                 .isEqualTo("FAILED");
-        String[] s = submittal(tenant);
-        postJson(post("/api/v1/submittals/{id}/mail/preview", s[0]), tenant, email("x"))
+        // No new sends; replies on existing threads still arrive; other addresses do not.
+        String[] next = submittal(tenant);
+        postJson(post("/api/v1/submittals/{id}/mail/preview", next[0]), tenant, email("x"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("MAIL_DOMAIN_NOT_VERIFIED"));
+        assertThat(accepts(replyTo)).isTrue();
+        assertThat(accepts("decisions@reply." + domain)).isFalse();
+        inbound(reply(replyTo, "Still interested", true)).andExpect(status().isOk());
+        // Once the record is back, the nightly check restores it.
+        TestMail.TXT.put(selector + "._domainkey." + domain, dkim);
+        reverify.reverifyAll();
+        assertThat(db.queryForObject("SELECT status FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class, tenant.toString()))
+                .isEqualTo("VERIFIED");
+    }
+
+    @Test
+    void queuedMailIsNeverSentAfterTheDomainIsRemoved() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        TestMail.relayDown = true;
+        TestMail.cv(tenant, UUID.fromString(s[1]), new ResumeFiles.ResumeFile("cv.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.US_ASCII)));
+        JsonNode preview = call(postJson(post("/api/v1/submittals/{id}/mail/preview", s[0]), tenant, email("Hello")).andExpect(status().isOk()));
+        Map<String, Object> send = email("Hello");
+        send.put("approved", true);
+        send.put("approvalToken", preview.get("approvalToken").asText());
+        postJson(post("/api/v1/submittals/{id}/mail/send", s[0]), tenant, send).andExpect(status().isCreated());
+        mvc.perform(as(delete("/api/v1/mail/domain"), tenant)).andExpect(status().isNoContent());
+        TestMail.relayDown = false;
+        db.update("UPDATE mail_outbox SET next_attempt_at = now() - interval '1 second' WHERE tenant_id = ?::uuid", tenant);
+        delivery.deliverDue();
+        assertThat(TestMail.RELAYED).isEmpty();
+        assertThat(db.queryForObject("SELECT count(*) FROM mail_outbox WHERE tenant_id = ?::uuid AND (raw IS NOT NULL OR failed_at IS NULL)",
+                Integer.class, tenant)).isZero();
+        assertThat(db.queryForObject("SELECT delivery_status FROM mail_messages WHERE submittal_id = ?::uuid AND route = 'OUTBOUND'",
+                String.class, UUID.fromString(s[0]))).isEqualTo("FAILED");
+    }
+
+    @Test
+    void aWrongMatchDoesNotUndoLaterChangesAndIsClaimedOnce() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        String mailId = call(inbound(reply(replyTo, "Interview please", true))).get("id").asText();
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant, Map.of("decision", "INTERVIEW", "reviewed", true))
+                .andExpect(status().isOk());
+        String first = call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", s[0]), tenant))).get(0).get("id").asText();
+        // A later decision by phone: correcting the first must not undo it.
+        postJson(post("/api/v1/submittals/{id}/decisions", s[0]), tenant, Map.of("decision", "PASS", "channel", "phone"))
+                .andExpect(status().isCreated());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Callable<Integer>> both = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                both.add(() -> postJson(post("/api/v1/mail/decisions/{id}/wrong-match", first), tenant, Map.of())
+                        .andReturn().getResponse().getStatus());
+            }
+            List<Integer> codes = new ArrayList<>();
+            for (Future<Integer> f : pool.invokeAll(both)) codes.add(f.get());
+            assertThat(codes).containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdown();
+        }
+        assertThat(db.queryForObject("SELECT status FROM submittals WHERE id = ?::uuid", String.class, s[0])).isEqualTo("CLIENT_PASSED");
+        assertThat(db.queryForObject("SELECT reverted_at IS NULL FROM submittal_decisions WHERE id = ?::uuid", Boolean.class, first)).isTrue();
     }
 
     @Test

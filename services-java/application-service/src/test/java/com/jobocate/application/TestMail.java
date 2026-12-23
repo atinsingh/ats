@@ -28,6 +28,8 @@ public class TestMail {
     public static final List<Relayed> RELAYED = new CopyOnWriteArrayList<>();
     public static final Map<String, ResumeFiles.ResumeFile> CVS = new ConcurrentHashMap<>();
     public static volatile boolean relayDown = false;
+    /** When true every DNS lookup fails (a resolver outage, not a missing record). */
+    public static volatile boolean dnsDown = false;
 
     public static void cv(UUID tenant, UUID candidate, ResumeFiles.ResumeFile file) {
         CVS.put(tenant + ":" + candidate, file);
@@ -38,12 +40,14 @@ public class TestMail {
     DnsResolver testDns() {
         return new DnsResolver() {
             @Override
-            public List<String> txt(String name) {
+            public List<String> txt(String name) throws DnsException {
+                if (dnsDown) throw new DnsException("down", null);
                 return TXT.getOrDefault(name, List.of());
             }
 
             @Override
-            public List<String> mx(String name) {
+            public List<String> mx(String name) throws DnsException {
+                if (dnsDown) throw new DnsException("down", null);
                 return MX.getOrDefault(name, List.of());
             }
         };

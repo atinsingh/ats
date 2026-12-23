@@ -50,8 +50,11 @@ public class MailDomainService {
     private final DnsResolver dns;
     private final AuditRecorder audit;
     private final DomainNames names;
+    private final MailDelivery delivery;
 
-    public MailDomainService(NamedParameterJdbcTemplate jdbc, MailSettings settings, DnsResolver dns, AuditRecorder audit) {
+    public MailDomainService(NamedParameterJdbcTemplate jdbc, MailSettings settings, DnsResolver dns, AuditRecorder audit,
+                             MailDelivery delivery) {
+        this.delivery = delivery;
         this.jdbc = jdbc;
         this.settings = settings;
         this.dns = dns;
@@ -123,39 +126,113 @@ public class MailDomainService {
         return row(TenantContext.requireTenant()).map(this::view);
     }
 
-    /** Looks the records up in DNS. All four must be right for VERIFIED; anything less is FAILED. */
-    @Transactional
-    public View verify(UUID actor) {
-        UUID tenant = TenantContext.requireTenant();
-        Row r = jdbc.query("SELECT " + COLS + " FROM agency_mail_domains WHERE tenant_id = :t FOR UPDATE",
+    /** What one DNS check found. {@code errored}: a lookup failed, so nothing definitive was learned. */
+    record Checked(boolean mx, boolean spf, boolean dkim, boolean dmarc, boolean errored) {
+        boolean ok() {
+            return mx && spf && dkim && dmarc && !errored;
+        }
+    }
+
+    private Checked lookup(Row r) {
+        boolean[] errored = {false};
+        boolean mx = check(() -> dns.mx(r.replyHost()).contains(settings.inboundHost()), errored);
+        boolean spf = check(() -> dns.txt(r.replyHost()).stream().anyMatch(t -> spfHas(t, settings.spfMechanism())), errored);
+        boolean dkim = check(() -> dns.txt(r.selector() + "._domainkey." + r.domain()).stream()
+                .anyMatch(t -> dkimHas(t, r.publicKey())), errored);
+        boolean dmarc = check(() -> dns.txt("_dmarc." + r.domain()).stream()
+                .anyMatch(t -> t.strip().regionMatches(true, 0, "v=DMARC1", 0, 8)), errored);
+        return new Checked(mx, spf, dkim, dmarc, errored[0]);
+    }
+
+    private Row locked(UUID tenant) {
+        return jdbc.query("SELECT " + COLS + " FROM agency_mail_domains WHERE tenant_id = :t FOR UPDATE",
                         new MapSqlParameterSource("t", tenant), MailDomainService::map)
                 .stream().findFirst()
                 .orElseThrow(() -> MailErrors.notFound(ApplicationErrorCodes.MAIL_DOMAIN_NOT_FOUND, "Add your domain first"));
-        boolean mx = check(() -> dns.mx(r.replyHost()).contains(settings.inboundHost()));
-        boolean spf = check(() -> dns.txt(r.replyHost()).stream().anyMatch(t -> spfHas(t, settings.spfMechanism())));
-        boolean dkim = check(() -> dns.txt(r.selector() + "._domainkey." + r.domain()).stream()
-                .anyMatch(t -> dkimHas(t, r.publicKey())));
-        boolean dmarc = check(() -> dns.txt("_dmarc." + r.domain()).stream()
-                .anyMatch(t -> t.strip().regionMatches(true, 0, "v=DMARC1", 0, 8)));
-        boolean ok = mx && spf && dkim && dmarc;
+    }
+
+    /**
+     * An admin's check. All four records must be right for VERIFIED. A failed lookup never demotes a
+     * VERIFIED domain (DNS was not answered, which proves nothing); a definitive failure does.
+     */
+    @Transactional
+    public View verify(UUID actor) {
+        UUID tenant = TenantContext.requireTenant();
+        Row r = locked(tenant);
+        Checked c = lookup(r);
+        boolean wasVerified = "VERIFIED".equals(r.status());
+        String status = c.ok() ? "VERIFIED" : (c.errored() && wasVerified) ? "VERIFIED" : "FAILED";
+        save(r, tenant, c, status, wasVerified && "FAILED".equals(status));
+        audit.record(tenant, c.ok() ? "mail_domain.verified" : "mail_domain.check_failed", "mail_domain", r.id(),
+                Map.of("mx", c.mx(), "spf", c.spf(), "dkim", c.dkim(), "dmarc", c.dmarc(), "lookupFailed", c.errored()));
+        return view(row(tenant).orElseThrow());
+    }
+
+    /**
+     * The nightly check (MailDomainReverify). A failed lookup changes nothing. A definitive failure
+     * counts once a day; the third demotes the domain. A demoted domain that checks out again is
+     * VERIFIED again (unless another firm has verified it meanwhile).
+     */
+    @Transactional
+    public String recheck(UUID tenant) {
+        Row r = locked(tenant);
+        Checked c = lookup(r);
+        MapSqlParameterSource p = new MapSqlParameterSource("id", r.id()).addValue("t", tenant);
+        if (c.errored()) {
+            jdbc.update("UPDATE agency_mail_domains SET last_checked_at = now() WHERE id = :id AND tenant_id = :t", p);
+            return r.status();
+        }
+        if (c.ok()) {
+            if (!"VERIFIED".equals(r.status())) {
+                try {
+                    save(r, tenant, c, "VERIFIED", false);
+                } catch (com.jobocate.application.domain.ApplicationException taken) {
+                    return r.status();
+                }
+            }
+            jdbc.update("UPDATE agency_mail_domains SET check_failures = 0, last_failure_at = NULL, last_checked_at = now()"
+                    + " WHERE id = :id AND tenant_id = :t", p);
+            return "VERIFIED";
+        }
+        Map<String, Object> f = jdbc.queryForMap(
+                "SELECT check_failures, last_failure_at FROM agency_mail_domains WHERE id = :id AND tenant_id = :t", p);
+        int failures = ((Number) f.get("check_failures")).intValue();
+        java.sql.Timestamp last = (java.sql.Timestamp) f.get("last_failure_at");
+        if (last == null || last.toInstant().isBefore(Instant.now().minus(java.time.Duration.ofHours(23)))) {
+            failures++;
+            jdbc.update("UPDATE agency_mail_domains SET check_failures = :n, last_failure_at = now(), last_checked_at = now()"
+                    + " WHERE id = :id AND tenant_id = :t", p.addValue("n", failures));
+        }
+        if (failures >= DEMOTE_AFTER && "VERIFIED".equals(r.status())) {
+            save(r, tenant, c, "FAILED", true);
+            audit.record(tenant, "mail_domain.demoted", "mail_domain", r.id(),
+                    Map.of("mx", c.mx(), "spf", c.spf(), "dkim", c.dkim(), "dmarc", c.dmarc()));
+            return "FAILED";
+        }
+        return r.status();
+    }
+
+    static final int DEMOTE_AFTER = 3;
+
+    private void save(Row r, UUID tenant, Checked c, String status, boolean demoted) {
         MapSqlParameterSource p = new MapSqlParameterSource("id", r.id()).addValue("t", tenant)
-                .addValue("mx", mx).addValue("spf", spf).addValue("dkim", dkim).addValue("dmarc", dmarc)
-                .addValue("st", ok ? "VERIFIED" : "FAILED");
+                .addValue("mx", c.mx()).addValue("spf", c.spf()).addValue("dkim", c.dkim()).addValue("dmarc", c.dmarc())
+                .addValue("st", status).addValue("demoted", demoted);
         try {
             jdbc.update(
                     """
                     UPDATE agency_mail_domains SET mx_ok = :mx, spf_ok = :spf, dkim_ok = :dkim, dmarc_ok = :dmarc,
                            status = :st, last_checked_at = now(), updated_at = now(),
-                           verified_at = CASE WHEN :st = 'VERIFIED' THEN coalesce(verified_at, now()) ELSE NULL END
+                           verified_at = CASE WHEN :st = 'VERIFIED' THEN coalesce(verified_at, now()) ELSE verified_at END,
+                           demoted_at = CASE WHEN :demoted THEN now() WHEN :st = 'VERIFIED' THEN NULL ELSE demoted_at END,
+                           check_failures = CASE WHEN :st = 'VERIFIED' THEN 0 ELSE check_failures END
                      WHERE id = :id AND tenant_id = :t
                     """, p);
         } catch (DuplicateKeyException e) {
             // Another firm verified this domain or reply host first.
             throw taken();
         }
-        audit.record(tenant, ok ? "mail_domain.verified" : "mail_domain.check_failed", "mail_domain", r.id(),
-                Map.of("mx", mx, "spf", spf, "dkim", dkim, "dmarc", dmarc));
-        return view(row(tenant).orElseThrow());
+        if (!"VERIFIED".equals(status)) delivery.failPending(tenant, "domain not verified");
     }
 
     @Transactional
@@ -164,6 +241,7 @@ public class MailDomainService {
         Optional<Row> r = row(tenant);
         if (r.isEmpty()) return;
         jdbc.update("DELETE FROM agency_mail_domains WHERE tenant_id = :t", new MapSqlParameterSource("t", tenant));
+        delivery.failPending(tenant, "domain removed");
         // A copy address was checked against this domain; it is not valid for the next one.
         jdbc.update("UPDATE agency_mail_senders SET copy_to = NULL, updated_at = now() WHERE tenant_id = :t",
                 new MapSqlParameterSource("t", tenant));
@@ -186,9 +264,19 @@ public class MailDomainService {
         }
     }
 
-    /** The VERIFIED domain whose reply host is {@code host}: the only way inbound mail finds a tenant. */
-    Optional<Row> verifiedByReplyHost(String host) {
-        return jdbc.query("SELECT " + COLS + " FROM agency_mail_domains WHERE reply_subdomain = :h AND status = 'VERIFIED'",
+    /**
+     * The domain whose reply host is {@code host}: the only way inbound mail finds a tenant. The
+     * VERIFIED one when there is one; otherwise one that was verified and then demoted, which still
+     * receives replies on its existing threads (InboundMailService checks the route).
+     */
+    Optional<Row> receivingReplyHost(String host) {
+        Optional<Row> verified = jdbc.query(
+                "SELECT " + COLS + " FROM agency_mail_domains WHERE reply_subdomain = :h AND status = 'VERIFIED'",
+                new MapSqlParameterSource("h", host), MailDomainService::map).stream().findFirst();
+        if (verified.isPresent()) return verified;
+        return jdbc.query(
+                "SELECT " + COLS + " FROM agency_mail_domains WHERE reply_subdomain = :h AND status = 'FAILED'"
+                        + " AND demoted_at IS NOT NULL ORDER BY demoted_at DESC LIMIT 1",
                 new MapSqlParameterSource("h", host), MailDomainService::map).stream().findFirst();
     }
 
@@ -227,10 +315,11 @@ public class MailDomainService {
         boolean run() throws DnsResolver.DnsException;
     }
 
-    private static boolean check(Check c) {
+    private static boolean check(Check c, boolean[] errored) {
         try {
             return c.run();
         } catch (DnsResolver.DnsException e) {
+            errored[0] = true;
             return false;
         }
     }
