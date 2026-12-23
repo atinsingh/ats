@@ -316,6 +316,34 @@ public class ShortlistService {
         if (n == 0) throw notFound();
     }
 
+    public record ReplyBy(UUID submittalId, Instant replyBy, String replyByZone) {}
+
+    static final int MAX_REPLY_BY_IDS = 500;
+
+    /**
+     * For each of these submittals still waiting on the client, the earliest reply-by date of an open
+     * link that holds them. Asked for the submittals a page shows, so no link falls off a list.
+     */
+    @Transactional(readOnly = true)
+    public List<ReplyBy> replyBy(List<UUID> submittalIds) {
+        UUID tenant = TenantContext.requireTenant();
+        if (submittalIds == null || submittalIds.isEmpty()) return List.of();
+        if (submittalIds.size() > MAX_REPLY_BY_IDS) throw invalid("Ask about at most " + MAX_REPLY_BY_IDS + " submittals at a time");
+        return jdbc.query(
+                """
+                SELECT DISTINCT ON (i.submittal_id) i.submittal_id, l.reply_by, l.reply_by_zone
+                  FROM client_shortlist_items i
+                  JOIN client_shortlist_links l ON l.id = i.link_id AND l.tenant_id = :t
+                  JOIN submittals s ON s.id = i.submittal_id AND s.tenant_id = :t
+                 WHERE i.tenant_id = :t AND i.submittal_id IN (:ids)
+                   AND l.revoked_at IS NULL AND l.expires_at > now() AND s.status = 'CLIENT_REVIEWING'
+                 ORDER BY i.submittal_id, l.reply_by
+                """,
+                new MapSqlParameterSource("t", tenant).addValue("ids", new HashSet<>(submittalIds)),
+                (rs, n) -> new ReplyBy(rs.getObject("submittal_id", UUID.class), rs.getTimestamp("reply_by").toInstant(),
+                        rs.getString("reply_by_zone")));
+    }
+
     /**
      * The recruiter opened a reminder email to the client in their own mail app. Records when, so
      * the list can say so; nothing is sent from here.

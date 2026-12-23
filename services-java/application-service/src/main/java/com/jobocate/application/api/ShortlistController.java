@@ -52,6 +52,14 @@ public class ShortlistController {
         return service.list(jobId);
     }
 
+    public record ReplyByRequest(List<UUID> submittalIds) {}
+
+    /** IATS-271: reply-by dates for the submittals a page shows. A read, sent as POST for the id list. */
+    @PostMapping("/reply-by")
+    public List<ShortlistService.ReplyBy> replyBy(@RequestBody ReplyByRequest body) {
+        return service.replyBy(body.submittalIds());
+    }
+
     /** The recruiter opened a reminder in their own mail app. Records when; sends nothing. */
     @PostMapping("/{id}/reminded")
     public ResponseEntity<Void> reminded(@PathVariable("id") UUID id) {

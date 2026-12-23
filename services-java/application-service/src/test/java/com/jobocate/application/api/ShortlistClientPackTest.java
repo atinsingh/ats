@@ -323,6 +323,38 @@ class ShortlistClientPackTest extends IntegrationTestBase {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void theReplyByIsFoundForTheSubmittalsAskedAboutHoweverManyLinksThereAre() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String sub = sentToClient(t, job, client);
+        Map<String, Object> early = pack(job, client, sub, "Sam L.");
+        Instant first = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        early.put("replyBy", first.toString());
+        early.put("replyByZone", "America/Toronto");
+        made(t, early);
+        Map<String, Object> later = pack(job, client, sub, "Sam L.");
+        later.put("replyBy", first.plus(3, ChronoUnit.DAYS).toString());
+        made(t, later);
+        // Older links do not fall off a list: the earliest open date for the person comes back.
+        db.update("UPDATE client_shortlist_links SET created_at = now() - interval '13 days' WHERE tenant_id = ?::uuid", t.toString());
+        String body = "{\"submittalIds\":[\"" + sub + "\",\"" + UUID.randomUUID() + "\"]}";
+        mvc.perform(as(post("/api/v1/submittals/shortlists/reply-by"), t).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].submittalId").value(sub))
+                .andExpect(jsonPath("$[0].replyBy").value(first.toString()))
+                .andExpect(jsonPath("$[0].replyByZone").value("America/Toronto"));
+        mvc.perform(as(post("/api/v1/submittals/shortlists/reply-by"), UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.length()").value(0));
+        // Once answered, nobody is waiting on that date.
+        respond(made(t, pack(job, client, sub, "Sam L.")).get("token").asText(), sub, "PASS", null).andExpect(status().isOk());
+        mvc.perform(as(post("/api/v1/submittals/shortlists/reply-by"), t).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
     private long steps(UUID tenant, String sub, boolean openOnly) {
         return db.queryForObject(
                 "SELECT count(*) FROM next_steps n JOIN submittals s ON s.candidate_profile_id = n.subject_id AND s.tenant_id = n.tenant_id"
