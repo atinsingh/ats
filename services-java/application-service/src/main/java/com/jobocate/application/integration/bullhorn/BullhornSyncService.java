@@ -3,6 +3,7 @@ package com.jobocate.application.integration.bullhorn;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobocate.application.application.SubmittalChanged;
+import com.jobocate.application.application.SubmittalDecisions;
 import com.jobocate.application.application.SubmittalService;
 import com.jobocate.application.domain.ApplicationException;
 import com.jobocate.application.infrastructure.persistence.SubmittalEntity;
@@ -58,6 +59,7 @@ public class BullhornSyncService {
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
+    private final SubmittalDecisions decisions;
     private BullhornClient client;
 
     public BullhornSyncService(
@@ -68,7 +70,9 @@ public class BullhornSyncService {
             SubmittalJpaRepository submittals,
             NamedParameterJdbcTemplate jdbc,
             PlatformTransactionManager txManager,
-            ObjectMapper json) {
+            ObjectMapper json,
+            SubmittalDecisions decisions) {
+        this.decisions = decisions;
         this.settings = settings;
         this.statuses = statuses;
         this.links = links;
@@ -211,7 +215,8 @@ public class BullhornSyncService {
                 links.markStatus(tenant, "JobSubmission", local, word);
                 SubmittalEntity s = submittals.findByTenantIdAndId(tenant, local).orElse(null);
                 if (s == null || s.getStatus() == mapped.get()) return false;
-                submittalService.recordClientUpdate(local, mapped.get(), NOTE, null);
+                decisions.recordUpdate(local, mapped.get(), null, NOTE,
+                        SubmittalDecisions.Channel.other, null);
                 return true;
             }));
         } catch (ApplicationException ex) {

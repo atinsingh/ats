@@ -548,6 +548,7 @@ public class ShortlistService {
                 case MORE_INFO -> SubmittalDecisions.Decision.QUESTION;
             }, s.getPassReason(), SubmittalDecisions.Channel.link, Instant.now(), null, null,
                     link.replyByZone() != null ? link.replyByZone() : "UTC", null);
+            if (decision != Decision.MORE_INFO) decisions.resolveOpen(link.tenantId(), s.getId(), null);
         } finally {
             if (previous == null) TenantContext.clear();
             else TenantContext.setCurrentTenant(previous);

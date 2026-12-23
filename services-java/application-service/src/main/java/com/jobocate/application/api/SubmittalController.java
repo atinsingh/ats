@@ -30,10 +30,13 @@ public class SubmittalController {
     private final SubmittalService service;
     private final com.jobocate.application.application.CandidateUpdateService updates;
     private final com.jobocate.application.mail.InboundMailService inbound;
+    private final com.jobocate.application.application.SubmittalDecisions decisions;
 
     public SubmittalController(
             SubmittalService service, com.jobocate.application.application.CandidateUpdateService updates,
-            com.jobocate.application.mail.InboundMailService inbound) {
+            com.jobocate.application.mail.InboundMailService inbound,
+            com.jobocate.application.application.SubmittalDecisions decisions) {
+        this.decisions = decisions;
         this.service = service;
         this.updates = updates;
         this.inbound = inbound;
@@ -41,8 +44,10 @@ public class SubmittalController {
 
     /** IATS-273: a waiting reply, call or recorded decision holds every chase and pause suggestion. */
     private List<SubmittalResponse> withReplies(List<SubmittalEntity> rows) {
-        java.util.Set<UUID> waiting = inbound.replyWaiting(rows.stream().map(SubmittalEntity::getId).toList());
-        return rows.stream().map(s -> SubmittalResponse.from(s, waiting.contains(s.getId()))).toList();
+        List<UUID> ids = rows.stream().map(SubmittalEntity::getId).toList();
+        java.util.Set<UUID> waiting = inbound.replyWaiting(ids);
+        java.util.Map<UUID, String> delivery = inbound.deliveries(ids);
+        return rows.stream().map(s -> SubmittalResponse.from(s, waiting.contains(s.getId()), delivery.get(s.getId()))).toList();
     }
 
     /**
@@ -98,7 +103,8 @@ public class SubmittalController {
             @RequestBody ClientUpdateRequest body,
             @RequestHeader(value = USER, required = false) UUID actor) {
         return SubmittalResponse.from(
-                service.recordClientUpdate(id, body.status(), body.passReason(), body.note(), actor));
+                decisions.recordUpdate(id, body.status(), body.passReason(), body.note(),
+                        com.jobocate.application.application.SubmittalDecisions.Channel.other, actor));
     }
 
     /** Why they passed, learned after the pass was recorded. */
@@ -156,12 +162,16 @@ public class SubmittalController {
             /** IATS-271: the times the client offered with an interview answer on their link. */
             String clientAvailability,
             /** IATS-273: a reply, call or decision is waiting: never chase or suggest a pause. */
-            boolean replyWaiting) {
+            boolean replyWaiting,
+            /** IATS-273: the newest email sent from Insyght: SENDING, SENT, FAILED or BOUNCED (null: none). */
+            String mailDelivery,
+            /** The newest email failed or bounced: never "sent and awaiting a reply", never chased. */
+            boolean sendFailed) {
         static SubmittalResponse from(SubmittalEntity s) {
-            return from(s, false);
+            return from(s, false, null);
         }
 
-        static SubmittalResponse from(SubmittalEntity s, boolean replyWaiting) {
+        static SubmittalResponse from(SubmittalEntity s, boolean replyWaiting, String mailDelivery) {
             BigDecimal margin = SubmittalService.margin(s.getBillRate(), s.getPayRate());
             return new SubmittalResponse(
                     s.getId(),
@@ -183,7 +193,9 @@ public class SubmittalController {
                     s.getPassReason(),
                     s.getCreatedAt(),
                     s.getClientAvailability(),
-                    replyWaiting);
+                    replyWaiting,
+                    mailDelivery,
+                    "FAILED".equals(mailDelivery) || "BOUNCED".equals(mailDelivery));
         }
     }
 }

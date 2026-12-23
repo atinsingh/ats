@@ -67,6 +67,8 @@ public class InboundMailService {
     private static final Logger log = LoggerFactory.getLogger(InboundMailService.class);
     static final String DECISIONS = "decisions";
     static final double ONE_CLICK_CONFIDENCE = 0.85;
+    /** A proposal still pending after this is shown as failed, so a person reads the reply. */
+    static final Duration PROPOSAL_TIMEOUT = Duration.ofMinutes(10);
     static final int MAX_BODY = 200_000;
     static final int MAX_CLASSIFY = 8000;
     static final int MAX_SPAN = 500;
@@ -120,7 +122,7 @@ public class InboundMailService {
             String rawSha256, String messageId, String envelopeFrom, List<String> recipients, String fromAddress,
             String fromName, List<String> to, List<String> cc, String subject, String inReplyTo, List<String> references,
             String date, String receivedAt, String textBody, List<AttachmentMeta> attachments, boolean autoSubmitted,
-            boolean bounce, Auth auth, String remoteIp, String helo) {}
+            boolean bounce, Auth auth, String remoteIp, String helo, String originalMessageId) {}
 
     public record Received(UUID id, String route, boolean duplicate) {}
 
@@ -178,7 +180,7 @@ public class InboundMailService {
         Target best = targets.stream().min((a, b) -> Integer.compare(rank(a.route()), rank(b.route()))).orElseThrow();
         UUID tenant = best.tenant();
         String messageId = header(in.messageId(), 998);
-        String key = dedupKey(messageId, in.rawSha256());
+        String key = dedupKey(messageId == null ? null : messageId + "|" + best.address(), in.rawSha256());
         if (key == null) throw MailErrors.invalid("rawSha256 or messageId is required");
         MapSqlParameterSource byKey = new MapSqlParameterSource("t", tenant).addValue("k", key);
         List<UUID> existing = jdbc.queryForList("SELECT id FROM mail_messages WHERE tenant_id = :t AND dedup_key = :k", byKey, UUID.class);
@@ -210,6 +212,9 @@ public class InboundMailService {
             }
         }
         boolean auto = in.autoSubmitted() || in.bounce();
+        // An auto-reply on a live thread (out of office) stays in the list and holds chases; only
+        // delivery reports and auto-mail with no thread are closed as "not a decision".
+        boolean closeAsAuto = in.bounce() || (auto && submittal == null);
         String text = cleanBody(in.textBody());
         String body = text == null ? null : text.length() > MAX_BODY ? text.substring(0, MAX_BODY) : text;
         boolean propose = !auto && body != null && !body.isBlank()
@@ -243,11 +248,19 @@ public class InboundMailService {
                         .addValue("auth", toJson(in.auth())).addValue("auto", in.autoSubmitted()).addValue("bounce", in.bounce())
                         .addValue("at", Timestamp.from(at))
                         .addValue("ps", propose ? "PENDING" : "NONE")
-                        .addValue("res", auto ? "NOT_A_DECISION" : null)
-                        .addValue("resAt", auto ? Timestamp.from(Instant.now()) : null));
+                        .addValue("res", closeAsAuto ? "NOT_A_DECISION" : null)
+                        .addValue("resAt", closeAsAuto ? Timestamp.from(Instant.now()) : null));
         UUID stored = jdbc.queryForList("SELECT id FROM mail_messages WHERE tenant_id = :t AND dedup_key = :k", byKey, UUID.class).get(0);
         if (!stored.equals(id)) return new Received(stored, routeOf(tenant, stored), true);
         if (propose) classify(tenant, id, header(in.subject(), 998), body);
+        String original = header(in.originalMessageId(), 998);
+        if (in.bounce() && original != null) {
+            jdbc.update(
+                    """
+                    UPDATE mail_messages SET delivery_status = 'BOUNCED'
+                     WHERE tenant_id = :t AND direction = 'OUTBOUND' AND route = 'OUTBOUND' AND message_id = :m
+                    """, new MapSqlParameterSource("t", tenant).addValue("m", original));
+        }
         log.info("inbound mail stored tenant={} route={} auto={} bounce={}", tenant, route, in.autoSubmitted(), in.bounce());
         return new Received(id, route, false);
     }
@@ -357,7 +370,9 @@ public class InboundMailService {
                      WHERE th.id = mail_messages.thread_id AND th.tenant_id = mail_messages.tenant_id) AS thread_email,
                    (SELECT su.status FROM submittals su
                      WHERE su.id = mail_messages.submittal_id AND su.tenant_id = mail_messages.tenant_id) AS submittal_status,
-                   reassigned, addressed_in_header, header_date
+                   reassigned, addressed_in_header, header_date,
+                   (SELECT ar.status FROM ai_artifacts ar
+                     WHERE ar.id = mail_messages.proposal_artifact_id AND ar.tenant_id = mail_messages.tenant_id) AS artifact_status
               FROM mail_messages WHERE tenant_id = :t AND direction = 'INBOUND'
             """;
 
@@ -479,11 +494,6 @@ public class InboundMailService {
             throw MailErrors.invalid("When the client decided must be in the last 30 days");
         }
         UUID id = decisions.apply(submittalId, decision, reason, note, channel, when, null, actor, senders.zoneOf(tenant, actor));
-        jdbc.update(
-                """
-                UPDATE mail_messages SET resolution = 'CONFIRMED', resolved_at = now(), resolved_by_user_id = :u
-                 WHERE tenant_id = :t AND submittal_id = :s AND direction = 'INBOUND' AND resolution IS NULL
-                """, new MapSqlParameterSource("t", tenant).addValue("s", submittalId).addValue("u", actor));
         return decision(tenant, id);
     }
 
@@ -514,7 +524,7 @@ public class InboundMailService {
             jdbc.update(
                     """
                     UPDATE mail_messages SET resolution = NULL, resolved_at = NULL, resolved_by_user_id = NULL,
-                           submittal_id = NULL, reassigned = true
+                           submittal_id = NULL, thread_id = NULL, reassigned = true
                      WHERE tenant_id = :t AND id = :id
                     """, q);
         }
@@ -550,7 +560,7 @@ public class InboundMailService {
         return holds.waiting(TenantContext.requireTenant(), submittalIds);
     }
 
-    public record Waiting(int repliesWaiting, List<UUID> submittalIds) {}
+    public record Waiting(int repliesWaiting, List<UUID> submittalIds, int failedSends) {}
 
     /** For Today and My desk: replies and calls still waiting on a person, and the open submittals they hold. */
     @Transactional(readOnly = true)
@@ -566,7 +576,34 @@ public class InboundMailService {
                 SELECT id FROM submittals WHERE tenant_id = :t AND status IN ('CLIENT_REVIEWING', 'INTERVIEW', 'OFFER')
                  ORDER BY updated_at DESC LIMIT 1000
                 """, new MapSqlParameterSource("t", tenant), UUID.class);
-        return new Waiting(open == null ? 0 : open, List.copyOf(holds.waiting(tenant, live)));
+        return new Waiting(open == null ? 0 : open, List.copyOf(holds.waiting(tenant, live)),
+                deliveries(tenant, live).values().stream().filter(d -> "FAILED".equals(d) || "BOUNCED".equals(d))
+                        .mapToInt(d -> 1).sum());
+    }
+
+    /** The state of the newest email Insyght sent for each submittal: SENDING, SENT, FAILED or BOUNCED. */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> deliveries(Collection<UUID> submittalIds) {
+        return deliveries(TenantContext.requireTenant(), submittalIds);
+    }
+
+    private Map<UUID, String> deliveries(UUID tenant, Collection<UUID> submittalIds) {
+        Map<UUID, String> out = new LinkedHashMap<>();
+        if (submittalIds == null || submittalIds.isEmpty()) return out;
+        jdbc.query(
+                """
+                SELECT DISTINCT ON (submittal_id) submittal_id, delivery_status FROM mail_messages
+                 WHERE tenant_id = :t AND submittal_id IN (:ids) AND direction = 'OUTBOUND' AND route = 'OUTBOUND'
+                 ORDER BY submittal_id, at DESC
+                """, new MapSqlParameterSource("t", tenant).addValue("ids", submittalIds),
+                rs -> {
+                    out.put(rs.getObject("submittal_id", UUID.class), deliveryWord(rs.getString("delivery_status")));
+                });
+        return out;
+    }
+
+    static String deliveryWord(String status) {
+        return status == null || "QUEUED".equals(status) ? "SENDING" : status;
     }
 
     /**
@@ -620,6 +657,10 @@ public class InboundMailService {
         }
         String route = rs.getString("route");
         String ps = rs.getString("proposal_status");
+        if ("PENDING".equals(ps) && ("FAILED".equals(rs.getString("artifact_status"))
+                || rs.getTimestamp("at").toInstant().isBefore(Instant.now().minus(PROPOSAL_TIMEOUT)))) {
+            ps = "FAILED";
+        }
         Proposal p = "READY".equals(ps) ? new Proposal(rs.getString("proposal_decision"), rs.getString("proposal_reason"),
                 rs.getBigDecimal("proposal_confidence") == null ? 0 : rs.getBigDecimal("proposal_confidence").doubleValue(),
                 rs.getString("proposal_span")) : null;

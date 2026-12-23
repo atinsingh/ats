@@ -409,21 +409,70 @@ class MailFlowTest extends IntegrationTestBase {
     }
 
     @Test
-    void autoRepliesAndBouncesAreNeverDecisionsAndDoNotHoldChases() throws Exception {
+    void autoRepliesStayVisibleOnTheirThreadAndBouncesMarkTheEmailBounced() throws Exception {
         UUID tenant = UUID.randomUUID();
         String domain = verifiedFirm(tenant);
         String[] s = submittal(tenant);
         String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
         Map<String, Object> ooo = reply(replyTo, "I am out of the office until Monday.", true);
         ooo.put("autoSubmitted", true);
-        inbound(ooo).andExpect(status().isOk());
-        Map<String, Object> bounce = reply("bounces@reply." + domain, "Delivery failed", false);
-        bounce.put("bounce", true);
-        inbound(bounce).andExpect(status().isOk()).andExpect(jsonPath("$.route").value("REVIEW"));
-        assertThat(call(mvc.perform(as(get("/api/v1/mail/inbound"), tenant)))).isEmpty();
+        String oooId = call(inbound(ooo).andExpect(status().isOk())).get("id").asText();
+        // An out-of-office on the thread is never a proposal, but stays visible and holds chases.
+        JsonNode open = openFor(tenant, oooId);
+        assertThat(open.get("resolution").isNull()).isTrue();
+        assertThat(open.get("oneClick").asBoolean()).isFalse();
+        assertThat(replyWaiting(tenant, s[0])).isTrue();
         assertThat(db.queryForObject("SELECT count(*) FROM ai_artifacts WHERE kind = 'CLIENT_REPLY_DECISION' AND tenant_id = ?::uuid",
                 Integer.class, tenant.toString())).isZero();
-        assertThat(replyWaiting(tenant, s[0])).isFalse();
+        // A delivery report for the submittal email marks it bounced, and is closed itself.
+        Map<String, Object> bounce = reply("bounces@reply." + domain, "Delivery failed", false);
+        bounce.put("bounce", true);
+        bounce.put("originalMessageId", sentMessageId(s[0]));
+        String bounceId = call(inbound(bounce).andExpect(status().isOk()).andExpect(jsonPath("$.route").value("REVIEW"))).get("id").asText();
+        assertThat(openFor(tenant, bounceId).get("resolution").asText()).isEqualTo("NOT_A_DECISION");
+        JsonNode sub = call(mvc.perform(as(get("/api/v1/submittals/{id}", s[0]), tenant)));
+        assertThat(sub.get("mailDelivery").asText()).isEqualTo("BOUNCED");
+        assertThat(sub.get("sendFailed").asBoolean()).isTrue();
+        assertThat(call(mvc.perform(as(get("/api/v1/mail/waiting"), tenant))).get("failedSends").asInt()).isEqualTo(1);
+        JsonNode thread = call(mvc.perform(as(get("/api/v1/submittals/{id}/mail/threads", s[0]), tenant))).get(0);
+        assertThat(thread.get("messages").get(0).get("deliveryStatus").asText()).isEqualTo("BOUNCED");
+    }
+
+    @Test
+    void theClientUpdateRouteAndLinkAnswersAreInTheAuditAndResolveWaitingReplies() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        inbound(reply(replyTo, "Let us talk Monday", true)).andExpect(status().isOk());
+        assertThat(replyWaiting(tenant, s[0])).isTrue();
+        postJson(post("/api/v1/submittals/{id}/client-update", s[0]), tenant, Map.of("status", "INTERVIEW", "note", "Called: interview Tue"))
+                .andExpect(status().isOk());
+        JsonNode d = call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", s[0]), tenant)));
+        assertThat(d).hasSize(1);
+        assertThat(d.get(0).get("decision").asText()).isEqualTo("INTERVIEW");
+        assertThat(d.get(0).get("channel").asText()).isEqualTo("other");
+        assertThat(db.queryForObject("SELECT count(*) FROM mail_messages WHERE submittal_id = ?::uuid AND direction = 'INBOUND'"
+                + " AND resolution IS NULL", Integer.class, UUID.fromString(s[0]))).isZero();
+        String csv = mvc.perform(as(get("/api/v1/mail/decisions/export.csv"), tenant)).andReturn().getResponse().getContentAsString();
+        assertThat(csv).contains(s[0] + ",").contains(",INTERVIEW,other,");
+        // A note-only update is not a decision.
+        postJson(post("/api/v1/submittals/{id}/client-update", s[0]), tenant, Map.of("note", "Panel booked")).andExpect(status().isOk());
+        assertThat(call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", s[0]), tenant)))).hasSize(1);
+    }
+
+    @Test
+    void theSameMessageToTwoAddressesOfOneFirmIsNotADuplicate() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        Map<String, Object> first = reply(replyTo, "Yes", true);
+        inbound(first).andExpect(jsonPath("$.duplicate").value(false));
+        Map<String, Object> second = reply("decisions@reply." + domain, "Yes", true);
+        second.put("messageId", first.get("messageId"));
+        inbound(second).andExpect(jsonPath("$.duplicate").value(false));
+        inbound(second).andExpect(jsonPath("$.duplicate").value(true));
     }
 
     @Test

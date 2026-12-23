@@ -99,7 +99,9 @@ public class SubmittalMailService {
     /** {@code delivery}: QUEUED until the relay accepts it after the record is committed (MailDelivery). */
     public record Sent(UUID threadId, String messageId, Instant sentAt, String delivery) {}
 
-    public record MessageView(UUID id, String direction, String fromAddress, String subject, String bodyText, Instant at) {}
+    /** {@code deliveryStatus}: SENDING, SENT, FAILED or BOUNCED for what Insyght sent; null for replies. */
+    public record MessageView(UUID id, String direction, String fromAddress, String subject, String bodyText, Instant at,
+                              String deliveryStatus) {}
 
     public record ThreadView(
             UUID id, UUID submittalId, String clientEmail, String clientName, String subject, String replyAddress,
@@ -161,7 +163,7 @@ public class SubmittalMailService {
                 messageId, null, List.of(), Map.of(), file));
         UUID row = record(p.tenant(), threadId, submittalId, "OUTBOUND", messageId, null, null, p.sender().address(), p.to(),
                 p.subject(), p.body(), now, user);
-        queue(p.signing(), row, raw, List.of(p.to()));
+        queue(p.signing(), row, raw, List.of(p.to()), false);
         copy(p, row);
         audit.record(p.tenant(), "submittal.sent_from_insyght", "submittal", submittalId,
                 Map.of("thread", threadId.toString(), "cv", p.cv() != null));
@@ -210,7 +212,7 @@ public class SubmittalMailService {
         Instant now = Instant.now();
         UUID row = record(tenant, threadId, submittalId, "OUTBOUND", messageId, last, String.join(" ", refs), sender.address(), to,
                 subject, text, now, user);
-        queue(signing, row, raw, List.of(to));
+        queue(signing, row, raw, List.of(to), false);
         jdbc.update("UPDATE mail_threads SET last_outbound_at = :at WHERE tenant_id = :t AND id = :id",
                 new MapSqlParameterSource("t", tenant).addValue("id", threadId).addValue("at", Timestamp.from(now)));
         audit.record(tenant, "mail_thread.replied", "submittal", submittalId, Map.of("thread", threadId.toString()));
@@ -229,13 +231,14 @@ public class SubmittalMailService {
             UUID id = (UUID) t.get("id");
             List<MessageView> messages = jdbc.query(
                     """
-                    SELECT id, direction, from_address, subject, body_text, at FROM mail_messages
+                    SELECT id, direction, from_address, subject, body_text, at, delivery_status FROM mail_messages
                      WHERE tenant_id = :t AND thread_id = :th AND route <> 'COPY' ORDER BY at
                     """,
                     new MapSqlParameterSource("t", tenant).addValue("th", id),
                     (rs, n) -> new MessageView(rs.getObject("id", UUID.class), rs.getString("direction"),
                             rs.getString("from_address"), rs.getString("subject"), rs.getString("body_text"),
-                            rs.getTimestamp("at").toInstant()));
+                            rs.getTimestamp("at").toInstant(),
+                            "OUTBOUND".equals(rs.getString("direction")) ? InboundMailService.deliveryWord(rs.getString("delivery_status")) : null));
             out.add(new ThreadView(id, submittalId, (String) t.get("client_email"), (String) t.get("client_name"),
                     (String) t.get("subject"), reply == null ? null : "s-…@" + reply,
                     ((Timestamp) t.get("created_at")).toInstant(), ((Timestamp) t.get("last_outbound_at")).toInstant(),
@@ -332,7 +335,7 @@ public class SubmittalMailService {
                     NO_REPLY + "@" + p.signing().replyHost(), "Insyght copy", p.copyTo(), p.sender().displayName(),
                     null, "Copy: " + p.subject(), text, id, null, List.of(),
                     orderedHeaders("Auto-Submitted", "auto-generated", "X-Auto-Response-Suppress", "All"), null));
-            queue(p.signing(), originalRow, raw, List.of(p.copyTo()));
+            queue(p.signing(), originalRow, raw, List.of(p.copyTo()), true);
         } catch (IllegalArgumentException e) {
             // The client's copy is queued; a copy that cannot be built is logged, not a failed send.
             log.warn("no-reply copy for {} was not queued: {}", originalRow, e.getClass().getSimpleName());
@@ -340,9 +343,9 @@ public class SubmittalMailService {
     }
 
     /** Signs now, sends after commit (MailDelivery): never mail out with no record, never twice. */
-    private void queue(MailDomainService.Signing signing, UUID messageRow, byte[] raw, List<String> to) {
+    private void queue(MailDomainService.Signing signing, UUID messageRow, byte[] raw, List<String> to, boolean copy) {
         byte[] signed = DkimSigner.sign(raw, signing.domain(), signing.selector(), signing.key(), Instant.now());
-        delivery.queue(signing.tenantId(), messageRow, BOUNCES + "@" + signing.replyHost(), to, signed);
+        delivery.queue(signing.tenantId(), messageRow, BOUNCES + "@" + signing.replyHost(), to, signed, copy);
     }
 
     private UUID record(UUID tenant, UUID threadId, UUID submittalId, String route, String messageId, String inReplyTo,

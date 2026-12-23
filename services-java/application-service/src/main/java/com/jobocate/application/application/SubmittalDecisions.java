@@ -95,6 +95,43 @@ public class SubmittalDecisions {
                 text,
                 actor);
         rows.flush();
+        return followThrough(tenant, s, decision, reason, note, channel, receivedAt, mailMessageId, actor, queueZone,
+                st, previousReason, previousNote);
+    }
+
+    /**
+     * Any client update a person or a sync records with its own wording (the submittal's client-update
+     * route, Bullhorn). The status is written as given; when it is a decision (interview, pass, or a
+     * question), it gets the same follow-through, audit row and resolution of open replies as a
+     * decision confirmed from mail, so the capture audit and chases see every path.
+     */
+    @Transactional
+    public SubmittalEntity recordUpdate(UUID submittalId, SubmittalStatus next, PassReason reason, String note, Channel channel,
+                                        UUID actor) {
+        UUID tenant = TenantContext.requireTenant();
+        jdbc.queryForList("SELECT id FROM submittals WHERE tenant_id = :t AND id = :s FOR UPDATE",
+                new MapSqlParameterSource("t", tenant).addValue("s", submittalId), UUID.class);
+        SubmittalEntity before = submittals.get(submittalId);
+        SubmittalStatus st = before.getStatus();
+        PassReason previousReason = before.getPassReason();
+        String previousNote = before.getLatestNote();
+        SubmittalEntity s = submittals.recordClientUpdate(submittalId, next, reason, note, actor);
+        Decision decision = next == SubmittalStatus.INTERVIEW && st != SubmittalStatus.INTERVIEW ? Decision.INTERVIEW
+                : next == SubmittalStatus.CLIENT_PASSED && st != SubmittalStatus.CLIENT_PASSED ? Decision.PASS
+                : next == null && note != null && note.startsWith(ShortlistService.ASKED) ? Decision.QUESTION
+                : null;
+        if (decision == null) return s;
+        rows.flush();
+        followThrough(tenant, s, decision, s.getPassReason(), note, channel, Instant.now(), null, actor, "UTC",
+                st, previousReason, previousNote);
+        return s;
+    }
+
+    /** The booking step, the candidate update draft, the audit row and every open reply resolved. */
+    private UUID followThrough(UUID tenant, SubmittalEntity s, Decision decision, PassReason reason, String note, Channel channel,
+                               Instant receivedAt, UUID mailMessageId, UUID actor, String queueZone, SubmittalStatus st,
+                               PassReason previousReason, String previousNote) {
+        UUID submittalId = s.getId();
         UUID owner = s.getOwnerUserId() != null ? s.getOwnerUserId() : actor;
         if (decision == Decision.INTERVIEW && owner != null) {
             steps.fromClientInterview(s.getId(), s.getCandidateProfileId(), owner,
@@ -119,7 +156,17 @@ public class SubmittalDecisions {
                  WHERE tenant_id = :t AND id = :id
                 """, new MapSqlParameterSource("t", tenant).addValue("id", id).addValue("ps", st.name()).addValue("v", version)
                 .addValue("pr", previousReason == null ? null : previousReason.name()).addValue("pn", previousNote));
+        resolveOpen(tenant, submittalId, actor);
         return id;
+    }
+
+    /** A decision answers every reply and call still open on the submittal. */
+    public void resolveOpen(UUID tenant, UUID submittalId, UUID actor) {
+        jdbc.update(
+                """
+                UPDATE mail_messages SET resolution = 'CONFIRMED', resolved_at = now(), resolved_by_user_id = :u
+                 WHERE tenant_id = :t AND submittal_id = :s AND direction = 'INBOUND' AND resolution IS NULL
+                """, new MapSqlParameterSource("t", tenant).addValue("s", submittalId).addValue("u", actor));
     }
 
     /**
