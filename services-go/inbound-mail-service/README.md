@@ -47,6 +47,15 @@ application-service and the AI worker.
   in the header read at once. Accept errors other than a closed listener (for example running out
   of file descriptors) are retried with backoff from 5 ms to 1 s, so the listener never stops
   quietly.
+- **Address harvesting.** A session that gets `INBOUND_MAX_FAILED_RCPT_PER_SESSION` refused
+  recipients is answered `421 4.7.0` and closed, and a network past
+  `INBOUND_MAX_FAILED_RCPT_PER_HOUR` is cut off with `421` for the rest of the hour, even for valid
+  addresses. At most `INBOUND_MAX_CONCURRENT_DATA` messages are read at once; more get
+  `452 4.3.1` and retry.
+- **One domain spelling.** Every domain (From for DMARC, SPF, DKIM `d=`, the posted
+  `fromAddress`) is normalised once: UTS #46 nontransitional IDNA, lowercase, strict hostname
+  rules. `straße.de` becomes `xn--strae-oqa.de`, never `strasse.de`. `fromAddress` is posted as
+  `local@<A-label domain>`, exactly the domain DMARC used.
 - **Limits.** `INBOUND_MAX_BYTES` (15 MB default) at DATA (`552`), `INBOUND_MAX_RECIPIENTS`
   (`452` beyond it), 4096-byte lines, 60 s read/write timeouts. MIME walking stops at 100 parts or
   depth 10; each text part is read up to 2 MB and the body kept to 200,000 characters.
@@ -84,7 +93,11 @@ addresses first.
 | `SMTP_HOSTNAME` | `localhost` | Name in the greeting; the MX host, e.g. `mx.insyght.app` |
 | `HTTP_ADDR` | `:8097` | `/healthz` |
 | `APPLICATION_SERVICE_INTERNAL_URL` | (required) | e.g. `http://application-service:8084` |
-| `JOBOCATE_INTERNAL_TOKEN` | (required, secret) | Bearer token for the internal API |
+| `JOBOCATE_INBOUND_TOKEN` | (required, secret) | This service's own bearer token for application-service's inbound-mail routes only; application-service must be configured with the same value. `JOBOCATE_INTERNAL_TOKEN` is not read |
+| `INBOUND_ENV` | `production` | `local` only on a developer machine: allows starting without a STARTTLS certificate. Any other value requires `INBOUND_TLS_CERT_FILE`/`INBOUND_TLS_KEY_FILE` |
+| `INBOUND_MAX_FAILED_RCPT_PER_SESSION` | `5` | Refused recipients that end a session with `421` |
+| `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Refused recipients per network per hour (same network keys and IPv6 factors as the other limits); then `421` |
+| `INBOUND_MAX_CONCURRENT_DATA` | `32` | Messages read at once; more get `452 4.3.1` at DATA |
 | `INBOUND_MAX_BYTES` | `15728640` | Largest message accepted |
 | `INBOUND_MAX_RECIPIENTS` | `20` | Recipients per message (1..100) |
 | `INBOUND_LOOKUP_CACHE_TTL` | `5m` | How long an accepted recipient is cached |
@@ -96,7 +109,7 @@ addresses first.
 | `INBOUND_TRUSTED_PROXY_CIDRS` | unset (PROXY off) | Comma list of load balancer addresses or CIDRs allowed to send a PROXY v1/v2 header |
 | `INBOUND_PROXY_HEADER_TIMEOUT` | `3s` | Time a trusted proxy has to send its header (at most 30s) |
 | `INBOUND_PROXY_MAX_PENDING` | `64` | Connections allowed in the PROXY header read at once; accepting pauses while full |
-| `INBOUND_TLS_CERT_FILE`, `INBOUND_TLS_KEY_FILE` | unset | Offer STARTTLS, TLS 1.2 minimum (both or neither; startup fails if only one is set or the pair does not load) |
+| `INBOUND_TLS_CERT_FILE`, `INBOUND_TLS_KEY_FILE` | required outside `INBOUND_ENV=local` | Offer STARTTLS, TLS 1.2 minimum (startup fails if missing in production, if only one is set, or if the pair does not load) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
 ## Run and test
@@ -104,9 +117,20 @@ addresses first.
 ```bash
 cd services-go/inbound-mail-service
 go vet ./... && go test ./...
-APPLICATION_SERVICE_INTERNAL_URL=http://localhost:8084 JOBOCATE_INTERNAL_TOKEN=jobocate-internal-dev-token \
+INBOUND_ENV=local APPLICATION_SERVICE_INTERNAL_URL=http://localhost:8084 JOBOCATE_INBOUND_TOKEN=jobocate-inbound-dev-token \
   go run ./cmd/inbound-mail-service
 # Send a test reply (swaks): swaks --server localhost:2525 --to s-<token>@reply.<domain> --from you@example.com
 ```
 
 Local compose: `docker compose -f infra/docker/docker-compose.yml --profile mail up mailpit inbound-mail-service`.
+
+## Known advisories (govulncheck)
+
+The module stays on the repository's Go 1.23 directive. go-smtp is v0.25.1 (fixes GO-2026-7029,
+BDAT memory). The newest x/net (v0.43.0) and x/text (v0.28.0) that build with go 1.23 still carry
+GO-2026-7051, GO-2026-5970 and GO-2026-5026; their fixes need go 1.25. `internal/domain` guards
+the only reachable path (IDNA): invalid UTF-8, labels over 63 characters and names over 253 are
+refused before conversion, and an `xn--` label that decodes to plain ASCII is refused before and
+after. Built with a Go 1.23 toolchain, the binary also carries the Go 1.23 standard library's
+advisories (govulncheck v1.1.4 under go1.23.12 lists them, mostly net/http and crypto/x509).
+Moving the module and builder image to a supported Go release clears all of these.

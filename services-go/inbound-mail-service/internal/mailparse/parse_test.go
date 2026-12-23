@@ -245,3 +245,10 @@ func TestFromDomain(t *testing.T) {
 		t.Fatalf("quoted local part: %+v %v", m, err)
 	}
 }
+
+func TestFromAddressIsPostedWithTheDMARCDomain(t *testing.T) {
+	m, err := Parse(crlf("From: Dana <Dana@Straße.de>\nSubject: x\n\nbody\n"), DefaultLimits)
+	if err != nil || m.FromAddress != "dana@xn--strae-oqa.de" || m.FromDomain != "xn--strae-oqa.de" || m.FromInvalid {
+		t.Fatalf("%q %q %v %v", m.FromAddress, m.FromDomain, m.FromInvalid, err)
+	}
+}

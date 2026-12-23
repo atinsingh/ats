@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -42,6 +43,7 @@ type fakeApp struct {
 	accept     map[string]bool
 	lookupDown bool
 	storeCode  int
+	block      chan struct{} // when set, the store waits on it
 	lookups    int
 	stored     []appclient.InboundMail
 	auth       []string
@@ -70,6 +72,9 @@ func (f *fakeApp) handler() http.Handler {
 		w.WriteHeader(http.StatusNotFound)
 	})
 	mux.HandleFunc("/internal/v1/inbound-mail", func(w http.ResponseWriter, r *http.Request) {
+		if f.block != nil {
+			<-f.block
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		var m appclient.InboundMail
@@ -94,10 +99,17 @@ func start(t *testing.T, app *fakeApp, maxBytes int64) string {
 
 func startWith(t *testing.T, app *fakeApp, maxBytes int64, limiter *ratelimit.Limiter, tlsCfg *tls.Config) string {
 	t.Helper()
+	return startCfg(t, app, func(c *Config) { c.MaxBytes = maxBytes; c.TLS = tlsCfg }, limiter)
+}
+
+func startCfg(t *testing.T, app *fakeApp, mod func(*Config), limiter *ratelimit.Limiter) string {
+	t.Helper()
 	api := httptest.NewServer(app.handler())
 	t.Cleanup(api.Close)
 	client := appclient.New(api.URL, "test-internal-token")
-	srv := New(Config{Hostname: "mx.test", MaxBytes: maxBytes, MaxRecipients: 3, Timeout: 5 * time.Second, TLS: tlsCfg}, Deps{
+	cfg := Config{Hostname: "mx.test", MaxBytes: 1 << 20, MaxRecipients: 3, Timeout: 5 * time.Second}
+	mod(&cfg)
+	srv := New(cfg, Deps{
 		Limiter:    limiter,
 		Recipients: recipients.New(client, time.Minute),
 		Deliverer:  client,
@@ -419,5 +431,83 @@ func TestStartTLSHandshakeAndDelivery(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("TLS 1.1 accepted")
+	}
+}
+
+func TestFailedRecipientsEndTheSession(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{}}
+	addr := startCfg(t, app, func(c *Config) { c.MaxFailedRcpt = 3 }, nil)
+	c, err := smtp.Dial(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.Hello("x.example")
+	_ = c.Mail("h@bad.example", nil)
+	for i := 1; i <= 3; i++ {
+		err := c.Rcpt(fmt.Sprintf("guess%d@reply.agency.example", i), nil)
+		want := 550
+		if i == 3 {
+			want = 421
+		}
+		if code(err) != want {
+			t.Fatalf("rcpt %d: want %d, got %v", i, want, err)
+		}
+	}
+	if err := c.Rcpt("guess4@reply.agency.example", nil); err == nil || code(err) == 550 {
+		t.Fatalf("connection still answering after 421: %v", err)
+	}
+}
+
+func TestFailedRecipientsPerNetworkPerHour(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
+	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2}, nil)
+	addr := startCfg(t, app, func(*Config) {}, lim)
+	if err := send(t, addr, "h@bad.example", []string{"a@reply.agency.example"}, reply); code(err) != 550 {
+		t.Fatalf("first: %v", err)
+	}
+	if err := send(t, addr, "h@bad.example", []string{"b@reply.agency.example"}, reply); code(err) != 421 {
+		t.Fatalf("second reaches the hourly limit: %v", err)
+	}
+	// A new session from the same network is cut off even for a real address.
+	if err := send(t, addr, "h@bad.example", []string{"s-abc@reply.agency.example"}, reply); code(err) != 421 {
+		t.Fatalf("blocked network: %v", err)
+	}
+	if len(app.stored) != 0 {
+		t.Fatal("stored mail from a blocked network")
+	}
+}
+
+func TestDataSemaphoreAnswers452WhenFull(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}, block: make(chan struct{})}
+	addr := startCfg(t, app, func(c *Config) { c.MaxConcurrentData = 1 }, nil)
+	first := make(chan error, 1)
+	go func() { first <- send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply) }()
+	// Wait until the first message is inside DATA (its store is blocked).
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		app.mu.Lock()
+		n := app.lookups
+		app.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("first message never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	err := send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply)
+	var se *smtp.SMTPError
+	if !errors.As(err, &se) || se.Code != 452 || se.EnhancedCode != (smtp.EnhancedCode{4, 3, 1}) {
+		t.Fatalf("want 452 4.3.1, got %v", err)
+	}
+	close(app.block)
+	if err := <-first; err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	if err := send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
+		t.Fatalf("after the slot freed: %v", err)
 	}
 }

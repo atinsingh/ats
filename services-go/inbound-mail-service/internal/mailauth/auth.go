@@ -12,8 +12,9 @@ import (
 	"blitiri.com.ar/go/spf"
 	"github.com/emersion/go-msgauth/dkim"
 	"github.com/emersion/go-msgauth/dmarc"
-	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
+
+	"github.com/jobocate/inbound-mail-service/internal/domain"
 )
 
 // Resolver is the DNS the checks use. net.DefaultResolver satisfies it; tests pass a fake.
@@ -156,17 +157,13 @@ func lookupDMARC(from string, lookupTXT func(string) ([]string, error)) (*dmarc.
 	return rec, org, err
 }
 
-// normDomain lowercases, drops a trailing dot and converts to the IDNA ASCII form ("" if invalid).
+// normDomain is domain.ASCII, with "" for an invalid name.
 func normDomain(d string) string {
-	d = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
-	if d == "" {
-		return ""
-	}
-	ascii, err := idna.Lookup.ToASCII(d)
+	a, err := domain.ASCII(d)
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(ascii)
+	return a
 }
 
 func orgDomain(d string) string {

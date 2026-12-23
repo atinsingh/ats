@@ -151,7 +151,11 @@ services:
       SMTP_HOSTNAME: localhost
       HTTP_ADDR: ":8097"
       APPLICATION_SERVICE_INTERNAL_URL: ${APPLICATION_SERVICE_INTERNAL_URL:-http://host.docker.internal:8084}
-      JOBOCATE_INTERNAL_TOKEN: ${JOBOCATE_INTERNAL_TOKEN:-jobocate-internal-dev-token}
+      # Its own token, which opens only the inbound-mail routes. application-service must be given
+      # the same value (JOBOCATE_INBOUND_TOKEN) to accept it.
+      JOBOCATE_INBOUND_TOKEN: ${JOBOCATE_INBOUND_TOKEN:-jobocate-inbound-dev-token}
+      # Local only: lets the receiver start without a STARTTLS certificate.
+      INBOUND_ENV: local
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

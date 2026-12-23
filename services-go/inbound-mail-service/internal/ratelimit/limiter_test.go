@@ -311,3 +311,25 @@ func TestExpiredHeldEntryRejoinsAtFrontOthersAtBack(t *testing.T) {
 		t.Fatalf("eviction order: a=%v b=%v", l.Has("192.0.2.10"), l.Has("192.0.2.11"))
 	}
 }
+
+func TestFailedRecipientsPerHour(t *testing.T) {
+	c := newClock()
+	l := New(Limits{FailedRcptsPerHour: 3, MaxTracked: 4}, c.now)
+	if l.FailedRcpt(ip1) || l.FailedRcpt(ip1) || !l.FailedRcpt(ip1) {
+		t.Fatal("third failure should reach the limit")
+	}
+	if !l.FailedRcptsBlocked(ip1) || l.FailedRcptsBlocked(net.ParseIP("192.0.2.200")) {
+		t.Fatal("blocked state wrong")
+	}
+	// Churning the table cannot evict the harvester's count.
+	for i := 0; i < 20; i++ {
+		l.AllowMessage(net.IPv4(198, 51, 100, byte(i)))
+	}
+	if !l.FailedRcptsBlocked(ip1) {
+		t.Fatal("failure count evicted")
+	}
+	c.t = c.t.Add(time.Hour)
+	if l.FailedRcptsBlocked(ip1) {
+		t.Fatal("block outlived the hour")
+	}
+}

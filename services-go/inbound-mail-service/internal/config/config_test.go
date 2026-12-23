@@ -18,7 +18,7 @@ import (
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
 func TestDefaults(t *testing.T) {
-	c, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app:8084", "JOBOCATE_INTERNAL_TOKEN": "t"}))
+	c, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app:8084", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestRequiredAndInvalid(t *testing.T) {
 	if _, err := Load(env(map[string]string{})); err == nil {
 		t.Fatal("missing app url accepted")
 	}
-	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app", "JOBOCATE_INTERNAL_TOKEN": "t"}
+	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}
 	for k, v := range map[string]string{"INBOUND_MAX_BYTES": "abc", "INBOUND_MAX_RECIPIENTS": "0", "INBOUND_LOOKUP_CACHE_TTL": "-1s", "INBOUND_TLS_CERT_FILE": "/c.pem"} {
 		m := map[string]string{}
 		for a, b := range base {
@@ -45,7 +45,7 @@ func TestRequiredAndInvalid(t *testing.T) {
 }
 
 func TestRateLimitDefaultsAndValidation(t *testing.T) {
-	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app", "JOBOCATE_INTERNAL_TOKEN": "t"}
+	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}
 	c, err := Load(env(base))
 	if err != nil || c.MaxConnPerIP != 10 || c.ConnPerMinute != 60 || c.MsgPerHour != 200 {
 		t.Fatalf("%+v %v", c, err)
@@ -99,13 +99,13 @@ func TestLoadTLS(t *testing.T) {
 		t.Fatal("swapped files accepted")
 	}
 	// Load refuses the half-set pair before startup too.
-	if _, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INTERNAL_TOKEN": "t", "INBOUND_TLS_KEY_FILE": key})); err == nil {
+	if _, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local", "INBOUND_TLS_KEY_FILE": key})); err == nil {
 		t.Fatal("Load accepted key without cert")
 	}
 }
 
 func TestProxyAndAggregateSettings(t *testing.T) {
-	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app", "JOBOCATE_INTERNAL_TOKEN": "t"}
+	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}
 	c, err := Load(env(base))
 	if err != nil || c.MaxConnections != 1000 || c.IPv6Factor56 != 4 || c.IPv6Factor48 != 16 || len(c.TrustedProxies) != 0 || c.ProxyHeaderTimeout != 3*time.Second || c.ProxyMaxPending != 64 {
 		t.Fatalf("%+v %v", c, err)
@@ -125,6 +125,31 @@ func TestProxyAndAggregateSettings(t *testing.T) {
 		}
 		if _, err := Load(env(m)); err == nil {
 			t.Fatalf("%s=%s accepted", k, v)
+		}
+	}
+}
+
+func TestInboundTokenTLSAndSessionLimits(t *testing.T) {
+	c, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}))
+	if err != nil || c.InboundToken != "t" || c.MaxFailedRcptPerSession != 5 || c.MaxFailedRcptPerHour != 50 || c.MaxConcurrentData != 32 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	// The old shared token is not read any more.
+	if _, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INTERNAL_TOKEN": "t", "INBOUND_ENV": "local"})); err == nil {
+		t.Fatal("started with JOBOCATE_INTERNAL_TOKEN only")
+	}
+	// Production (default) without a certificate refuses to start; with one it starts.
+	if _, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t"})); err == nil {
+		t.Fatal("production started without STARTTLS")
+	}
+	cert, key := writePair(t)
+	if _, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t",
+		"INBOUND_TLS_CERT_FILE": cert, "INBOUND_TLS_KEY_FILE": key})); err != nil {
+		t.Fatalf("production with TLS: %v", err)
+	}
+	for _, k := range []string{"INBOUND_MAX_FAILED_RCPT_PER_SESSION", "INBOUND_MAX_FAILED_RCPT_PER_HOUR", "INBOUND_MAX_CONCURRENT_DATA"} {
+		if _, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local", k: "0"})); err == nil {
+			t.Fatalf("%s=0 accepted", k)
 		}
 	}
 }

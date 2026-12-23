@@ -14,11 +14,13 @@ import (
 )
 
 type Config struct {
-	SMTPAddr       string
-	SMTPHostname   string
-	HTTPAddr       string
-	AppURL         string
-	InternalToken  string
+	SMTPAddr     string
+	SMTPHostname string
+	HTTPAddr     string
+	AppURL       string
+	InboundToken string
+	// Env is "local" only on a developer machine; anything else is treated as production.
+	Env            string
 	MaxBytes       int64
 	MaxRecipients  int
 	LookupCacheTTL time.Duration
@@ -32,9 +34,12 @@ type Config struct {
 	IPv6Factor56   int
 	IPv6Factor48   int
 	// TrustedProxies may send a PROXY protocol header; empty disables PROXY.
-	TrustedProxies     []*net.IPNet
-	ProxyHeaderTimeout time.Duration
-	ProxyMaxPending    int
+	TrustedProxies          []*net.IPNet
+	ProxyHeaderTimeout      time.Duration
+	ProxyMaxPending         int
+	MaxFailedRcptPerSession int
+	MaxFailedRcptPerHour    int
+	MaxConcurrentData       int
 }
 
 // Load reads env through getenv (os.Getenv in production).
@@ -46,14 +51,15 @@ func Load(getenv func(string) string) (Config, error) {
 		return def
 	}
 	c := Config{
-		SMTPAddr:      get("SMTP_ADDR", ":2525"),
-		SMTPHostname:  get("SMTP_HOSTNAME", "localhost"),
-		HTTPAddr:      get("HTTP_ADDR", ":8097"),
-		AppURL:        get("APPLICATION_SERVICE_INTERNAL_URL", ""),
-		InternalToken: get("JOBOCATE_INTERNAL_TOKEN", ""),
-		TLSCertFile:   get("INBOUND_TLS_CERT_FILE", ""),
-		TLSKeyFile:    get("INBOUND_TLS_KEY_FILE", ""),
-		LogLevel:      get("LOG_LEVEL", "info"),
+		SMTPAddr:     get("SMTP_ADDR", ":2525"),
+		SMTPHostname: get("SMTP_HOSTNAME", "localhost"),
+		HTTPAddr:     get("HTTP_ADDR", ":8097"),
+		AppURL:       get("APPLICATION_SERVICE_INTERNAL_URL", ""),
+		InboundToken: get("JOBOCATE_INBOUND_TOKEN", ""),
+		Env:          strings.ToLower(get("INBOUND_ENV", "production")),
+		TLSCertFile:  get("INBOUND_TLS_CERT_FILE", ""),
+		TLSKeyFile:   get("INBOUND_TLS_KEY_FILE", ""),
+		LogLevel:     get("LOG_LEVEL", "info"),
 	}
 	var err error
 	if c.MaxBytes, err = strconv.ParseInt(get("INBOUND_MAX_BYTES", "15728640"), 10, 64); err != nil || c.MaxBytes < 1024 {
@@ -77,6 +83,9 @@ func Load(getenv func(string) string) (Config, error) {
 		dst *int
 	}{
 		{"INBOUND_MAX_CONNECTIONS", "1000", &c.MaxConnections},
+		{"INBOUND_MAX_FAILED_RCPT_PER_SESSION", "5", &c.MaxFailedRcptPerSession},
+		{"INBOUND_MAX_FAILED_RCPT_PER_HOUR", "50", &c.MaxFailedRcptPerHour},
+		{"INBOUND_MAX_CONCURRENT_DATA", "32", &c.MaxConcurrentData},
 		{"INBOUND_IPV6_56_FACTOR", "4", &c.IPv6Factor56},
 		{"INBOUND_IPV6_48_FACTOR", "16", &c.IPv6Factor48},
 	} {
@@ -97,11 +106,15 @@ func Load(getenv func(string) string) (Config, error) {
 		return c, fmt.Errorf("INBOUND_LOOKUP_CACHE_TTL: must be a positive duration such as 5m")
 	}
 	// Refuse to start half-configured: without these every recipient would be refused or retried.
-	if c.AppURL == "" || c.InternalToken == "" {
-		return c, errors.New("APPLICATION_SERVICE_INTERNAL_URL and JOBOCATE_INTERNAL_TOKEN are required")
+	if c.AppURL == "" || c.InboundToken == "" {
+		return c, errors.New("APPLICATION_SERVICE_INTERNAL_URL and JOBOCATE_INBOUND_TOKEN are required")
 	}
 	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
 		return c, errors.New("set both INBOUND_TLS_CERT_FILE and INBOUND_TLS_KEY_FILE, or neither")
+	}
+	// Client replies carry candidate details: outside a developer machine STARTTLS is required.
+	if c.TLSCertFile == "" && c.Env != "local" {
+		return c, errors.New("INBOUND_TLS_CERT_FILE and INBOUND_TLS_KEY_FILE are required (set INBOUND_ENV=local only on a developer machine)")
 	}
 	return c, nil
 }

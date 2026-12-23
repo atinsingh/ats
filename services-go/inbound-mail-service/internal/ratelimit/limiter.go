@@ -23,6 +23,8 @@ type Limits struct {
 	MaxConcurrent   int
 	ConnsPerMinute  int
 	MessagesPerHour int
+	// FailedRcptsPerHour caps refused recipients per network per hour (directory harvesting).
+	FailedRcptsPerHour int
 	// MaxConnections caps concurrent connections from everyone together.
 	MaxConnections int
 	// IPv6Factor56 and IPv6Factor48 multiply the per-network limits for the /56 and /48 that
@@ -42,6 +44,9 @@ type entry struct {
 	conns      int
 	msgStart   time.Time
 	msgs       int
+	failLimit  int
+	failStart  time.Time
+	fails      int
 	lru        *list.Element // set while idle and evictable
 	heapIdx    int           // >= 0 while idle and at a limit
 	throttleTo time.Time
@@ -137,7 +142,8 @@ func (l *Limiter) lookup(ip net.IP, now time.Time) ([]*entry, Reason) {
 			}
 			f := l.factor(v.factor)
 			e = &entry{key: v.key, connLimit: l.lim.ConnsPerMinute * f, concLimit: l.lim.MaxConcurrent * f,
-				msgLimit: l.lim.MessagesPerHour * f, connStart: now, msgStart: now, heapIdx: -1}
+				msgLimit: l.lim.MessagesPerHour * f, failLimit: l.lim.FailedRcptsPerHour * f,
+				connStart: now, msgStart: now, failStart: now, heapIdx: -1}
 			l.entries[v.key] = e
 		}
 		l.detach(e)
@@ -224,6 +230,59 @@ func (l *Limiter) AllowMessage(ip net.IP) bool {
 	return true
 }
 
+// FailedRcptsBlocked reports, without counting, whether a network is already over its hourly
+// limit of refused recipients.
+func (l *Limiter) FailedRcptsBlocked(ip net.IP) bool {
+	if l.lim.FailedRcptsPerHour <= 0 {
+		return false
+	}
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	es, r := l.lookup(ip, now)
+	if r != OK {
+		return true
+	}
+	defer func() {
+		for _, e := range es {
+			l.settle(e, now)
+		}
+	}()
+	for _, e := range es {
+		if now.Sub(e.failStart) < time.Hour && e.fails >= e.failLimit {
+			return true
+		}
+	}
+	return false
+}
+
+// FailedRcpt counts one refused recipient. It returns true when the network has now reached its
+// hourly limit and should be disconnected.
+func (l *Limiter) FailedRcpt(ip net.IP) bool {
+	if l.lim.FailedRcptsPerHour <= 0 {
+		return false
+	}
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	es, r := l.lookup(ip, now)
+	if r != OK {
+		return true
+	}
+	over := false
+	for _, e := range es {
+		if now.Sub(e.failStart) >= time.Hour {
+			e.failStart, e.fails = now, 0
+		}
+		e.fails++
+		if e.fails >= e.failLimit {
+			over = true
+		}
+		l.settle(e, now)
+	}
+	return over
+}
+
 // Tracked is the number of entries held (for tests and metrics).
 func (l *Limiter) Tracked() int {
 	l.mu.Lock()
@@ -252,12 +311,17 @@ func (e *entry) heldUntil(now time.Time) time.Time {
 			until = t
 		}
 	}
+	if e.failLimit > 0 && 2*e.fails >= e.failLimit && now.Sub(e.failStart) < time.Hour {
+		if t := e.failStart.Add(time.Hour); t.After(until) {
+			until = t
+		}
+	}
 	return until
 }
 
 // expired is true when both windows have ended, so the entry holds no live count at all.
 func (e *entry) expired(now time.Time) bool {
-	return now.Sub(e.msgStart) >= time.Hour && now.Sub(e.connStart) >= time.Minute
+	return now.Sub(e.msgStart) >= time.Hour && now.Sub(e.connStart) >= time.Minute && now.Sub(e.failStart) >= time.Hour
 }
 
 func (l *Limiter) detach(e *entry) {

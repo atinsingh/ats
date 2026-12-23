@@ -19,7 +19,8 @@ import (
 	"github.com/emersion/go-message"
 	_ "github.com/emersion/go-message/charset" // non-UTF-8 text parts
 	"github.com/emersion/go-message/mail"
-	"golang.org/x/net/idna"
+
+	"github.com/jobocate/inbound-mail-service/internal/domain"
 )
 
 // Limits bound the work one message can cause.
@@ -94,6 +95,10 @@ func Parse(raw []byte, lim Limits) (*Message, error) {
 	out.FromAddress = strings.ToLower(from[0].Address)
 	out.FromName = from[0].Name
 	out.FromDomain, out.FromInvalid = FromDomain(out.FromAddress)
+	if !out.FromInvalid {
+		// Posted exactly as DMARC read it: the local part and the A-label domain.
+		out.FromAddress = out.FromAddress[:strings.LastIndexByte(out.FromAddress, '@')+1] + out.FromDomain
+	}
 	out.To = addresses(h, "To")
 	out.Cc = addresses(h, "Cc")
 	if s, err := h.Subject(); err == nil {
@@ -137,20 +142,20 @@ func countFields(h message.Header, key string) int {
 // FromDomain returns the header From domain used for DMARC. ok is false (invalid) for a local
 // part that still holds '@' or quotes after parsing, or a domain that is not a valid hostname;
 // DMARC must then fail rather than read as "no policy".
-func FromDomain(addr string) (domain string, invalid bool) {
+func FromDomain(addr string) (name string, invalid bool) {
 	at := strings.LastIndexByte(addr, '@')
 	if at < 1 || at == len(addr)-1 {
 		return "", true
 	}
-	local, d := addr[:at], strings.TrimSuffix(addr[at+1:], ".")
+	local := addr[:at]
 	if strings.ContainsAny(local, "@\"") {
 		return "", true
 	}
-	ascii, err := idna.Lookup.ToASCII(d)
-	if err != nil || !strings.Contains(ascii, ".") || len(ascii) > 253 {
+	ascii, err := domain.ASCII(addr[at+1:])
+	if err != nil || !strings.Contains(ascii, ".") {
 		return "", true
 	}
-	return strings.ToLower(ascii), false
+	return ascii, false
 }
 
 func addresses(h mail.Header, key string) []string {

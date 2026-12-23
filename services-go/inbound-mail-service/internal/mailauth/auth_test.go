@@ -205,3 +205,14 @@ func TestAlignmentFollowsPolicyModes(t *testing.T) {
 		t.Fatalf("temperror lookup: %+v", got)
 	}
 }
+
+func TestIDNDomainsAlignOnlyWithTheirOwnALabel(t *testing.T) {
+	raw, rec := signed(t, "xn--strae-oqa.de")
+	dns := FakeDNS{TXT: map[string][]string{"s1._domainkey.xn--strae-oqa.de": {rec}}}
+	if got := Check(context.Background(), dns, Input{Raw: raw, FromDomain: "straße.de"}); !got.Aligned {
+		t.Fatalf("straße.de vs its A-label: %+v", got)
+	}
+	if got := Check(context.Background(), dns, Input{Raw: raw, FromDomain: "strasse.de"}); got.Aligned {
+		t.Fatalf("strasse.de aligned with straße.de: %+v", got)
+	}
+}
