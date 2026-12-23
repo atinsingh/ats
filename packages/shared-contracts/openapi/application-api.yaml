@@ -313,9 +313,239 @@ paths:
                         type: array
                         items: { $ref: '#/components/schemas/Application' }
 
+  # ---- IATS-273: send submittals from the agency's own domain and capture decisions ----
+  /api/v1/mail/domain:
+    get:
+      summary: The firm's agency mail domain and the DNS records it needs
+      operationId: getMailDomain
+      responses:
+        '200': { description: The domain., content: { application/json: { schema: { $ref: '#/components/schemas/MailDomain' } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+    post:
+      summary: Register the agency domain (firm admins). Generates a DKIM key server-side.
+      operationId: registerMailDomain
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              properties:
+                domain: { type: string, description: 'IDNA-normalised; wildcards, IP literals and platform domains are refused.' }
+      responses:
+        '201': { description: 'Registered as PENDING.', content: { application/json: { schema: { $ref: '#/components/schemas/MailDomain' } } } }
+        '400': { $ref: './_common.yaml#/components/responses/BadRequest' }
+        '403': { $ref: './_common.yaml#/components/responses/Forbidden' }
+        '409': { description: MAIL_DOMAIN_TAKEN (verified by another firm) or MAIL_DOMAIN_EXISTS., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+    delete:
+      summary: Remove the agency domain (firm admins). Sending stops.
+      operationId: removeMailDomain
+      responses:
+        '204': { description: Removed. }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/domain/verify:
+    post:
+      summary: Look up the DNS records and mark the domain VERIFIED or FAILED (firm admins)
+      operationId: verifyMailDomain
+      responses:
+        '200': { description: Checked., content: { application/json: { schema: { $ref: '#/components/schemas/MailDomain' } } } }
+        '409': { description: MAIL_DOMAIN_TAKEN., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+  /api/v1/mail/sender:
+    get:
+      summary: The calling recruiter's sending identity
+      operationId: getMailSender
+      responses:
+        '200': { description: Identity., content: { application/json: { schema: { $ref: '#/components/schemas/MailSender' } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+    put:
+      summary: Set the calling recruiter's sending identity
+      operationId: saveMailSender
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MailSenderInput' } } }
+      responses:
+        '200': { description: Saved., content: { application/json: { schema: { $ref: '#/components/schemas/MailSender' } } } }
+        '400': { $ref: './_common.yaml#/components/responses/BadRequest' }
+        '409': { description: MAIL_SENDER_TAKEN., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+  /api/v1/submittals/{id}/mail/preview:
+    post:
+      summary: Render what would be sent. Sends nothing.
+      operationId: previewSubmittalMail
+      parameters: [{ $ref: '#/components/parameters/SubmittalId' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SubmittalMailRequest' } } }
+      responses:
+        '200': { description: Preview., content: { application/json: { schema: { $ref: '#/components/schemas/SubmittalMailPreview' } } } }
+        '400': { $ref: './_common.yaml#/components/responses/BadRequest' }
+        '409': { description: MAIL_DOMAIN_NOT_VERIFIED or MAIL_SENDER_MISSING., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+  /api/v1/submittals/{id}/mail/send:
+    post:
+      summary: Send the approved submittal from the agency's reply subdomain (DKIM-signed). Approves a submittal awaiting approval.
+      operationId: sendSubmittalMail
+      parameters: [{ $ref: '#/components/parameters/SubmittalId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/SubmittalMailRequest' }
+                - type: object
+                  required: [approved]
+                  properties:
+                    approved: { type: boolean, const: true }
+      responses:
+        '201':
+          description: Sent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [threadId, messageId, sentAt]
+                properties:
+                  threadId: { type: string, format: uuid }
+                  messageId: { type: string }
+                  sentAt: { type: string, format: date-time }
+        '400': { $ref: './_common.yaml#/components/responses/BadRequest' }
+        '409': { description: MAIL_DOMAIN_NOT_VERIFIED or MAIL_SENDER_MISSING., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+        '502': { description: MAIL_SEND_FAILED., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+        '503': { description: MAIL_NOT_CONFIGURED., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+  /api/v1/submittals/{id}/mail/threads:
+    get:
+      summary: Mail threads of a submittal
+      operationId: listSubmittalMailThreads
+      parameters: [{ $ref: '#/components/parameters/SubmittalId' }]
+      responses:
+        '200': { description: Threads., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/MailThread' } } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/threads/{id}/reply:
+    post:
+      summary: The recruiter's reply on a live thread, sent from Insyght (same token, In-Reply-To/References)
+      operationId: replyOnMailThread
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string } } } } }
+      responses:
+        '201':
+          description: Sent.
+          content:
+            application/json:
+              schema: { type: object, required: [messageId, sentAt], properties: { messageId: { type: string }, sentAt: { type: string, format: date-time } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/inbound:
+    get:
+      summary: Inbound replies and logged calls for the caller's firm
+      operationId: listInboundMail
+      parameters: [{ name: open, in: query, schema: { type: boolean, default: true } }]
+      responses:
+        '200': { description: Replies., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/InboundMail' } } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/inbound/{id}/confirm:
+    post:
+      summary: A person confirms the decision in a reply. Written through the submittal decision code.
+      operationId: confirmInboundMail
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ConfirmInboundRequest' } } }
+      responses:
+        '200': { description: Confirmed., content: { application/json: { schema: { $ref: '#/components/schemas/InboundMail' } } } }
+        '409': { description: MAIL_ALREADY_RESOLVED or SUBMITTAL_INVALID_STATE., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+  /api/v1/mail/inbound/{id}/dismiss:
+    post:
+      summary: Mark a reply as not a decision
+      operationId: dismissInboundMail
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Dismissed., content: { application/json: { schema: { $ref: '#/components/schemas/InboundMail' } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/submittals/{id}/decisions:
+    get:
+      summary: Decisions recorded on a submittal
+      operationId: listSubmittalDecisions
+      parameters: [{ $ref: '#/components/parameters/SubmittalId' }]
+      responses:
+        '200': { description: Decisions., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/SubmittalDecision' } } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+    post:
+      summary: Log a decision heard by phone or off-thread
+      operationId: logSubmittalDecision
+      parameters: [{ $ref: '#/components/parameters/SubmittalId' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LogDecisionRequest' } } }
+      responses:
+        '201': { description: Logged., content: { application/json: { schema: { $ref: '#/components/schemas/SubmittalDecision' } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/submittals/{id}/calls:
+    post:
+      summary: Log a call with no decision yet. Holds chases until resolved.
+      operationId: logSubmittalCall
+      parameters: [{ $ref: '#/components/parameters/SubmittalId' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [note], properties: { note: { type: string } } } } }
+      responses:
+        '201': { description: Logged., content: { application/json: { schema: { $ref: '#/components/schemas/InboundMail' } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/decisions/{id}/wrong-match:
+    post:
+      summary: A recruiter marks a decision as matched to the wrong submittal
+      operationId: markDecisionWrongMatch
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string } } } } }
+      responses:
+        '200': { description: Marked., content: { application/json: { schema: { $ref: '#/components/schemas/SubmittalDecision' } } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/decisions/export.csv:
+    get:
+      summary: Per-tenant decision audit, one row per submittal decision
+      operationId: exportDecisionAudit
+      responses:
+        '200':
+          description: 'Columns: submittal_id,sent_at,decision,channel,received_at,captured_at,captured_before_next_queue,wrong_match'
+          content: { text/csv: { schema: { type: string } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /internal/v1/inbound-mail/recipients:
+    get:
+      summary: Whether inbound-mail-service may accept mail for this recipient (RCPT time)
+      operationId: internalCheckInboundRecipient
+      security: [{ internalBearer: [] }]
+      parameters: [{ name: address, in: query, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Accept., content: { application/json: { schema: { type: object, properties: { accept: { type: boolean } } } } } }
+        '404': { description: Unknown recipient; reject at RCPT. }
+  /internal/v1/inbound-mail:
+    post:
+      summary: A parsed inbound message. The tenant comes from the recipient domain and token rows, never a header.
+      operationId: internalReceiveInboundMail
+      security: [{ internalBearer: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/InboundMailIngest' } } }
+      responses:
+        '200':
+          description: Stored (or a duplicate).
+          content:
+            application/json:
+              schema: { type: object, required: [id, route, duplicate], properties: { id: { type: string, format: uuid }, route: { type: string }, duplicate: { type: boolean } } }
+        '400': { $ref: './_common.yaml#/components/responses/BadRequest' }
+        '404': { description: Unknown recipient. }
+
 components:
   securitySchemes:
     bearerJwt: { $ref: './_common.yaml#/components/securitySchemes/bearerJwt' }
+    internalBearer:
+      type: http
+      scheme: bearer
+      description: Static service-to-service bearer token (`jobocate.internal-token`).
+
+  parameters:
+    SubmittalId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
 
   schemas:
     Application:
@@ -386,3 +616,178 @@ components:
           items: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+
+    # ---- IATS-273 ----
+    PassReason: { type: string, enum: [SKILLS, PAY, LOCATION, TIMING, FIT, NOT_SAID] }
+    MailDecisionKind: { type: string, enum: [INTERVIEW, PASS, QUESTION] }
+    MailDnsRecord:
+      type: object
+      required: [purpose, type, name, value, ok]
+      properties:
+        purpose: { type: string, enum: [MX, SPF, DKIM, DMARC] }
+        type: { type: string, enum: [MX, TXT] }
+        name: { type: string }
+        value: { type: string }
+        ok: { type: ['boolean', 'null'] }
+    MailDomain:
+      type: object
+      required: [id, domain, replySubdomain, status, records, sendingEnabled]
+      description: The DKIM private key is never returned.
+      properties:
+        id: { type: string, format: uuid }
+        domain: { type: string }
+        replySubdomain: { type: string }
+        status: { type: string, enum: [PENDING, VERIFIED, FAILED] }
+        verifiedAt: { type: ['string', 'null'], format: date-time }
+        lastCheckedAt: { type: ['string', 'null'], format: date-time }
+        records: { type: array, items: { $ref: '#/components/schemas/MailDnsRecord' } }
+        sendingEnabled: { type: boolean }
+    MailSenderInput:
+      type: object
+      required: [localPart, displayName, copyTo, timeZone]
+      properties:
+        localPart: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,39}$' }
+        displayName: { type: string, maxLength: 80 }
+        copyTo: { type: string, format: email, description: Must be on the agency domain or a subdomain. }
+        timeZone: { type: string, description: IANA region zone. }
+    MailSender:
+      allOf:
+        - { $ref: '#/components/schemas/MailSenderInput' }
+        - type: object
+          properties:
+            address: { type: ['string', 'null'] }
+    SubmittalMailRequest:
+      type: object
+      required: [toEmail, toName, subject, body, attachCv]
+      properties:
+        toEmail: { type: string, format: email }
+        toName: { type: string }
+        subject: { type: string, maxLength: 200 }
+        body: { type: string }
+        attachCv: { type: boolean }
+    SubmittalMailPreview:
+      type: object
+      required: [from, to, replyTo, subject, body, copyTo]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        replyTo: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        attachment:
+          type: ['object', 'null']
+          properties: { filename: { type: string }, sizeBytes: { type: integer } }
+        copyTo: { type: string }
+    MailMessage:
+      type: object
+      required: [id, direction, fromAddress, at]
+      properties:
+        id: { type: string, format: uuid }
+        direction: { type: string, enum: [OUTBOUND, INBOUND] }
+        fromAddress: { type: string }
+        subject: { type: ['string', 'null'] }
+        bodyText: { type: ['string', 'null'], description: Null once purged after 90 days. }
+        at: { type: string, format: date-time }
+    MailThread:
+      type: object
+      required: [id, submittalId, clientEmail, subject, replyAddress, createdAt, messages]
+      properties:
+        id: { type: string, format: uuid }
+        submittalId: { type: string, format: uuid }
+        clientEmail: { type: string }
+        clientName: { type: ['string', 'null'] }
+        subject: { type: string }
+        replyAddress: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastOutboundAt: { type: ['string', 'null'], format: date-time }
+        messages: { type: array, items: { $ref: '#/components/schemas/MailMessage' } }
+    InboundMail:
+      type: object
+      required: [id, route, fromAddress, receivedAt, autoSubmitted, bounce, proposalStatus, oneClick]
+      properties:
+        id: { type: string, format: uuid }
+        threadId: { type: ['string', 'null'], format: uuid }
+        submittalId: { type: ['string', 'null'], format: uuid }
+        route: { type: string, enum: [THREAD, SENDER, FORWARDING, REVIEW, CALL] }
+        fromAddress: { type: string }
+        fromName: { type: ['string', 'null'] }
+        subject: { type: ['string', 'null'] }
+        bodyText: { type: ['string', 'null'] }
+        receivedAt: { type: string, format: date-time }
+        autoSubmitted: { type: boolean }
+        bounce: { type: boolean }
+        auth:
+          type: ['object', 'null']
+          description: SPF, DKIM and DMARC results, recorded as signals only.
+          properties: { spf: { type: string }, dkim: { type: string }, dmarc: { type: string } }
+        proposal:
+          type: ['object', 'null']
+          description: The AI's reading. A proposal only; a person confirms.
+          properties:
+            decision: { type: string, enum: [INTERVIEW, PASS, QUESTION, OTHER] }
+            passReason: { oneOf: [{ $ref: '#/components/schemas/PassReason' }, { type: 'null' }] }
+            confidence: { type: number, minimum: 0, maximum: 1 }
+            span: { type: ['string', 'null'], description: Exact quote from the reply. }
+        proposalStatus: { type: string, enum: [PENDING, READY, NONE] }
+        oneClick: { type: boolean }
+        resolution: { type: ['string', 'null'], enum: [CONFIRMED, DISMISSED, NOT_A_DECISION, null] }
+        resolvedAt: { type: ['string', 'null'], format: date-time }
+    ConfirmInboundRequest:
+      type: object
+      required: [decision]
+      properties:
+        submittalId: { type: string, format: uuid, description: Required when the reply is not on a thread; must be the caller's firm's. }
+        decision: { $ref: '#/components/schemas/MailDecisionKind' }
+        passReason: { $ref: '#/components/schemas/PassReason' }
+        note: { type: string, maxLength: 280 }
+    LogDecisionRequest:
+      type: object
+      required: [decision, channel]
+      properties:
+        decision: { $ref: '#/components/schemas/MailDecisionKind' }
+        passReason: { $ref: '#/components/schemas/PassReason' }
+        note: { type: string, maxLength: 280 }
+        channel: { type: string, enum: [phone, other] }
+        receivedAt: { type: string, format: date-time }
+    SubmittalDecision:
+      type: object
+      required: [id, submittalId, decision, channel, receivedAt, capturedAt, wrongMatch]
+      properties:
+        id: { type: string, format: uuid }
+        submittalId: { type: string, format: uuid }
+        decision: { $ref: '#/components/schemas/MailDecisionKind' }
+        passReason: { oneOf: [{ $ref: '#/components/schemas/PassReason' }, { type: 'null' }] }
+        channel: { type: string, enum: [thread_reply, from_reply, forwarded, phone, link, other] }
+        receivedAt: { type: string, format: date-time }
+        capturedAt: { type: string, format: date-time }
+        wrongMatch: { type: boolean }
+        mailMessageId: { type: ['string', 'null'], format: uuid }
+    InboundMailIngest:
+      type: object
+      required: [rawSha256, recipients, receivedAt, autoSubmitted, bounce]
+      properties:
+        rawSha256: { type: string }
+        messageId: { type: ['string', 'null'] }
+        envelopeFrom: { type: ['string', 'null'] }
+        recipients: { type: array, items: { type: string } }
+        fromAddress: { type: ['string', 'null'] }
+        fromName: { type: ['string', 'null'] }
+        to: { type: array, items: { type: string } }
+        cc: { type: array, items: { type: string } }
+        subject: { type: ['string', 'null'] }
+        inReplyTo: { type: ['string', 'null'] }
+        references: { type: array, items: { type: string } }
+        date: { type: ['string', 'null'], format: date-time }
+        receivedAt: { type: string, format: date-time }
+        textBody: { type: ['string', 'null'], maxLength: 200000 }
+        attachments:
+          type: array
+          description: Metadata only; attachments are not stored.
+          items: { type: object, properties: { filename: { type: string }, contentType: { type: string }, size: { type: integer } } }
+        autoSubmitted: { type: boolean }
+        bounce: { type: boolean }
+        auth:
+          type: object
+          properties: { spf: { type: string }, dkim: { type: string }, dkimDomain: { type: ['string', 'null'] }, dmarc: { type: string } }
+        remoteIp: { type: ['string', 'null'] }
+        helo: { type: ['string', 'null'] }

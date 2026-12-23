@@ -122,9 +122,38 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/NotificationPreference' }
 
+  /internal/v1/mail/raw:
+    post:
+      summary: Relay an already DKIM-signed RFC 5322 message through the configured SMTP relay (IATS-273)
+      description: Called by application-service only. The bytes are sent unchanged so the signature stays valid.
+      operationId: internalRelayRawMail
+      security: [{ internalBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [envelopeFrom, recipients, raw]
+              properties:
+                envelopeFrom: { type: string }
+                recipients: { type: array, maxItems: 50, items: { type: string } }
+                raw: { type: string, contentEncoding: base64 }
+                correlationId: { type: string }
+      responses:
+        '202':
+          description: Accepted by the relay.
+          content: { application/json: { schema: { type: object, properties: { providerMessageId: { type: string } } } } }
+        '400': { $ref: './_common.yaml#/components/responses/BadRequest' }
+        '502': { description: The relay refused or could not be reached. }
+
 components:
   securitySchemes:
     bearerJwt: { $ref: './_common.yaml#/components/securitySchemes/bearerJwt' }
+    internalBearer:
+      type: http
+      scheme: bearer
+      description: Static service-to-service bearer token (`jobocate.internal-token`).
 
   schemas:
     NotificationType:

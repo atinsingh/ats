@@ -302,9 +302,32 @@ paths:
               schema: { $ref: '#/components/schemas/CandidateProfilePublic' }
         '404': { $ref: './_common.yaml#/components/responses/NotFound' }
 
+  /internal/v1/candidates/{id}/resume-file:
+    get:
+      summary: The person's CV file for a submittal email (IATS-273). application-service only.
+      description: Tenant from the internal caller's X-Jobocate-Tenant-Id; another firm's or an erased person is 404.
+      operationId: internalGetResumeFile
+      security: [{ internalBearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: resumeId, in: query, schema: { type: string, format: uuid } }
+        - { name: X-Jobocate-Tenant-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The file bytes.
+          headers:
+            X-Resume-Filename: { schema: { type: string } }
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+        '413': { description: Over 10 MB. }
+
 components:
   securitySchemes:
     bearerJwt: { $ref: './_common.yaml#/components/securitySchemes/bearerJwt' }
+    internalBearer:
+      type: http
+      scheme: bearer
+      description: Static service-to-service bearer token (`jobocate.internal-token`).
 
   schemas:
     CandidateProfile:

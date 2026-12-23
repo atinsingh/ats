@@ -340,6 +340,136 @@ export type SubmittalRecord = {
   createdAt: string;
   /** IATS-271: the times the client offered with an interview answer on their shortlist link. */
   clientAvailability?: string | null;
+  /**
+   * IATS-273: an unresolved reply or logged call is newer than the last thing sent, or a decision
+   * was recorded since. Never suggest a chase or pause while this is true.
+   */
+  replyWaiting?: boolean;
+};
+
+/** IATS-273: the agency's own sending domain. Mail goes out from reply.<domain>. */
+export type MailDomainStatus = 'PENDING' | 'VERIFIED' | 'FAILED';
+export type MailDnsRecord = {
+  purpose: 'MX' | 'SPF' | 'DKIM' | 'DMARC';
+  type: 'MX' | 'TXT';
+  name: string;
+  value: string;
+  /** Null until a check has run. */
+  ok: boolean | null;
+};
+export type MailDomain = {
+  id: string;
+  domain: string;
+  replySubdomain: string;
+  status: MailDomainStatus;
+  verifiedAt: string | null;
+  lastCheckedAt: string | null;
+  records: MailDnsRecord[];
+  /** True only once VERIFIED. */
+  sendingEnabled: boolean;
+};
+/** The recruiter's own address on the reply subdomain, and where their no-reply copies go. */
+export type MailSender = {
+  localPart: string;
+  displayName: string;
+  copyTo: string;
+  timeZone: string;
+  address: string | null;
+};
+export type MailSenderInput = Omit<MailSender, 'address'>;
+export type SubmittalMailRequest = {
+  toEmail: string;
+  toName: string;
+  subject: string;
+  body: string;
+  attachCv: boolean;
+};
+export type SubmittalMailPreview = {
+  from: string;
+  to: string;
+  replyTo: string;
+  subject: string;
+  body: string;
+  attachment: { filename: string; sizeBytes: number } | null;
+  copyTo: string;
+};
+export type SubmittalMailSent = { threadId: string; messageId: string; sentAt: string };
+export type MailMessage = {
+  id: string;
+  direction: 'OUTBOUND' | 'INBOUND';
+  fromAddress: string;
+  subject: string | null;
+  bodyText: string | null;
+  at: string;
+};
+export type MailThread = {
+  id: string;
+  submittalId: string;
+  clientEmail: string;
+  clientName: string | null;
+  subject: string;
+  replyAddress: string;
+  createdAt: string;
+  lastOutboundAt: string | null;
+  messages: MailMessage[];
+};
+export type MailDecisionKind = 'INTERVIEW' | 'PASS' | 'QUESTION';
+export type InboundRoute = 'THREAD' | 'SENDER' | 'FORWARDING' | 'REVIEW' | 'CALL';
+/** A reply that reached Insyght, or a logged call. The proposal is the AI's guess; a person confirms. */
+export type InboundMail = {
+  id: string;
+  threadId: string | null;
+  submittalId: string | null;
+  route: InboundRoute;
+  fromAddress: string;
+  fromName: string | null;
+  subject: string | null;
+  bodyText: string | null;
+  receivedAt: string;
+  autoSubmitted: boolean;
+  bounce: boolean;
+  auth: { spf: string; dkim: string; dmarc: string } | null;
+  proposal: {
+    decision: MailDecisionKind | 'OTHER';
+    passReason: PassReason | null;
+    confidence: number;
+    span: string | null;
+  } | null;
+  proposalStatus: 'PENDING' | 'READY' | 'NONE';
+  oneClick: boolean;
+  resolution: null | 'CONFIRMED' | 'DISMISSED' | 'NOT_A_DECISION';
+  resolvedAt: string | null;
+};
+export type DecisionChannel =
+  | 'thread_reply'
+  | 'from_reply'
+  | 'forwarded'
+  | 'phone'
+  | 'link'
+  | 'other';
+export type SubmittalDecision = {
+  id: string;
+  submittalId: string;
+  decision: MailDecisionKind;
+  passReason: PassReason | null;
+  channel: DecisionChannel;
+  receivedAt: string;
+  capturedAt: string;
+  wrongMatch: boolean;
+  mailMessageId: string | null;
+};
+export type LogDecisionInput = {
+  decision: MailDecisionKind;
+  passReason?: PassReason;
+  note?: string;
+  channel: 'phone' | 'other';
+  receivedAt?: string;
+};
+export type ConfirmInboundInput = {
+  submittalId?: string;
+  decision: MailDecisionKind;
+  passReason?: PassReason;
+  note?: string;
 };
 
 /** A client shortlist link, recruiter side (IATS-239, IATS-271). The token is never listed. */
@@ -1317,6 +1447,68 @@ export function createJobocateClient(options: JobocateClientOptions) {
           method: 'POST',
           body: JSON.stringify({ reason }),
         }),
+      /** IATS-273: what would go out, rendered by the server. Sends nothing. */
+      previewMail: (id: string, input: SubmittalMailRequest) =>
+        request<SubmittalMailPreview>(`/api/v1/submittals/${encodeURIComponent(id)}/mail/preview`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      /** Sends the approved preview from the agency's reply subdomain. A person must approve it. */
+      sendMail: (id: string, input: SubmittalMailRequest) =>
+        request<SubmittalMailSent>(`/api/v1/submittals/${encodeURIComponent(id)}/mail/send`, {
+          method: 'POST',
+          body: JSON.stringify({ ...input, approved: true }),
+        }),
+      threads: (id: string) =>
+        request<MailThread[]>(`/api/v1/submittals/${encodeURIComponent(id)}/mail/threads`),
+      decisions: (id: string) =>
+        request<SubmittalDecision[]>(`/api/v1/submittals/${encodeURIComponent(id)}/decisions`),
+      /** One-click record of a decision heard by phone or off-thread. */
+      logDecision: (id: string, input: LogDecisionInput) =>
+        request<SubmittalDecision>(`/api/v1/submittals/${encodeURIComponent(id)}/decisions`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      /** A call with no decision yet. Holds chases until it is resolved. */
+      logCall: (id: string, note: string) =>
+        request<InboundMail>(`/api/v1/submittals/${encodeURIComponent(id)}/calls`, {
+          method: 'POST',
+          body: JSON.stringify({ note }),
+        }),
+    },
+    mail: {
+      domain: () => request<MailDomain>(`/api/v1/mail/domain`),
+      registerDomain: (domain: string) =>
+        request<MailDomain>(`/api/v1/mail/domain`, {
+          method: 'POST',
+          body: JSON.stringify({ domain }),
+        }),
+      verifyDomain: () => request<MailDomain>(`/api/v1/mail/domain/verify`, { method: 'POST' }),
+      removeDomain: () => request<void>(`/api/v1/mail/domain`, { method: 'DELETE' }),
+      sender: () => request<MailSender>(`/api/v1/mail/sender`),
+      saveSender: (input: MailSenderInput) =>
+        request<MailSender>(`/api/v1/mail/sender`, { method: 'PUT', body: JSON.stringify(input) }),
+      inbound: (open = true) => request<InboundMail[]>(`/api/v1/mail/inbound?open=${open}`),
+      confirm: (id: string, input: ConfirmInboundInput) =>
+        request<InboundMail>(`/api/v1/mail/inbound/${encodeURIComponent(id)}/confirm`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      dismiss: (id: string) =>
+        request<InboundMail>(`/api/v1/mail/inbound/${encodeURIComponent(id)}/dismiss`, {
+          method: 'POST',
+        }),
+      /** The recruiter's reply on a live thread, sent from Insyght. */
+      reply: (threadId: string, body: string) =>
+        request<{ messageId: string; sentAt: string }>(
+          `/api/v1/mail/threads/${encodeURIComponent(threadId)}/reply`,
+          { method: 'POST', body: JSON.stringify({ body }) },
+        ),
+      wrongMatch: (decisionId: string, note?: string) =>
+        request<SubmittalDecision>(
+          `/api/v1/mail/decisions/${encodeURIComponent(decisionId)}/wrong-match`,
+          { method: 'POST', body: JSON.stringify({ note }) },
+        ),
     },
     interviews: {
       /** Scheduled and rescheduled interviews in a window, soonest first. Recruiter roles only. */

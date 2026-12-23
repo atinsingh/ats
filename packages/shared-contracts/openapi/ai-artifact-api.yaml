@@ -253,12 +253,16 @@ components:
         - REJECTION_EMAIL
         - SCREENING_QUESTIONS
         - SHORTLIST_RECOMMENDATION
+        - CANDIDATE_UPDATE
+        - CALL_NOTE
+        # IATS-273: the proposed decision in a client's reply, as JSON. A person confirms it.
+        - CLIENT_REPLY_DECISION
     AiArtifactStatus:
       type: string
       enum: [DRAFT, READY_FOR_REVIEW, APPROVED, REJECTED, FAILED, ARCHIVED]
     AiArtifactSubjectType:
       type: string
-      enum: [CANDIDATE_PROFILE, APPLICATION, JOB, RESUME, INTERVIEW]
+      enum: [CANDIDATE_PROFILE, APPLICATION, JOB, RESUME, INTERVIEW, INBOUND_MAIL]
 
     RequestArtifactRequest:
       type: object
