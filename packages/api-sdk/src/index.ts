@@ -454,7 +454,8 @@ export type MailThread = {
   lastOutboundAt: string | null;
   messages: MailMessage[];
 };
-export type MailDecisionKind = 'INTERVIEW' | 'PASS' | 'QUESTION';
+/** OFFER comes only from a recorded client update or a sync, never from a reply proposal. */
+export type MailDecisionKind = 'INTERVIEW' | 'PASS' | 'QUESTION' | 'OFFER';
 export type InboundRoute = 'THREAD' | 'SENDER' | 'FORWARDING' | 'REVIEW' | 'CALL';
 /** A reply that reached Insyght, or a logged call. The proposal is the AI's guess; a person confirms. */
 export type InboundMail = {
@@ -1487,7 +1488,13 @@ export function createJobocateClient(options: JobocateClientOptions) {
         }),
       clientUpdate: (
         id: string,
-        input: { status?: SubmittalStatus; passReason?: PassReason; note?: string },
+        input: {
+          status?: SubmittalStatus;
+          passReason?: PassReason;
+          note?: string;
+          /** The client asked for more information: recorded as a question decision. */
+          question?: boolean;
+        },
       ) =>
         request<SubmittalRecord>(`/api/v1/submittals/${encodeURIComponent(id)}/client-update`, {
           method: 'POST',

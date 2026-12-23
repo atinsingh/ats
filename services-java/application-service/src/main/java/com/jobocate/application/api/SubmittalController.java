@@ -104,7 +104,8 @@ public class SubmittalController {
             @RequestHeader(value = USER, required = false) UUID actor) {
         return SubmittalResponse.from(
                 decisions.recordUpdate(id, body.status(), body.passReason(), body.note(),
-                        com.jobocate.application.application.SubmittalDecisions.Channel.other, actor));
+                        com.jobocate.application.application.SubmittalDecisions.Channel.other,
+                        Boolean.TRUE.equals(body.question()), actor));
     }
 
     /** Why they passed, learned after the pass was recorded. */
@@ -134,7 +135,8 @@ public class SubmittalController {
             Boolean confirmResubmit,
             BigDecimal payRate) {}
 
-    public record ClientUpdateRequest(SubmittalStatus status, PassReason passReason, String note) {}
+    /** {@code question}: the client asked for more information (an explicit flag, not read from the note). */
+    public record ClientUpdateRequest(SubmittalStatus status, PassReason passReason, String note, Boolean question) {}
 
     public record PassReasonRequest(PassReason reason, String note) {}
 

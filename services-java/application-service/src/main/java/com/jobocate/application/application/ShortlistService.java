@@ -542,13 +542,13 @@ public class ShortlistService {
                 case MORE_INFO -> null;
             }, null);
             // IATS-273: the capture audit counts link answers too.
-            decisions.log(link.tenantId(), s.getId(), switch (decision) {
+            UUID logged = decisions.log(link.tenantId(), s.getId(), switch (decision) {
                 case INTERVIEW -> SubmittalDecisions.Decision.INTERVIEW;
                 case PASS -> SubmittalDecisions.Decision.PASS;
                 case MORE_INFO -> SubmittalDecisions.Decision.QUESTION;
             }, s.getPassReason(), SubmittalDecisions.Channel.link, Instant.now(), null, null,
                     link.replyByZone() != null ? link.replyByZone() : "UTC", null);
-            if (decision != Decision.MORE_INFO) decisions.resolveOpen(link.tenantId(), s.getId(), null);
+            if (decision != Decision.MORE_INFO) decisions.resolveOpen(link.tenantId(), s.getId(), null, logged);
         } finally {
             if (previous == null) TenantContext.clear();
             else TenantContext.setCurrentTenant(previous);

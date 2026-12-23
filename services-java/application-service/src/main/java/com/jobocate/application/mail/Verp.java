@@ -30,7 +30,7 @@ public class Verp {
     String token(UUID tenant, UUID messageRow, boolean copy) {
         String id = messageRow.toString().replace("-", "");
         String kind = copy ? "k" : "c";
-        return id + "-" + kind + mac(tenant, id, kind);
+        return id + "-" + kind + mac(settings.key(), tenant, id, kind);
     }
 
     /** What a token names, or null when it is malformed or was not made for this tenant. */
@@ -39,18 +39,21 @@ public class Verp {
         String id = token.substring(0, 32);
         String kind = token.substring(33, 34);
         if (!id.matches("^[0-9a-f]{32}$") || !(kind.equals("c") || kind.equals("k"))) return null;
-        if (!MessageDigest.isEqual(mac(tenant, id, kind).getBytes(StandardCharsets.US_ASCII),
-                token.substring(34).getBytes(StandardCharsets.US_ASCII))) {
-            return null;
-        }
+        byte[] given = token.substring(34).getBytes(StandardCharsets.US_ASCII);
+        byte[] previous = settings.previousKey();
+        boolean ok = MessageDigest.isEqual(mac(settings.key(), tenant, id, kind).getBytes(StandardCharsets.US_ASCII), given)
+                // Mail sent before a JOBOCATE_MAIL_KEY rotation still has its bounces matched.
+                || (previous != null
+                    && MessageDigest.isEqual(mac(previous, tenant, id, kind).getBytes(StandardCharsets.US_ASCII), given));
+        if (!ok) return null;
         return new Bounced(UUID.fromString(id.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5")),
                 kind.equals("k"));
     }
 
-    private String mac(UUID tenant, String id, String kind) {
+    private static String mac(byte[] key, UUID tenant, String id, String kind) {
         try {
             Mac derive = Mac.getInstance("HmacSHA256");
-            derive.init(new SecretKeySpec(settings.key(), "HmacSHA256"));
+            derive.init(new SecretKeySpec(key, "HmacSHA256"));
             Mac m = Mac.getInstance("HmacSHA256");
             m.init(new SecretKeySpec(derive.doFinal("mail-verp".getBytes(StandardCharsets.UTF_8)), "HmacSHA256"));
             byte[] d = m.doFinal((tenant + "|" + id + "|" + (kind.equals("k") ? "copy" : "client")).getBytes(StandardCharsets.UTF_8));

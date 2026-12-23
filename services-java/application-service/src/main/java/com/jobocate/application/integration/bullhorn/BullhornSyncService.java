@@ -216,7 +216,7 @@ public class BullhornSyncService {
                 SubmittalEntity s = submittals.findByTenantIdAndId(tenant, local).orElse(null);
                 if (s == null || s.getStatus() == mapped.get()) return false;
                 decisions.recordUpdate(local, mapped.get(), null, NOTE,
-                        SubmittalDecisions.Channel.other, null);
+                        SubmittalDecisions.Channel.other, false, null);
                 return true;
             }));
         } catch (ApplicationException ex) {

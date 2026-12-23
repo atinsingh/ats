@@ -1070,6 +1070,78 @@ class MailFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    void anOfferIsAuditedAndALaterReplyStillConfirms() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        inbound(reply(replyTo, "We would like to make an offer", true)).andExpect(status().isOk());
+        postJson(post("/api/v1/submittals/{id}/client-update", s[0]), tenant, Map.of("status", "OFFER", "note", "Offer at 70k"))
+                .andExpect(status().isOk());
+        JsonNode d = call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", s[0]), tenant)));
+        assertThat(d.get(0).get("decision").asText()).isEqualTo("OFFER");
+        assertThat(db.queryForObject("SELECT count(*) FROM mail_messages WHERE submittal_id = ?::uuid AND direction = 'INBOUND'"
+                + " AND resolution IS NULL", Integer.class, UUID.fromString(s[0]))).isZero();
+        String csv = mvc.perform(as(get("/api/v1/mail/decisions/export.csv"), tenant)).andReturn().getResponse().getContentAsString();
+        assertThat(csv).contains(",OFFER,other,");
+        // A reply that arrives after the offer is confirmed without a conflict.
+        String later = call(inbound(reply(replyTo, "Sadly the candidate declined, we pass", true))).get("id").asText();
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", later), tenant, Map.of("decision", "PASS", "reviewed", true))
+                .andExpect(status().isOk());
+        // A missing submittal is 404, not a server error.
+        postJson(post("/api/v1/submittals/{id}/client-update", UUID.randomUUID()), tenant, Map.of("status", "OFFER"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aQuestionIsRecordedOnlyWithTheExplicitFlag() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        send(tenant, s[0], s[1]);
+        postJson(post("/api/v1/submittals/{id}/client-update", s[0]), tenant, Map.of("note", "Needs more info about notice"))
+                .andExpect(status().isOk());
+        assertThat(call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", s[0]), tenant)))).isEmpty();
+        postJson(post("/api/v1/submittals/{id}/client-update", s[0]), tenant, Map.of("note", "Asked about notice", "question", true))
+                .andExpect(status().isOk());
+        assertThat(call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", s[0]), tenant))).get(0).get("decision").asText())
+                .isEqualTo("QUESTION");
+    }
+
+    @Test
+    void undoingADecisionReopensTheRepliesItClosed() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        String waiting = call(inbound(reply(replyTo, "Call me about this one", true))).get("id").asText();
+        postJson(post("/api/v1/submittals/{id}/decisions", s[0]), tenant, Map.of("decision", "PASS", "channel", "phone"))
+                .andExpect(status().isCreated());
+        assertThat(openFor(tenant, waiting).get("resolution").asText()).isEqualTo("CONFIRMED");
+        String decision = call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", s[0]), tenant))).get(0).get("id").asText();
+        postJson(post("/api/v1/mail/decisions/{id}/wrong-match", decision), tenant, Map.of()).andExpect(status().isOk());
+        assertThat(openFor(tenant, waiting).get("resolution").isNull()).isTrue();
+        assertThat(replyWaiting(tenant, s[0])).isTrue();
+    }
+
+    @Test
+    void bouncesOfMailSentBeforeAKeyRotationStillMatch() {
+        String oldKey = "dGVzdC1vbmx5LW1haWwta2V5LTMyLWJ5dGVzLWxvbmchIQ==";
+        String newKey = java.util.Base64.getEncoder().encodeToString("a-new-test-only-mail-key-32-bytes!!".getBytes(StandardCharsets.US_ASCII));
+        UUID tenant = UUID.randomUUID();
+        UUID row = UUID.randomUUID();
+        String token = new Verp(settings(oldKey, null)).token(tenant, row, false);
+        assertThat(new Verp(settings(newKey, oldKey)).verify(tenant, token)).isEqualTo(new Verp.Bounced(row, false));
+        assertThat(new Verp(settings(newKey, null)).verify(tenant, token)).isNull();
+        assertThat(new Verp(settings(oldKey, null)).verify(UUID.randomUUID(), token)).isNull();
+    }
+
+    private static MailSettings settings(String key, String previous) {
+        return new MailSettings(key, "mx.insyght-test.net", "include:_spf.relay-test.net", "insyght.app", "", "insyght",
+                previous == null ? "" : previous);
+    }
+
+    @Test
     void queuedMailIsNeverSentAfterTheDomainIsRemoved() throws Exception {
         UUID tenant = UUID.randomUUID();
         verifiedFirm(tenant);

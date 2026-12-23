@@ -683,7 +683,7 @@ components:
 
     # ---- IATS-273 ----
     PassReason: { type: string, enum: [SKILLS, PAY, LOCATION, TIMING, FIT, NOT_SAID] }
-    MailDecisionKind: { type: string, enum: [INTERVIEW, PASS, QUESTION] }
+    MailDecisionKind: { type: string, enum: [INTERVIEW, PASS, QUESTION, OFFER], description: 'OFFER is recorded from a client update or a sync.' }
     MailDnsRecord:
       type: object
       required: [purpose, type, name, value, ok]

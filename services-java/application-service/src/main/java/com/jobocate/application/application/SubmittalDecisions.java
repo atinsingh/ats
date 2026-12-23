@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SubmittalDecisions {
 
-    public enum Decision { INTERVIEW, PASS, QUESTION }
+    public enum Decision { INTERVIEW, PASS, QUESTION, OFFER }
 
     public enum Channel { thread_reply, from_reply, forwarded, phone, link, other }
 
@@ -73,7 +73,8 @@ public class SubmittalDecisions {
         PassReason previousReason = current.getPassReason();
         String previousNote = current.getLatestNote();
         boolean open = st == SubmittalStatus.CLIENT_REVIEWING || st == SubmittalStatus.INTERVIEW || st == SubmittalStatus.OFFER;
-        if (!open || (decision == Decision.INTERVIEW && st == SubmittalStatus.OFFER)) {
+        if (!open || (decision == Decision.INTERVIEW && st == SubmittalStatus.OFFER)
+                || (decision == Decision.OFFER && st == SubmittalStatus.OFFER)) {
             throw new ApplicationException(ApplicationErrorCodes.SUBMITTAL_INVALID_STATE, HttpStatus.CONFLICT,
                     "This submittal already has a decision (" + st + "). Record any change on the submittal itself.");
         }
@@ -81,6 +82,7 @@ public class SubmittalDecisions {
             case INTERVIEW -> "Wants to interview";
             case PASS -> "Passed";
             case QUESTION -> ShortlistService.ASKED;
+            case OFFER -> "Made an offer";
         } + " (" + words(channel) + ")";
         String text = note == null || note.isBlank() ? said : said + ": " + note.strip();
         if (text.length() > SubmittalService.MAX_NOTE) text = text.substring(0, SubmittalService.MAX_NOTE - 1) + "…";
@@ -90,6 +92,7 @@ public class SubmittalDecisions {
                     case INTERVIEW -> SubmittalStatus.INTERVIEW;
                     case PASS -> SubmittalStatus.CLIENT_PASSED;
                     case QUESTION -> null;
+                    case OFFER -> SubmittalStatus.OFFER;
                 },
                 reason,
                 text,
@@ -107,10 +110,12 @@ public class SubmittalDecisions {
      */
     @Transactional
     public SubmittalEntity recordUpdate(UUID submittalId, SubmittalStatus next, PassReason reason, String note, Channel channel,
-                                        UUID actor) {
+                                        boolean question, UUID actor) {
         UUID tenant = TenantContext.requireTenant();
-        jdbc.queryForList("SELECT id FROM submittals WHERE tenant_id = :t AND id = :s FOR UPDATE",
-                new MapSqlParameterSource("t", tenant).addValue("s", submittalId), UUID.class);
+        if (jdbc.queryForList("SELECT id FROM submittals WHERE tenant_id = :t AND id = :s FOR UPDATE",
+                new MapSqlParameterSource("t", tenant).addValue("s", submittalId), UUID.class).isEmpty()) {
+            throw new ApplicationException(ApplicationErrorCodes.SUBMITTAL_NOT_FOUND, HttpStatus.NOT_FOUND, "Submittal not found");
+        }
         SubmittalEntity before = submittals.get(submittalId);
         SubmittalStatus st = before.getStatus();
         PassReason previousReason = before.getPassReason();
@@ -118,7 +123,8 @@ public class SubmittalDecisions {
         SubmittalEntity s = submittals.recordClientUpdate(submittalId, next, reason, note, actor);
         Decision decision = next == SubmittalStatus.INTERVIEW && st != SubmittalStatus.INTERVIEW ? Decision.INTERVIEW
                 : next == SubmittalStatus.CLIENT_PASSED && st != SubmittalStatus.CLIENT_PASSED ? Decision.PASS
-                : next == null && note != null && note.startsWith(ShortlistService.ASKED) ? Decision.QUESTION
+                : next == SubmittalStatus.OFFER && st != SubmittalStatus.OFFER ? Decision.OFFER
+                : question && (next == null || next == SubmittalStatus.CLIENT_REVIEWING) ? Decision.QUESTION
                 : null;
         if (decision == null) return s;
         rows.flush();
@@ -144,6 +150,7 @@ public class SubmittalDecisions {
             case INTERVIEW -> "interviewing";
             case PASS -> "not_progressing";
             case QUESTION -> null;
+            case OFFER -> "offer";
         }, actor);
         UUID id = log(tenant, submittalId, decision,
                 decision == Decision.PASS ? (reason == null ? PassReason.NOT_SAID : reason) : null,
@@ -156,17 +163,22 @@ public class SubmittalDecisions {
                  WHERE tenant_id = :t AND id = :id
                 """, new MapSqlParameterSource("t", tenant).addValue("id", id).addValue("ps", st.name()).addValue("v", version)
                 .addValue("pr", previousReason == null ? null : previousReason.name()).addValue("pn", previousNote));
-        resolveOpen(tenant, submittalId, actor);
+        resolveOpen(tenant, submittalId, actor, id);
         return id;
     }
 
-    /** A decision answers every reply and call still open on the submittal. */
-    public void resolveOpen(UUID tenant, UUID submittalId, UUID actor) {
+    /**
+     * A decision answers every reply and call still open on the submittal. Each row remembers the
+     * decision that closed it, so a wrong-match correction can open them again.
+     */
+    public void resolveOpen(UUID tenant, UUID submittalId, UUID actor, UUID decisionId) {
         jdbc.update(
                 """
-                UPDATE mail_messages SET resolution = 'CONFIRMED', resolved_at = now(), resolved_by_user_id = :u
+                UPDATE mail_messages SET resolution = 'CONFIRMED', resolved_at = now(), resolved_by_user_id = :u,
+                       resolved_by_decision_id = :d
                  WHERE tenant_id = :t AND submittal_id = :s AND direction = 'INBOUND' AND resolution IS NULL
-                """, new MapSqlParameterSource("t", tenant).addValue("s", submittalId).addValue("u", actor));
+                """, new MapSqlParameterSource("t", tenant).addValue("s", submittalId).addValue("u", actor)
+                        .addValue("d", decisionId));
     }
 
     /**
@@ -220,6 +232,13 @@ public class SubmittalDecisions {
             steps.dropClientInterview(submittalId);
             candidateUpdates.afterClientAnswer(s, null, actor);
             jdbc.update("UPDATE submittal_decisions SET reverted_at = now() WHERE tenant_id = :t AND id = :id", q);
+            // The replies and calls this decision closed are open again (its own reply is reopened by the caller).
+            jdbc.update(
+                    """
+                    UPDATE mail_messages SET resolution = NULL, resolved_at = NULL, resolved_by_user_id = NULL,
+                           resolved_by_decision_id = NULL
+                     WHERE tenant_id = :t AND resolved_by_decision_id = :id
+                    """, q);
         }
         return new Reverted((UUID) d.get("mail_message_id"), unchanged);
     }

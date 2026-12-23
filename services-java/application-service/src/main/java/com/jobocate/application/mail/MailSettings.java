@@ -78,6 +78,11 @@ public class MailSettings {
         return key.clone();
     }
 
+    /** The previous key during a rotation, or null. */
+    byte[] previousKey() {
+        return previousKey == null ? null : previousKey.clone();
+    }
+
     /** The envelope for one purpose: seals with the current key, opens with the current or previous one. */
     SecretBox box(String purpose) {
         return new SecretBox(key, previousKey, purpose);

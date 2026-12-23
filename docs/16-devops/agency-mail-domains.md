@@ -38,6 +38,14 @@ called only after it commits, and each preview approval sends once. A relay fail
 backoff (up to 8 attempts), then marked FAILED on the message. Delivered bytes are deleted. Every
 VERIFIED domain is checked against DNS again each night; one that fails is demoted and stops sending.
 
+## Capture audit export
+
+`GET /api/v1/mail/decisions/export.csv`: one row per decision, with columns `submittal_id`, `sent_at`,
+`decision`, `channel`, `received_at`, `captured_at`, `captured_before_next_queue` and `wrong_match`.
+`decision` is INTERVIEW, PASS (as `PASS:<reason>`), QUESTION or OFFER. `channel` is `thread_reply`,
+`from_reply`, `forwarded`, `phone`, `link` or `other`; client updates recorded on the submittal and
+Bullhorn sync are `other`.
+
 ## Tokens
 
 inbound-mail-service holds only `JOBOCATE_INBOUND_TOKEN`, which opens the two inbound routes and
@@ -106,7 +114,9 @@ DKIM signature breaks. Locally, `docker compose` runs Mailpit on 1025 (SMTP) and
 7. Each sent message has its own VERP bounce address (`bounces+<id>-<mac>`); only an
    `Action: failed` delivery report to the client email's address marks it bounced (a bounced
    recruiter copy is ignored). Auto-replies and DSN/MDN are never classified as decisions
-   (`Precedence: list` is not automatic).
+   (`Precedence: list` is not automatic). Accepted risk: anyone who has seen a message's Return-Path
+   (its VERP address) could forge a failed report for it. The impact is low: the email shows
+   "Send failed" and is not chased, and the recruiter can send it again.
 8. Accepted risk: recruiter reply addresses can be probed at the ceiling rate (they are not
    secret); thread addresses carry 160-bit random tokens.
 
