@@ -433,7 +433,8 @@ export type InboundMail = {
   receivedAt: string;
   autoSubmitted: boolean;
   bounce: boolean;
-  auth: { spf: string; dkim: string; dmarc: string } | null;
+  /** `aligned`: an SPF or DKIM pass is aligned with the From domain (server-computed). */
+  auth: { spf: string; dkim: string; dmarc: string; aligned?: boolean } | null;
   /** Server-computed: the sender failed checks, or could not be verified. Never one-click then. */
   authWarning?: null | 'failed' | 'unverified';
   proposal: {
@@ -482,6 +483,8 @@ export type ConfirmInboundInput = {
    * reply is one-click (409 MAIL_REVIEW_REQUIRED).
    */
   reviewed: boolean;
+  /** The person ticked that they checked a sender warning. Required with a warning. */
+  warningAcknowledged: boolean;
 };
 
 /** A client shortlist link, recruiter side (IATS-239, IATS-271). The token is never listed. */

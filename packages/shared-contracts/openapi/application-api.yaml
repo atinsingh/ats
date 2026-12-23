@@ -726,7 +726,11 @@ components:
         auth:
           type: ['object', 'null']
           description: SPF, DKIM and DMARC results, recorded as signals only.
-          properties: { spf: { type: string }, dkim: { type: string }, dmarc: { type: string } }
+          properties:
+            spf: { type: string }
+            dkim: { type: string }
+            dmarc: { type: string }
+            aligned: { type: boolean, description: An SPF or DKIM pass is aligned with the From domain. }
         proposal:
           type: ['object', 'null']
           description: The AI's reading. A proposal only; a person confirms.
@@ -738,16 +742,18 @@ components:
         authWarning:
           type: ['string', 'null']
           enum: [failed, unverified, null]
-          description: Server-computed and fail-closed. oneClick is always false when set.
+          description: 'Server-computed allowlist: null only for a DMARC pass or an aligned SPF or DKIM pass; known failures are failed, everything else unverified. oneClick is always false when set.'
         proposalStatus: { type: string, enum: [PENDING, READY, NONE] }
         oneClick: { type: boolean }
         resolution: { type: ['string', 'null'], enum: [CONFIRMED, DISMISSED, NOT_A_DECISION, null] }
         resolvedAt: { type: ['string', 'null'], format: date-time }
     ConfirmInboundRequest:
       type: object
-      required: [decision, reviewed]
+      description: The decision is always required; the server never defaults it.
+      required: [decision, reviewed, warningAcknowledged]
       properties:
-        reviewed: { type: boolean, description: 'True from the full review form. Must be true unless the reply is oneClick (409 MAIL_REVIEW_REQUIRED).' }
+        reviewed: { type: boolean, description: 'True from the full review form. False (one click) is accepted only when the reply is oneClick (409 MAIL_REVIEW_REQUIRED).' }
+        warningAcknowledged: { type: boolean, description: 'With an authWarning the server needs reviewed=true and warningAcknowledged=true (409 MAIL_REVIEW_REQUIRED).' }
         submittalId: { type: string, format: uuid, description: Required when the reply is not on a thread; must be the caller's firm's. }
         decision: { $ref: '#/components/schemas/MailDecisionKind' }
         passReason: { $ref: '#/components/schemas/PassReason' }

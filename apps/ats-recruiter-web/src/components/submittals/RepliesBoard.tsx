@@ -9,6 +9,9 @@ import {
   DECISION_LABEL,
   ROUTE_LABEL,
   authSummary,
+  authWarning,
+  confirmBody,
+  reviewMode,
   oneClickAllowed,
   choiceFrom,
   confidenceLabel,
@@ -90,8 +93,12 @@ function ReplyCard({
     [target.apiBase, target.tenantId],
   );
   // A sender warning, low confidence or no thread always means the full review form.
+  // Worked out on every render, so a reply that loses one click (a refresh with a warning) shows
+  // the form at once.
   const oneClick = oneClickAllowed(mail);
-  const [reviewing, setReviewing] = useState(!oneClick);
+  const [userOpenedReview, setUserOpenedReview] = useState(false);
+  const reviewing = reviewMode(mail, userOpenedReview);
+  const warning = authWarning(mail);
   const [choice, setChoice] = useState<ConfirmChoice>(() => choiceFrom(mail));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,22 +123,16 @@ function ReplyCard({
     }
   }
 
-  function confirm(c: ConfirmChoice, reviewed: boolean) {
+  /** `viaReview`: the review form was shown and this is its submit. */
+  function confirm(c: ConfirmChoice, viaReview: boolean) {
     const bad = confirmProblem(mail, c);
-    if (bad) {
-      setReviewing(true);
-      setError(bad);
+    const body = bad ? null : confirmBody(mail, c, viaReview);
+    if (!body) {
+      setUserOpenedReview(true);
+      setError(bad ?? 'Review this reply before confirming it.');
       return;
     }
-    void run(() =>
-      api.mail.confirm(mail.id, {
-        submittalId: mail.submittalId ? undefined : c.submittalId,
-        decision: c.decision as 'INTERVIEW' | 'PASS' | 'QUESTION',
-        passReason: c.decision === 'PASS' ? (c.passReason as PassReason) : undefined,
-        note: c.note.trim() || undefined,
-        reviewed,
-      }),
-    );
+    void run(() => api.mail.confirm(mail.id, body));
   }
 
   return (
@@ -157,7 +158,7 @@ function ReplyCard({
       </div>
       {mail.subject ? <p className="text-sm font-medium">{mail.subject}</p> : null}
       {mail.bodyText ? (
-        <details>
+        <details open={warning !== null}>
           <summary className="cursor-pointer text-sm text-muted-foreground">
             Show the message
           </summary>
@@ -234,6 +235,19 @@ function ReplyCard({
               onChange={(r) => setChoice({ ...choice, passReason: r })}
             />
           ) : null}
+          {warning ? (
+            <label className="flex min-h-target items-start gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={choice.acknowledged}
+                onChange={(e) => setChoice({ ...choice, acknowledged: e.target.checked })}
+              />
+              {warning === 'failed'
+                ? 'The sender checks failed. I have checked this really came from the client.'
+                : 'The sender could not be verified. I have checked this really came from the client.'}
+            </label>
+          ) : null}
           <label htmlFor={`${id}-note`} className="text-sm">
             Note
             <Textarea
@@ -259,7 +273,7 @@ function ReplyCard({
             <Button disabled={busy} onClick={() => confirm(choiceFrom(mail), false)}>
               Confirm: {DECISION_LABEL[proposal.decision]}
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => setReviewing(true)}>
+            <Button variant="outline" disabled={busy} onClick={() => setUserOpenedReview(true)}>
               Change
             </Button>
           </>

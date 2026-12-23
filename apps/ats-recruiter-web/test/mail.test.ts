@@ -7,7 +7,9 @@ import {
   acceptPreview,
   authSummary,
   authWarning,
+  confirmBody,
   mailRequestOf,
+  reviewMode,
   oneClickAllowed,
   sendPayload,
   choiceFrom,
@@ -199,12 +201,13 @@ test('sender checks fail closed: broken results warn and force a review', () => 
   // permerror on DMARC or DKIM is not a pass.
   assert.equal(authWarning(authed('pass', 'pass', 'permerror')), 'failed');
   assert.equal(authWarning(authed('none', 'permerror', 'none')), 'failed');
-  assert.equal(authWarning(authed('pass', 'none', 'temperror')), 'failed');
+  assert.equal(authWarning(authed('pass', 'none', 'temperror')), 'unverified');
   // SPF failing on its own still warns while DMARC has not passed.
   assert.equal(authWarning(authed('fail', 'none', 'none')), 'failed');
-  assert.equal(authWarning(authed('softfail', 'pass', 'none')), 'failed');
+  assert.equal(authWarning(authed('softfail', 'none', 'none')), 'failed');
   // A DMARC pass settles it.
   assert.equal(authWarning(authed('fail', 'pass', 'pass')), null);
+  assert.equal(authWarning(authed('none', 'none', 'pass')), null);
   // Nothing at all could be checked.
   assert.equal(authWarning(authed('none', 'none', 'none')), 'unverified');
   assert.equal(authWarning(mail({ auth: null, authWarning: undefined })), 'unverified');
@@ -259,4 +262,63 @@ test('a late preview answer to an older request is ignored', () => {
 test('a changed email after the preview reads plainly', () => {
   const body = JSON.stringify({ error: { code: 'MAIL_PREVIEW_MISMATCH', message: 'x' } });
   assert.equal(mailErrorText(409, body), 'The email changed after the preview. Preview it again.');
+});
+
+const withAuth = (spf: string, dkim: string, dmarc: string, aligned?: boolean) =>
+  mail({ auth: { spf, dkim, dmarc, aligned }, authWarning: undefined });
+
+test('no warning only for a DMARC pass or an aligned SPF or DKIM pass', () => {
+  assert.equal(authWarning(withAuth('pass', 'pass', 'none', false)), 'unverified');
+  assert.equal(authWarning(withAuth('pass', 'pass', 'none', true)), null);
+  assert.equal(authWarning(withAuth('pass', 'pass', 'none')), 'unverified');
+  assert.equal(authWarning(withAuth('neutral', 'none', 'none')), 'unverified');
+  assert.equal(authWarning(withAuth('temperror', 'none', 'none')), 'unverified');
+  assert.equal(authWarning(withAuth('pass', 'none', 'none', false)), 'unverified');
+  // Aligned counts only alongside a pass.
+  assert.equal(authWarning(withAuth('neutral', 'none', 'none', true)), 'unverified');
+  assert.equal(authWarning(withAuth('none', 'none', 'pass', false)), null);
+  assert.equal(authWarning(withAuth('fail', 'none', 'none', true)), 'failed');
+});
+
+test('a reply with a warning: no prefilled decision, review form, explicit acknowledgement', () => {
+  const warned = mail({ authWarning: 'unverified', oneClick: true });
+  const c = choiceFrom(warned);
+  assert.equal(c.decision, '');
+  assert.equal(c.passReason, '');
+  assert.equal(c.acknowledged, false);
+  // The form shows whether or not the person opened it.
+  assert.equal(reviewMode(warned, false), true);
+  // One click is never allowed for it.
+  assert.equal(
+    confirmBody(warned, { ...c, decision: 'INTERVIEW', acknowledged: true }, false),
+    null,
+  );
+  // A choice is required, then the box.
+  assert.match(confirmProblem(warned, c)!, /decided/);
+  assert.match(confirmProblem(warned, { ...c, decision: 'INTERVIEW' })!, /Tick the box/);
+  assert.deepEqual(confirmBody(warned, { ...c, decision: 'INTERVIEW', acknowledged: true }, true), {
+    submittalId: undefined,
+    decision: 'INTERVIEW',
+    passReason: undefined,
+    note: undefined,
+    reviewed: true,
+    warningAcknowledged: true,
+  });
+});
+
+test('one click sends reviewed=false; the review form sends reviewed=true', () => {
+  const clean = mail({});
+  assert.equal(reviewMode(clean, false), false);
+  assert.equal(reviewMode(clean, true), true);
+  const one = confirmBody(clean, choiceFrom(clean), false);
+  assert.equal(one!.reviewed, false);
+  assert.equal(one!.warningAcknowledged, false);
+  assert.equal(one!.decision, 'INTERVIEW');
+  assert.equal(confirmBody(clean, choiceFrom(clean), true)!.reviewed, true);
+  // Not one-click on the server: one click is refused, the form must be used.
+  const notOne = mail({ oneClick: false });
+  assert.equal(reviewMode(notOne, false), true);
+  assert.equal(confirmBody(notOne, choiceFrom(notOne), false), null);
+  // Never a defaulted decision.
+  assert.equal(confirmBody(clean, { ...choiceFrom(clean), decision: '' }, true), null);
 });

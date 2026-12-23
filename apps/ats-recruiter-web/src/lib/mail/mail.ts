@@ -1,4 +1,4 @@
-import type { InboundMail, MailDnsRecord, SubmittalDecision } from '@jobocate/api-sdk';
+import type { InboundMail, MailDnsRecord, PassReason, SubmittalDecision } from '@jobocate/api-sdk';
 
 /**
  * Sending submittals from the agency's own reply subdomain and capturing the client's decision
@@ -229,13 +229,14 @@ export type AuthWarning = null | 'failed' | 'unverified';
 const FAILED: Record<'spf' | 'dkim' | 'dmarc', readonly string[]> = {
   spf: ['fail', 'softfail', 'permerror'],
   dkim: ['fail', 'permerror'],
-  dmarc: ['fail', 'permerror', 'temperror'],
+  dmarc: ['fail', 'permerror'],
 };
 
 /**
- * Fails closed: a reply is trusted only when it is positively authenticated. A DMARC pass settles
- * it; otherwise any failed or broken result warns, and a sender with no result at all is
- * "unverified". The server's own reading wins when it sent one.
+ * An allowlist, so it fails closed. No warning only when DMARC passed, or when the server says an
+ * SPF or DKIM pass is aligned with the From domain. A known failure is "failed"; anything else
+ * (neutral, temperror, none, a pass that is not aligned) is "unverified". The server's own
+ * reading wins when it sent one.
  */
 export function authWarning(m: Pick<InboundMail, 'auth' | 'authWarning'>): AuthWarning {
   if (m.authWarning !== undefined && m.authWarning !== null) return m.authWarning;
@@ -243,13 +244,12 @@ export function authWarning(m: Pick<InboundMail, 'auth' | 'authWarning'>): AuthW
   if (!a) return 'unverified';
   const v = (x: string | undefined) => (x ?? 'none').trim().toLowerCase();
   const r = { spf: v(a.spf), dkim: v(a.dkim), dmarc: v(a.dmarc) };
-  if (r.dmarc !== 'pass') {
-    if ((Object.keys(FAILED) as (keyof typeof FAILED)[]).some((k) => FAILED[k].includes(r[k]))) {
-      return 'failed';
-    }
+  if (r.dmarc === 'pass') return null;
+  if (a.aligned === true && (r.spf === 'pass' || r.dkim === 'pass')) return null;
+  if ((Object.keys(FAILED) as (keyof typeof FAILED)[]).some((k) => FAILED[k].includes(r[k]))) {
+    return 'failed';
   }
-  if (r.spf === 'none' && r.dkim === 'none' && r.dmarc === 'none') return 'unverified';
-  return null;
+  return 'unverified';
 }
 
 /** Short words for SPF, DKIM and DMARC. Shown as signals; a warning forces a full review. */
@@ -295,6 +295,8 @@ export function sortInbound(rows: readonly InboundMail[]): InboundMail[] {
 }
 
 export type ConfirmChoice = {
+  /** The person ticked that they read the sender warning. Needed only when there is one. */
+  acknowledged: boolean;
   submittalId: string;
   decision: 'INTERVIEW' | 'PASS' | 'QUESTION' | '';
   passReason: string;
@@ -304,6 +306,9 @@ export type ConfirmChoice = {
 export function confirmProblem(m: InboundMail, c: ConfirmChoice): string | null {
   if (!m.submittalId && !c.submittalId) return 'Choose which submittal this reply is about.';
   if (!c.decision) return 'Choose what the client decided.';
+  if (authWarning(m) && !c.acknowledged) {
+    return 'Tick the box to confirm you checked who sent this reply.';
+  }
   if (c.decision === 'PASS' && !c.passReason) {
     return "Choose why they passed. If you don't know, choose “They didn't say”.";
   }
@@ -315,12 +320,47 @@ export function confirmProblem(m: InboundMail, c: ConfirmChoice): string | null 
 
 /** The proposal as starting values for the review form. A person still confirms. */
 export function choiceFrom(m: InboundMail): ConfirmChoice {
-  const d = m.proposal?.decision;
+  // A reply whose sender is not verified gets no head start: the person chooses from scratch.
+  const d = authWarning(m) ? undefined : m.proposal?.decision;
   return {
+    acknowledged: false,
     submittalId: m.submittalId ?? '',
     decision: d && d !== 'OTHER' ? d : '',
     passReason: d === 'PASS' ? (m.proposal?.passReason ?? '') : '',
     note: '',
+  };
+}
+
+/** The review form shows whenever one click is not allowed, or the person opened it. */
+export const reviewMode = (m: InboundMail, userOpenedReview: boolean) =>
+  !oneClickAllowed(m) || userOpenedReview;
+
+/**
+ * The confirm request. `viaReview` is true only when the review form was shown and submitted;
+ * one click sends reviewed=false, and only for a reply that allows it. Null when it may not be sent.
+ */
+export function confirmBody(
+  m: InboundMail,
+  c: ConfirmChoice,
+  viaReview: boolean,
+): {
+  submittalId?: string;
+  decision: 'INTERVIEW' | 'PASS' | 'QUESTION';
+  passReason?: PassReason;
+  note?: string;
+  reviewed: boolean;
+  warningAcknowledged: boolean;
+} | null {
+  if (!viaReview && !oneClickAllowed(m)) return null;
+  if (confirmProblem(m, c)) return null;
+  const warned = authWarning(m) !== null;
+  return {
+    submittalId: m.submittalId ? undefined : c.submittalId,
+    decision: c.decision as 'INTERVIEW' | 'PASS' | 'QUESTION',
+    passReason: c.decision === 'PASS' ? (c.passReason as PassReason) : undefined,
+    note: c.note.trim() || undefined,
+    reviewed: viaReview,
+    warningAcknowledged: warned && viaReview && c.acknowledged,
   };
 }
 
