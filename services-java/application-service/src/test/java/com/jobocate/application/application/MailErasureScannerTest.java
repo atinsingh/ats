@@ -38,4 +38,38 @@ class MailErasureScannerTest {
         assertThat(MailErasureScanner.redact(t, List.of(new MailErasureScanner.Span(9, 23), new MailErasureScanner.Span(9, 13))))
                 .isEqualTo("We liked [removed]");
     }
+
+    private static List<String> variants(String text) {
+        return MailErasureScanner.addressCandidates(text).stream().flatMap(List::stream)
+                .map(s -> text.substring(s.start(), s.end())).toList();
+    }
+
+    @Test
+    void candidatesDropLeadingPunctuationAndTrailingHyphensOrDots() {
+        for (String t : List.of("\"jane@x.org\"", "'jane@x.org'", "*jane@x.org*", "_jane@x.org", "=jane@x.org", "/jane@x.org",
+                "mail jane@x.org-", "mail jane@x.org.-", "(jane@x.org.)")) {
+            assertThat(variants(t)).as(t).contains("jane@x.org");
+        }
+        assertThat(MailErasureScanner.addressCandidates("a@b-")).isEmpty();
+    }
+
+    @Test
+    void theScannerTokenizesNamesExactlyLikeNameFold() throws Exception {
+        String key = "dGVzdC1vbmx5LWVyYXN1cmUta2V5LTMyLWJ5dGVzLWxvbmch";
+        com.jobocate.platform.privacy.NameFold.Fingerprinter f = com.jobocate.platform.privacy.NameFold.Fingerprinter.fromBase64(key);
+        MailErasureScanner scanner = new MailErasureScanner(null, new com.fasterxml.jackson.databind.ObjectMapper(), key);
+        java.util.UUID t = java.util.UUID.randomUUID();
+        List<String> w = com.jobocate.platform.privacy.NameFold.words("Jane Doe");
+        CandidateErasureService.Fingerprints fp = new CandidateErasureService.Fingerprints(f.kid(), f.words(t, w), 2,
+                f.firstLast(t, "jane", "doe"), f.email(t, "jane.doe@x.org"), false);
+        MailErasureScanner.Excluded none = new MailErasureScanner.Excluded(List.of(), false);
+        for (String text : List.of("Ja\u00ADne D\u200Boe", "JANE\u2060 DOE", "Jane M. Doe", "jane.doe@x.org, Jane Doe")) {
+            assertThat(scanner.find(t, text, fp, none).name()).as(text).isTrue();
+        }
+        String text = "Ask jane.doe@x.org about Ja\u00ADne Doe";
+        MailErasureScanner.Found found = scanner.find(t, text, fp, none);
+        assertThat(found.email()).isTrue();
+        assertThat(MailErasureScanner.redact(text, found.redact())).isEqualTo("Ask [removed] about [removed]");
+        assertThat(scanner.find(t, "Ja\u00ADne Doe", fp, none).redact()).isEmpty();
+    }
 }

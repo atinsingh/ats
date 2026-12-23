@@ -62,14 +62,63 @@ public final class NameFold {
         return latin.toString();
     }
 
-    /** The folded words of a text (NFKC first), split at anything that is not a letter or digit. */
+    /** A folded word and the range of the original text it came from. */
+    public record Token(String word, int start, int end) {}
+
+    /** The folded words of a text. Same as {@link #tokens} without the source ranges. */
     public static List<String> words(String s) {
-        if (s == null) return List.of();
-        StringBuilder out = new StringBuilder();
-        Normalizer.normalize(s, Normalizer.Form.NFKC).codePoints().forEach(cp -> out.append(foldCodePoint(cp)));
-        List<String> words = new ArrayList<>();
-        for (String w : out.toString().split("[^\\p{L}\\p{N}]+")) if (!w.isEmpty()) words.add(w);
-        return words;
+        return tokens(s).stream().map(Token::word).toList();
+    }
+
+    /**
+     * The one tokenizer for names: the text is read in clusters (a character and the combining marks
+     * after it, NFKC-composed, then folded). Letters and digits of the folded text make words;
+     * anything else ends a word, except invisible format characters ({@code \p{Cf}}, such as a soft
+     * hyphen or a zero-width space), which fold to nothing and stay inside the word.
+     */
+    public static List<Token> tokens(String s) {
+        List<Token> out = new ArrayList<>();
+        if (s == null) return out;
+        StringBuilder word = new StringBuilder();
+        int start = -1;
+        int end = -1;
+        int i = 0;
+        while (i < s.length()) {
+            int next = i + Character.charCount(s.codePointAt(i));
+            while (next < s.length() && continues(s.codePointAt(next))) next += Character.charCount(s.codePointAt(next));
+            StringBuilder piece = new StringBuilder();
+            Normalizer.normalize(s.substring(i, next), Normalizer.Form.NFKC).codePoints().forEach(cp -> piece.append(foldCodePoint(cp)));
+            for (int k = 0; k < piece.length(); ) {
+                int cp = piece.codePointAt(k);
+                if (wordChar(cp)) {
+                    if (start < 0) start = i;
+                    word.appendCodePoint(cp);
+                    end = next;
+                } else if (start >= 0) {
+                    out.add(new Token(word.toString(), start, end));
+                    word.setLength(0);
+                    start = -1;
+                }
+                k += Character.charCount(cp);
+            }
+            i = next;
+        }
+        if (start >= 0) out.add(new Token(word.toString(), start, end));
+        return out;
+    }
+
+    private static boolean wordChar(int cp) {
+        int t = Character.getType(cp);
+        return Character.isLetter(cp) || t == Character.DECIMAL_DIGIT_NUMBER || t == Character.LETTER_NUMBER
+                || t == Character.OTHER_NUMBER;
+    }
+
+    /** Belongs to the character before it: a combining mark, or a Hangul vowel or final jamo. */
+    private static boolean continues(int cp) {
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK
+                || (cp >= 0x1160 && cp <= 0x11FF) || (cp >= 0xD7B0 && cp <= 0xD7FF);
     }
 
     /**

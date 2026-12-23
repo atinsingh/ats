@@ -45,4 +45,15 @@ class NameFoldTest {
         assertThat(NameFold.strongName(NameFold.words("Madonna"))).isFalse();
         assertThat(NameFold.strongName(NameFold.words("Al Li"))).isFalse();
     }
+
+    @Test
+    void tokensKeepSourceRangesAndInvisibleCharactersStayInsideWords() {
+        String t = "Jo\u00ADs\u00E9 O\u2019Bri\u200Ben, Ma\u0301rta";
+        List<NameFold.Token> tokens = NameFold.tokens(t);
+        assertThat(tokens).extracting(NameFold.Token::word).containsExactly("jose", "o", "brien", "marta");
+        assertThat(NameFold.words(t)).containsExactly("jose", "o", "brien", "marta");
+        assertThat(t.substring(tokens.get(0).start(), tokens.get(0).end())).isEqualTo("Jo\u00ADs\u00E9");
+        assertThat(t.substring(tokens.get(2).start(), tokens.get(2).end())).isEqualTo("Bri\u200Ben");
+        assertThat(t.substring(tokens.get(3).start(), tokens.get(3).end())).isEqualTo("Ma\u0301rta");
+    }
 }
