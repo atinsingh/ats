@@ -164,18 +164,73 @@ def test_litellm_prose_answer_becomes_other():
     assert json.loads(out.output_text)["decision"] == "OTHER"
 
 
-def test_handler_never_logs_the_body(caplog):
+def _event(**extra) -> str:
+    evt = {"type": "ai.artifact.requested", "artifact_id": "a1", "tenant_id": "t1", "kind": rd.KIND}
+    evt.update(extra)
+    return json.dumps(evt)
+
+
+def test_handler_fetches_inputs_and_never_logs_the_body(caplog):
     secret = "Unique-body-marker-42 we'd like to interview"
-    posted = []
-    evt = {
-        "type": "ai.artifact.requested",
-        "artifact_id": "a1",
-        "tenant_id": "t1",
-        "kind": rd.KIND,
-        "inputs": inputs(secret),
-    }
+    posted, fetched = [], []
+
+    def fetch(path, tenant):
+        fetched.append((path, tenant))
+        return {"inputs": inputs(secret)}
+
     with caplog.at_level("DEBUG"):
-        process_event(json.dumps(evt), StubGateway(), lambda p, t, b: posted.append((p, t, b)))
+        process_event(_event(), StubGateway(), lambda p, t, b: posted.append((p, t, b)), fetch)
+    assert fetched == [("/internal/v1/ai-artifacts/a1/inputs", "t1")]
     assert posted and posted[0][0] == "/internal/v1/ai-artifacts/a1/result"
     assert json.loads(posted[0][2]["outputText"])["decision"] == "INTERVIEW"
     assert "Unique-body-marker-42" not in caplog.text
+
+
+def test_event_inputs_are_ignored_for_this_kind():
+    posted = []
+    process_event(
+        _event(inputs=inputs("We'll pass, no thanks.")),
+        StubGateway(),
+        lambda p, t, b: posted.append(b),
+        lambda path, tenant: {"inputs": inputs("Let's interview.")},
+    )
+    assert json.loads(posted[0]["outputText"])["decision"] == "INTERVIEW"
+
+
+def test_gone_or_no_longer_pending_inputs_skip_without_a_failure_callback():
+    posted = []
+    process_event(_event(), StubGateway(), lambda p, t, b: posted.append(p), lambda path, tenant: None)
+    assert posted == []
+
+
+def test_a_fetch_error_reports_failure():
+    posted = []
+
+    def boom(path, tenant):
+        raise RuntimeError("inputs fetch failed: 500")
+
+    process_event(_event(), StubGateway(), lambda p, t, b: posted.append((p, b)), boom)
+    assert posted == [("/internal/v1/ai-artifacts/a1/failure", {"reason": "inputs fetch failed: 500"})]
+
+
+def test_http_fetcher_sends_token_and_tenant_and_maps_404_409(monkeypatch):
+    import httpx
+
+    from insyght_ai_worker.handlers.generate_artifact import http_fetcher
+
+    calls = []
+
+    def fake_get(url, headers, timeout, follow_redirects):
+        calls.append((url, headers, follow_redirects))
+        code = 404 if url.endswith("/gone/inputs") else 409 if url.endswith("/done/inputs") else 200
+        return httpx.Response(code, content=b'{"inputs": {"body": "x"}}')
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    fetch = http_fetcher("http://app/", "tok")
+    assert fetch("/internal/v1/ai-artifacts/a1/inputs", "t1") == {"inputs": {"body": "x"}}
+    assert fetch("/internal/v1/ai-artifacts/gone/inputs", "t1") is None
+    assert fetch("/internal/v1/ai-artifacts/done/inputs", "t1") is None
+    url, headers, redirects = calls[0]
+    assert url == "http://app/internal/v1/ai-artifacts/a1/inputs"
+    assert headers == {"Authorization": "Bearer tok", "X-Jobocate-Tenant-Id": "t1"}
+    assert redirects is False

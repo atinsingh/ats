@@ -20,6 +20,36 @@ log = logging.getLogger("insyght-ai-worker.generate_artifact")
 
 # (path, tenant_id, json body) -> None. Raises on a non-2xx response.
 PostFn = Callable[[str, str, dict[str, Any]], None]
+# (path, tenant_id) -> json body, or None on 404/409 (nothing left to do). Raises on other errors.
+FetchFn = Callable[[str, str], dict[str, Any] | None]
+
+#: Kinds whose inputs hold an email body: the event never carries them, the worker reads them
+#: from application-service, so the body does not sit in the outbox or on Kafka (IATS-273).
+FETCHED_INPUT_KINDS = frozenset({"CLIENT_REPLY_DECISION"})
+
+
+class InputsGone(Exception):
+    """The artifact is gone or no longer pending: skip it, with no failure callback."""
+
+
+def http_fetcher(base_url: str, token: str) -> FetchFn:
+    def fetch(path: str, tenant_id: str) -> dict[str, Any] | None:
+        import httpx
+
+        res = httpx.get(
+            f"{base_url.rstrip('/')}{path}",
+            headers={"Authorization": f"Bearer {token}", "X-Jobocate-Tenant-Id": tenant_id},
+            timeout=30.0,
+            follow_redirects=False,
+        )
+        if res.status_code in (404, 409):
+            return None
+        if res.status_code >= 300:
+            # Never the response body: it may hold the email.
+            raise RuntimeError(f"inputs fetch failed: {res.status_code}")
+        return orjson.loads(res.content)
+
+    return fetch
 
 
 def http_poster(base_url: str, token: str) -> PostFn:
@@ -35,6 +65,7 @@ def http_poster(base_url: str, token: str) -> PostFn:
             },
             content=orjson.dumps(body),
             timeout=30.0,
+            follow_redirects=False,
         )
         if res.status_code >= 400:
             raise RuntimeError(f"callback failed: {res.status_code} {res.text}")
@@ -42,7 +73,19 @@ def http_poster(base_url: str, token: str) -> PostFn:
     return post
 
 
-def process_event(raw: str, gateway: AiGateway, post: PostFn) -> None:
+def _fetch_inputs(fetch: FetchFn | None, artifact_id: str, tenant_id: str) -> dict[str, Any]:
+    if fetch is None:
+        raise RuntimeError("no inputs fetcher configured")
+    body = fetch(f"/internal/v1/ai-artifacts/{artifact_id}/inputs", tenant_id)
+    if body is None:
+        raise InputsGone()
+    inputs = body.get("inputs") if isinstance(body, dict) else None
+    if not isinstance(inputs, dict):
+        raise TypeError("inputs response had no inputs object")
+    return inputs
+
+
+def process_event(raw: str, gateway: AiGateway, post: PostFn, fetch: FetchFn | None = None) -> None:
     try:
         evt = orjson.loads(raw)
     except orjson.JSONDecodeError as ex:
@@ -64,8 +107,14 @@ def process_event(raw: str, gateway: AiGateway, post: PostFn) -> None:
         "related_job_id": evt.get("related_job_id"),
     }
     try:
+        # For these kinds any inputs on the event are ignored: always read them fresh.
+        inputs = (
+            _fetch_inputs(fetch, artifact_id, tenant_id)
+            if kind in FETCHED_INPUT_KINDS
+            else evt.get("inputs") or {}
+        )
         result: GeneratedArtifact = gateway.generate_artifact(
-            tenant_id=tenant_id, kind=kind, inputs=evt.get("inputs") or {}, context=context
+            tenant_id=tenant_id, kind=kind, inputs=inputs, context=context
         )
         post(
             f"/internal/v1/ai-artifacts/{artifact_id}/result",
@@ -73,6 +122,8 @@ def process_event(raw: str, gateway: AiGateway, post: PostFn) -> None:
             result.to_payload(idempotency_key=evt.get("event_id")),
         )
         log.info("artifact_dispatched id=%s kind=%s", artifact_id, kind)
+    except InputsGone:
+        log.info("artifact_skipped_inputs_gone id=%s kind=%s", artifact_id, kind)
     except Exception as ex:
         log.exception("artifact_failed id=%s kind=%s", artifact_id, kind)
         try:
@@ -81,11 +132,14 @@ def process_event(raw: str, gateway: AiGateway, post: PostFn) -> None:
             log.exception("artifact_failure_callback_failed id=%s", artifact_id)
 
 
-def build(settings: Settings, gateway: AiGateway, post: PostFn | None = None) -> Handler:
+def build(
+    settings: Settings, gateway: AiGateway, post: PostFn | None = None, fetch: FetchFn | None = None
+) -> Handler:
     post = post or http_poster(settings.application_service_url, settings.internal_token)
+    fetch = fetch or http_fetcher(settings.application_service_url, settings.internal_token)
 
     def handle(raw: str) -> list[Outgoing]:
-        process_event(raw, gateway, post)
+        process_event(raw, gateway, post, fetch)
         return []
 
     return Handler(
