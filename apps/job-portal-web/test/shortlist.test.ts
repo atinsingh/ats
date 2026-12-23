@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanResponse, waitingCount, type ShortlistView } from '../src/lib/shortlist/shortlist.ts';
+import {
+  cleanResponse,
+  replyByText,
+  waitingCount,
+  type ShortlistView,
+} from '../src/lib/shortlist/shortlist.ts';
 
 const ID = '1b4e28ba-2fa1-11d2-883f-0016d3cca427';
 
@@ -10,6 +15,7 @@ test('only a known decision on a well-formed id is forwarded', () => {
     decision: 'PASS',
     reason: null,
     note: 'too junior',
+    availability: null,
   });
   const reason = (decision: string, r: unknown) => cleanResponse({ submittalId: ID, decision, reason: r })?.reason;
   assert.equal(reason('PASS', 'PAY'), 'PAY');
@@ -26,6 +32,8 @@ test('counts the people still waiting on the client', () => {
     contactName: 'Dana',
     jobId: 'j',
     expiresAt: '2026-12-20T00:00:00Z',
+    replyBy: '2026-12-16T23:59:59Z',
+    firmName: null,
     open: true,
     people: [
       { submittalId: 'a', name: 'A', summary: null, status: 'WAITING', canAnswer: true },
@@ -35,4 +43,31 @@ test('counts the people still waiting on the client', () => {
     ],
   };
   assert.equal(waitingCount(view), 1);
+});
+
+test('interview times go only with an interview, trimmed and capped', () => {
+  // IATS-271
+  const times = (decision: string, availability: unknown) =>
+    cleanResponse({ submittalId: ID, decision, availability })?.availability;
+  assert.equal(times('INTERVIEW', '  Tue or Wed after 2pm '), 'Tue or Wed after 2pm');
+  assert.equal(times('INTERVIEW', 'x'.repeat(400))?.length, 280);
+  assert.equal(times('INTERVIEW', '   '), null);
+  assert.equal(times('PASS', 'Tuesday'), null);
+  assert.equal(times('INTERVIEW', 42), null);
+});
+
+test('the reply-by line is shown only while someone is still waiting', () => {
+  const view: ShortlistView = {
+    contactName: 'Dana',
+    jobId: 'j',
+    expiresAt: '2026-12-30T00:00:00Z',
+    replyBy: '2026-12-24T23:59:59Z',
+    firmName: 'Harbour Staffing',
+    open: true,
+    people: [{ submittalId: 'a', name: 'D. C.', summary: null, status: 'WAITING', canAnswer: true }],
+  };
+  assert.equal(replyByText(view), 'Please reply by Thursday 24 December');
+  assert.equal(replyByText({ ...view, people: [] }), null);
+  assert.equal(replyByText({ ...view, open: false }), null);
+  assert.equal(replyByText({ ...view, replyBy: undefined }), null);
 });

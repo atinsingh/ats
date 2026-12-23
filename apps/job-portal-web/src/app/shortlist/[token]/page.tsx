@@ -43,7 +43,7 @@ export default async function ShortlistPage({ params }: { params: Promise<{ toke
             <p className="mt-2 text-sm text-slate-600">{problem}</p>
           </div>
         )}
-        <p className="mt-10 text-center text-xs text-slate-400">Powered by Insyght</p>
+        <p className="mt-10 text-center text-xs text-slate-500">Powered by Insyght</p>
       </main>
     </div>
   );

@@ -17,6 +17,10 @@ export type ShortlistView = {
   contactName: string;
   jobId: string;
   expiresAt: string;
+  /** IATS-271: when the firm asked for an answer. Missing from an older service. */
+  replyBy?: string;
+  /** IATS-271: the staffing firm that sent the shortlist, when it set its name. */
+  firmName?: string | null;
   open: boolean;
   people: ShortlistPerson[];
 };
@@ -35,6 +39,8 @@ export const PASS_REASONS: readonly [PassReason, string][] = [
 
 /** The service refuses a longer note. */
 export const MAX_NOTE = 200;
+/** The service refuses longer interview times (IATS-271). */
+export const MAX_AVAILABILITY = 280;
 
 export const STATUS_TEXT: Record<ClientStatus, string> = {
   WAITING: 'Waiting for your answer',
@@ -45,21 +51,48 @@ export const STATUS_TEXT: Record<ClientStatus, string> = {
 };
 
 /** Only these fields leave the browser; anything else in the request is dropped. */
-export function cleanResponse(
-  input: unknown,
-): { submittalId: string; decision: Decision; reason: PassReason | null; note: string | null } | null {
+export function cleanResponse(input: unknown): {
+  submittalId: string;
+  decision: Decision;
+  reason: PassReason | null;
+  note: string | null;
+  availability: string | null;
+} | null {
   if (!input || typeof input !== 'object') return null;
   const o = input as Record<string, unknown>;
-  const id = typeof o.submittalId === 'string' && /^[0-9a-f-]{36}$/i.test(o.submittalId) ? o.submittalId : null;
-  const decision = o.decision === 'INTERVIEW' || o.decision === 'PASS' || o.decision === 'MORE_INFO'
+  const id =
+    typeof o.submittalId === 'string' && /^[0-9a-f-]{36}$/i.test(o.submittalId)
+      ? o.submittalId
+      : null;
+  const decision =
+    o.decision === 'INTERVIEW' || o.decision === 'PASS' || o.decision === 'MORE_INFO'
       ? o.decision
       : null;
   if (!id || !decision) return null;
-  const note = typeof o.note === 'string' && o.note.trim() ? o.note.trim().slice(0, MAX_NOTE) : null;
-  const reason = decision === 'PASS' ? (PASS_REASONS.find(([r]) => r === o.reason)?.[0] ?? null) : null;
-  return { submittalId: id, decision, reason, note };
+  const note =
+    typeof o.note === 'string' && o.note.trim() ? o.note.trim().slice(0, MAX_NOTE) : null;
+  const reason =
+    decision === 'PASS' ? (PASS_REASONS.find(([r]) => r === o.reason)?.[0] ?? null) : null;
+  const availability =
+    decision === 'INTERVIEW' && typeof o.availability === 'string' && o.availability.trim()
+      ? o.availability.trim().slice(0, MAX_AVAILABILITY)
+      : null;
+  return { submittalId: id, decision, reason, note, availability };
 }
 
 export function waitingCount(view: ShortlistView): number {
-  return view.people.filter((p) => p.canAnswer && (p.status === 'WAITING' || p.status === 'ASKED')).length;
+  return view.people.filter((p) => p.canAnswer && (p.status === 'WAITING' || p.status === 'ASKED'))
+    .length;
+}
+
+/** "Please reply by Thursday 24 December" while someone still waits on an open link, else null. */
+export function replyByText(view: ShortlistView): string | null {
+  if (!view.open || !view.replyBy || waitingCount(view) === 0) return null;
+  const day = new Date(view.replyBy).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  });
+  return `Please reply by ${day}`;
 }
