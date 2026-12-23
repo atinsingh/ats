@@ -5,6 +5,7 @@
  */
 import { NO_SUBMITTAL_DAYS, type AccountOrder } from '../accounts/account.ts';
 import { promiseState, shortlistDueBy, timeLeft } from '../promise/promise.ts';
+import { canChase } from '../submittals/chase.ts';
 
 export interface DeskOrder extends AccountOrder {
   client: string;
@@ -64,7 +65,7 @@ export function nextAction(o: DeskOrder, now: Date, timeZone: string): NextActio
     };
   }
   // Never chase while an outside reply or a recorded decision is waiting on the recruiter.
-  if (o.awaitingClient > 0 && !o.repliesWaiting) {
+  if (o.awaitingClient > 0 && canChase(o)) {
     const quiet = o.lastClientActivityAt
       ? Math.floor((now.getTime() - Date.parse(o.lastClientActivityAt)) / DAY)
       : null;

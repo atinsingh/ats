@@ -324,8 +324,32 @@ test('one click sends reviewed=false; the review form sends reviewed=true', () =
 });
 
 test('a DMARC fail is failed even when SPF or DKIM claims an aligned pass', () => {
-  const m = mail({ auth: { spf: 'pass', dkim: 'pass', dmarc: 'fail', aligned: true }, authWarning: undefined });
+  const m = mail({
+    auth: { spf: 'pass', dkim: 'pass', dmarc: 'fail', aligned: true },
+    authWarning: undefined,
+  });
   assert.equal(authWarning(m), 'failed');
-  const p = mail({ auth: { spf: 'pass', dkim: 'none', dmarc: 'permerror', aligned: true }, authWarning: undefined });
+  const p = mail({
+    auth: { spf: 'pass', dkim: 'none', dmarc: 'permerror', aligned: true },
+    authWarning: undefined,
+  });
   assert.equal(authWarning(p), 'failed');
+});
+
+test('a reply from a different address than the one sent to: never one click, ticked review', () => {
+  const other = mail({ authWarning: 'different_sender', oneClick: true });
+  assert.equal(authWarning(other), 'different_sender');
+  assert.equal(oneClickAllowed(other), false);
+  assert.equal(reviewMode(other, false), true);
+  assert.match(authSummary(other).text, /different address than the one you sent to/);
+  const c = choiceFrom(other);
+  assert.equal(c.decision, '');
+  assert.equal(
+    confirmBody(other, { ...c, decision: 'PASS', passReason: 'PAY', acknowledged: true }, false),
+    null,
+  );
+  assert.match(confirmProblem(other, { ...c, decision: 'QUESTION' })!, /Tick the box/);
+  const body = confirmBody(other, { ...c, decision: 'QUESTION', acknowledged: true }, true)!;
+  assert.equal(body.reviewed, true);
+  assert.equal(body.warningAcknowledged, true);
 });

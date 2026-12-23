@@ -15,6 +15,9 @@ import {
 import { RecruiterShell } from '../../../components/RecruiterShell';
 import { deskLoad, deskRows, representativeDesk, type DeskTone } from '../../../lib/desk/desk';
 import { Stat, StatStrip } from '../../../components/StatStrip';
+import { loadWaiting } from '../../../lib/mail/waiting-live';
+import { readRecruiterConfig } from '../../../lib/recruiter-config';
+import { waitingCount, waitingLine } from '../../../lib/submittals/chase';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +36,13 @@ export default async function DeskPage() {
   const now = new Date();
   const rows = deskRows(representativeDesk(now), now, FIRM_TIME_ZONE);
   const load = deskLoad(rows);
+  // IATS-273: replies to confirm are live whenever application-service answers; the sample orders
+  // carry their own count otherwise.
+  const waiting = waitingCount(
+    await loadWaiting(await readRecruiterConfig()),
+    rows.reduce((n, r) => n + (r.order.repliesWaiting ?? 0), 0),
+  );
+  const line = waitingLine(waiting.count);
 
   return (
     <RecruiterShell
@@ -44,12 +54,25 @@ export default async function DeskPage() {
           Representative desk. Orders are samples until each order records the recruiter working it.
         </p>
 
+        {line ? (
+          <p className="text-sm">
+            <Link href={line.href} className="font-semibold text-primary hover:underline">
+              {line.title}
+            </Link>
+            <span className="text-muted-foreground">
+              {' '}
+              · {waiting.live ? line.detail : 'Sample count.'} No chase is suggested while one is
+              waiting.
+            </span>
+          </p>
+        ) : null}
         <StatStrip>
           {[
             ['Open orders', String(load.open)],
             ['Need an action', String(load.needAction)],
             ['Waiting on clients', String(load.awaitingClient)],
             ['Oldest open', load.oldestDays === null ? '–' : `${load.oldestDays} days`],
+            ['Replies to confirm', waiting.count === null ? '–' : String(waiting.count)],
           ].map(([label, value]) => (
             <Stat key={label} label={label!} value={value!} />
           ))}

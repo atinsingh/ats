@@ -58,6 +58,8 @@ import {
   submittalStats,
 } from '../../../lib/submittals/submittals';
 import { representativeSubmittals } from '../../../lib/submittals/representative';
+import { loadWaiting } from '../../../lib/mail/waiting-live';
+import { canChase, waitingCount, waitingLine, withWaiting } from '../../../lib/submittals/chase';
 
 export const dynamic = 'force-dynamic';
 
@@ -125,16 +127,25 @@ export default async function CommandCenterPage() {
   const cfg = await readRecruiterConfig();
   const now = new Date();
   const today = localDay(now, FIRM_TIME_ZONE);
-  const [liveProposals, liveAgenda, liveSubmittals, livePlacements, floor, steps, handover] =
-    await Promise.all([
-      loadLiveProposals(cfg),
-      loadAgenda(cfg),
-      loadSubmittals(cfg),
-      loadPlacements(cfg),
-      loadFloor(cfg, now),
-      loadMySteps(cfg, today),
-      loadHandover(cfg, false),
-    ]);
+  const [
+    liveProposals,
+    liveAgenda,
+    liveSubmittals,
+    livePlacements,
+    floor,
+    steps,
+    handover,
+    liveWaiting,
+  ] = await Promise.all([
+    loadLiveProposals(cfg),
+    loadAgenda(cfg),
+    loadSubmittals(cfg),
+    loadPlacements(cfg),
+    loadFloor(cfg, now),
+    loadMySteps(cfg, today),
+    loadHandover(cfg, false),
+    loadWaiting(cfg),
+  ]);
   const days = businessDays(now, FIRM_TIME_ZONE, 5);
   const toIso = (day: string, time: string) => zonedToIso(day, time, FIRM_TIME_ZONE);
   const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
@@ -152,7 +163,12 @@ export default async function CommandCenterPage() {
     now,
     FIRM_TIME_ZONE,
   );
-  const submittals = liveSubmittals ?? representativeSubmittals(now);
+  // IATS-273: the mail service's own list of held submittals too, so nothing it holds is chased.
+  const submittals = liveSubmittals
+    ? withWaiting(liveSubmittals, liveWaiting)
+    : representativeSubmittals(now);
+  // Live only: samples have no mail replies, so the count is unknown rather than zero.
+  const mailReplies = waitingCount(liveWaiting).count;
   const subStats = submittalStats(submittals, now);
   const placements = livePlacements ?? representativePlacements(today);
   const placeTotals = placementTotals(placements, today);
@@ -178,6 +194,10 @@ export default async function CommandCenterPage() {
   // IATS-246: connections have no service yet, so their alerts are samples. Once any module is
   // live, a made-up "disconnected" alarm would read as real, so samples only show in demo mode.
   const allSample = !liveProposals && !liveAgenda && !liveSubmittals && !livePlacements;
+  const line = waitingLine(mailReplies);
+  const mailAttention: Attention[] = line
+    ? [{ id: 'mail-replies', tone: 'warning', ...line, sample: false }]
+    : [];
   const replies = repliesWaiting(submittals).map(
     (s): Attention => ({
       id: `reply-${s.id}`,
@@ -235,7 +255,7 @@ export default async function CommandCenterPage() {
       }),
     ),
     submittals
-      .filter((s) => followUpDue(s, now))
+      .filter((s) => canChase(s) && followUpDue(s, now))
       .map(
         (s): Attention => ({
           id: `follow-${s.id}`,
@@ -262,7 +282,7 @@ export default async function CommandCenterPage() {
     ),
   );
 
-  const attention = [...replies, ...others];
+  const attention = [...mailAttention, ...replies, ...others];
 
   // A client who has answered comes before your own approvals.
   const next = replies.length ? null : decisions.next;

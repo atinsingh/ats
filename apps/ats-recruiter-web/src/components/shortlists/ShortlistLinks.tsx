@@ -11,6 +11,7 @@ import {
   MAX_SUMMARY,
   contactEmail,
   defaultReplyBy,
+  linkChaseDue,
   linkState,
   reminderMail,
   replyByInstant,
@@ -166,7 +167,7 @@ export function ShortlistLinks({
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${TONE[s.tone]}`}>
                   {s.text}
                 </span>
-                {l.quiet ? (
+                {linkChaseDue(l) ? (
                   <Button asChild variant="secondary" size="sm">
                     <a
                       href={mailLink(

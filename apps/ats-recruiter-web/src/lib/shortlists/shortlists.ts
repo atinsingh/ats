@@ -7,6 +7,7 @@ import type { CandidateNameDisplay, ShortlistLink } from '@jobocate/api-sdk';
 
 import { safeZone } from '../dates/zone.ts';
 import { zonedToIso } from '../interviews/interviews.ts';
+import { canChase } from '../submittals/chase.ts';
 
 export type ShortlistRecord = {
   id: string;
@@ -155,11 +156,23 @@ export function reminderMail(l: LinkSummary, jobTitle: string): { subject: strin
   };
 }
 
+/**
+ * A reminder or chase is offered only for an open link that is past its reply-by date, and never
+ * while a reply, call or recorded decision on it is waiting on you (see canChase).
+ */
+export const linkChaseDue = (l: LinkSummary) => l.open && l.quiet && canChase(l);
+
 /** One line on where a link stands, quiet clients first in the wording. */
 export function linkState(l: LinkSummary): { text: string; tone: 'warning' | 'muted' | 'ok' } {
   if (!l.open) return { text: 'Closed', tone: 'muted' };
   const due = replyDay(l.replyBy, l.replyByZone);
-  if (l.quiet) {
+  if (!canChase(l)) {
+    return {
+      text: 'A reply or decision is waiting on you. No reminder until it is dealt with.',
+      tone: 'muted',
+    };
+  }
+  if (linkChaseDue(l)) {
     const reminded = l.lastRemindedAt
       ? ` Reminded ${replyDay(l.lastRemindedAt, l.replyByZone)}.`
       : '';

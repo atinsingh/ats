@@ -4,15 +4,12 @@ import { applicantsFitRequest, fitsById } from '../applicants/applicants';
 import { loadContacts, type SavedContact } from '../clients/contacts-live';
 import { checkJobOrder } from '../jobs/order-quality';
 import { loadSubmittals } from '../live/loaders';
+import { loadWaiting } from '../mail/waiting-live';
+import { withWaiting } from '../submittals/chase';
 import type { RecruiterConfig } from '../recruiter-config';
 import type { ShortlistGroup } from '../shortlists/shortlists';
 import { recruiterClient } from '../submittals/names';
-import {
-  askedQuestion,
-  followUpDue,
-  unclearPasses,
-  type Submittal,
-} from '../submittals/submittals';
+import { chasesDue, unclearPasses, type Submittal } from '../submittals/submittals';
 import { assignmentNotes, type AssignmentNote } from '../vault/assignment';
 import type { FitResult, Ranking } from '../vault/vault';
 import {
@@ -83,15 +80,16 @@ export async function loadWork(
   } catch {
     return null;
   }
-  const [submittals, placements, clients] = await Promise.all([
+  const [read, placements, clients, waiting] = await Promise.all([
     loadSubmittals(cfg),
     apps.placements.list(500).catch(() => []),
     jobsApi.clients.list().catch(() => []),
+    loadWaiting(cfg),
   ]);
+  // The server's waiting list too, in case a reply came in after the list was read.
+  const submittals = read ? withWaiting(read, waiting) : read;
   const clientNames = new Map(clients.map((c) => [c.id, c.name]));
-  const quiet = (submittals ?? []).filter(
-    (s) => s.status === 'client-reviewing' && !askedQuestion(s) && followUpDue(s, now),
-  );
+  const quiet = chasesDue(submittals ?? [], now);
   const clientId = (name: string) => clients.find((c) => c.name === name)?.id;
   const contacts = await loadContacts(cfg, [
     ...jobs.flatMap((j) => j.organizationId ?? []),

@@ -12,6 +12,7 @@ import {
   authWarning,
   confirmBody,
   reviewMode,
+  WARNING_TEXT,
   oneClickAllowed,
   choiceFrom,
   confidenceLabel,
@@ -243,9 +244,7 @@ function ReplyCard({
                 checked={choice.acknowledged}
                 onChange={(e) => setChoice({ ...choice, acknowledged: e.target.checked })}
               />
-              {warning === 'failed'
-                ? 'The sender checks failed. I have checked this really came from the client.'
-                : 'The sender could not be verified. I have checked this really came from the client.'}
+              {WARNING_TEXT[warning].acknowledge}
             </label>
           ) : null}
           <label htmlFor={`${id}-note`} className="text-sm">

@@ -4,6 +4,7 @@
  */
 
 import { safeZone } from '../dates/zone.ts';
+import { canChase } from './chase.ts';
 
 export type SubmittalStatus =
   | 'awaiting-approval'
@@ -121,7 +122,7 @@ export function clientSilence(s: Submittal, now: Date): number | null {
  */
 export function followUpDue(s: Submittal, now: Date): boolean {
   // An outside reply or a recorded decision is waiting: chasing now would chase an answer.
-  if (s.replyWaiting) return false;
+  if (!canChase(s)) return false;
   if (s.replyBy) return s.status === 'client-reviewing' && now.getTime() > Date.parse(s.replyBy);
   const days = clientSilence(s, now);
   return days !== null && days > FOLLOW_UP_BUSINESS_DAYS;
@@ -167,6 +168,17 @@ const ASKED = 'Needs more info';
 
 export const askedQuestion = (s: Submittal) =>
   s.status === 'client-reviewing' && s.latest.startsWith(ASKED);
+
+/**
+ * The AI Recruiter's chase list: with the client, follow-up due, no open question, and nothing
+ * holding the chase (see canChase).
+ */
+export function chasesDue(rows: readonly Submittal[], now: Date): Submittal[] {
+  return rows.filter(
+    (s) =>
+      s.status === 'client-reviewing' && canChase(s) && !askedQuestion(s) && followUpDue(s, now),
+  );
+}
 
 const BEFORE_INTERVIEW = ['APPLIED', 'SCREENING', 'SHORTLISTED'];
 

@@ -398,6 +398,8 @@ export type SubmittalMailPreview = {
    */
   approvalToken: string;
 };
+/** Replies and calls waiting on the firm, and the submittals they hold (no chase for those). */
+export type MailWaiting = { repliesWaiting: number; submittalIds: string[] };
 export type SubmittalMailSent = { threadId: string; messageId: string; sentAt: string };
 export type MailMessage = {
   id: string;
@@ -436,7 +438,7 @@ export type InboundMail = {
   /** `aligned`: an SPF or DKIM pass is aligned with the From domain (server-computed). */
   auth: { spf: string; dkim: string; dmarc: string; aligned?: boolean } | null;
   /** Server-computed: the sender failed checks, or could not be verified. Never one-click then. */
-  authWarning?: null | 'failed' | 'unverified';
+  authWarning?: null | 'failed' | 'unverified' | 'different_sender';
   proposal: {
     decision: MailDecisionKind | 'OTHER';
     passReason: PassReason | null;
@@ -510,6 +512,11 @@ export type ShortlistLink = {
   /** As the client sees them, initials included, for a reminder written to the client. */
   waitingNames: string[];
   waitingSubmittalIds: string[];
+  /**
+   * IATS-273: a submittal on the link has a waiting reply, call or recorded decision since the
+   * last send. No reminder or chase while true; `quiet` is then false.
+   */
+  replyWaiting?: boolean;
 };
 
 export type CreateShortlistInput = {
@@ -1506,6 +1513,8 @@ export function createJobocateClient(options: JobocateClientOptions) {
       sender: () => request<MailSender>(`/api/v1/mail/sender`),
       saveSender: (input: MailSenderInput) =>
         request<MailSender>(`/api/v1/mail/sender`, { method: 'PUT', body: JSON.stringify(input) }),
+      /** 404 or 503 when mail is not set up. */
+      waiting: () => request<MailWaiting>(`/api/v1/mail/waiting`),
       inbound: (open = true) => request<InboundMail[]>(`/api/v1/mail/inbound?open=${open}`),
       confirm: (id: string, input: ConfirmInboundInput) =>
         request<InboundMail>(`/api/v1/mail/inbound/${encodeURIComponent(id)}/confirm`, {

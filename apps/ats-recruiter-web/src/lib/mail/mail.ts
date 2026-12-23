@@ -224,7 +224,28 @@ export function confidenceLabel(c: number): string {
   return 'Low';
 }
 
-export type AuthWarning = null | 'failed' | 'unverified';
+export type AuthWarning = null | 'failed' | 'unverified' | 'different_sender';
+
+/** Lead-in shown with the sender checks, and the box the person ticks to confirm anyway. */
+export const WARNING_TEXT: Record<
+  Exclude<AuthWarning, null>,
+  { lead: string; acknowledge: string }
+> = {
+  failed: {
+    lead: 'Sender checks failed',
+    acknowledge: 'The sender checks failed. I have checked this really came from the client.',
+  },
+  unverified: {
+    lead: 'Sender could not be verified',
+    acknowledge:
+      'The sender could not be verified. I have checked this really came from the client.',
+  },
+  different_sender: {
+    lead: 'This reply came from a different address than the one you sent to',
+    acknowledge:
+      'This reply came from a different address than the one you sent to. I have checked who sent it and that it is about this submittal.',
+  },
+};
 
 const FAILED: Record<'spf' | 'dkim' | 'dmarc', readonly string[]> = {
   spf: ['fail', 'softfail', 'permerror'],
@@ -263,12 +284,7 @@ export function authSummary(m: Pick<InboundMail, 'auth' | 'authWarning'>): {
   const checks = m.auth
     ? (['spf', 'dkim', 'dmarc'] as const).map((k) => `${k.toUpperCase()} ${m.auth![k]}`).join(' · ')
     : 'No sender checks recorded';
-  const lead =
-    warning === 'failed'
-      ? 'Sender checks failed: '
-      : warning === 'unverified'
-        ? 'Sender could not be verified: '
-        : '';
+  const lead = warning ? `${WARNING_TEXT[warning].lead}: ` : '';
   return { text: lead + checks, warning };
 }
 

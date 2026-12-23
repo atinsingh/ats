@@ -436,6 +436,23 @@ paths:
             application/json:
               schema: { type: object, required: [messageId, sentAt], properties: { messageId: { type: string }, sentAt: { type: string, format: date-time } } }
         '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/waiting:
+    get:
+      summary: Open replies and calls waiting on the firm, and the submittals they hold from any chase
+      operationId: getMailWaiting
+      responses:
+        '200':
+          description: 'repliesWaiting excludes auto-replies and bounces; submittalIds are the submittals with replyWaiting.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [repliesWaiting, submittalIds]
+                properties:
+                  repliesWaiting: { type: integer, minimum: 0 }
+                  submittalIds: { type: array, items: { type: string, format: uuid } }
+        '404': { description: Mail is not set up for the firm. }
+        '503': { description: Mail is not configured on this server. }
   /api/v1/mail/inbound:
     get:
       summary: Inbound replies and logged calls for the caller's firm
@@ -741,8 +758,8 @@ components:
             span: { type: ['string', 'null'], description: Exact quote from the reply. }
         authWarning:
           type: ['string', 'null']
-          enum: [failed, unverified, null]
-          description: 'Server-computed allowlist: null only for a DMARC pass or an aligned SPF or DKIM pass; known failures are failed, everything else unverified. oneClick is always false when set.'
+          enum: [failed, unverified, different_sender, null]
+          description: 'Server-computed allowlist: null only for a DMARC pass or an aligned SPF or DKIM pass; known failures are failed, everything else unverified; different_sender when From is not the thread''s client contact. oneClick is always false when set, and confirming needs reviewed and warningAcknowledged.'
         proposalStatus: { type: string, enum: [PENDING, READY, NONE] }
         oneClick: { type: boolean }
         resolution: { type: ['string', 'null'], enum: [CONFIRMED, DISMISSED, NOT_A_DECISION, null] }

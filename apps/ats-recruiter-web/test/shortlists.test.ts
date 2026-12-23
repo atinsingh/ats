@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { safeZone } from '../src/lib/dates/zone.ts';
 import {
   defaultReplyBy,
+  linkChaseDue,
   linkState,
   reminderMail,
   replyByInstant,
@@ -161,4 +162,15 @@ test('the default reply-by is two weekdays out, and a chosen day runs to its end
   // The end of the day where the recruiter is, not in UTC.
   assert.equal(replyByInstant('2026-12-23', 'America/Toronto'), '2026-12-24T04:59:00.000Z');
   assert.equal(replyByInstant('nonsense', 'UTC'), undefined);
+});
+
+test('no chase or reminder on a link while a reply or decision is waiting', () => {
+  assert.equal(linkChaseDue({ ...base, quiet: true }), true);
+  const held = { ...base, quiet: true, replyWaiting: true };
+  assert.equal(linkChaseDue(held), false);
+  assert.equal(linkState(held).tone, 'muted');
+  assert.doesNotMatch(linkState(held).text, /Chase/);
+  assert.match(linkState(held).text, /waiting on you/);
+  assert.equal(linkChaseDue({ ...base, quiet: true, open: false }), false);
+  assert.equal(linkState({ ...held, open: false }).text, 'Closed');
 });
