@@ -31,6 +31,18 @@ Settings > Sending domain shows the exact values. For `acme.co.uk`:
 Then press **Verify**. All four must check out before anything can be sent. A domain can be verified
 for one firm only, and the platform's own domains are refused.
 
+## Delivery and retries
+
+A send writes its record and the signed message to `mail_outbox` in one transaction; the relay is
+called only after it commits, and each preview approval sends once. A relay failure is retried with
+backoff (up to 8 attempts), then marked FAILED on the message. Delivered bytes are deleted. Every
+VERIFIED domain is checked against DNS again each night; one that fails is demoted and stops sending.
+
+## Tokens
+
+inbound-mail-service holds only `JOBOCATE_INBOUND_TOKEN`, which opens the two inbound routes and
+nothing else. Never give it the full internal token.
+
 ## Port 25
 
 Run inbound-mail-service behind a TCP load balancer that forwards public port 25 to `SMTP_ADDR`
@@ -99,7 +111,11 @@ refused. Limits: `INBOUND_MAX_CONN_PER_IP`, `INBOUND_CONN_PER_MINUTE`, `INBOUND_
 - Erasure also removes unmatched mail (forwarding and review inboxes) that names the person: their
   address in a header or the text, or their full name (folded as on initials-only shortlists) in the
   text, subject, sender name or an attachment name. candidate-service sends only salted fingerprints
-  of the name and address in `candidate.erased`, never the values.
+  of the name and address in `candidate.erased` (HMAC with `JOBOCATE_ERASURE_KEY`), never the
+  values, and clears them from its outbox row once published. Set retention on
+  `jobocate.candidate.events` to 7 days or less. A weak name (one word, or under six letters) never
+  deletes on its own: such mail is flagged for review unless the address matches. Mail on other
+  people's threads that names the person is redacted and flagged for review.
 - For the DPA: Insyght processes client contacts' email addresses and message text as processor for
   the agency, to deliver submittals and record decisions. Sub-processors are the SMTP relay and the AI
   model provider used for proposals (see the AI worker's model routing). Each proposal is reviewed by

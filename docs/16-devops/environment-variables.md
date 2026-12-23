@@ -98,6 +98,14 @@ application-service:
 - `JOBOCATE_MAIL_QUEUE_HOUR` — the daily queue hour (default `8`) in each recruiter's zone, used for
   `captured_before_next_queue` in the audit export.
 - `JOBOCATE_MAIL_RETENTION_DAYS` — days before message bodies are purged (default `90`).
+- `JOBOCATE_INBOUND_TOKEN` — the token inbound-mail-service presents. It opens only
+  `POST /internal/v1/inbound-mail` and `POST /internal/v1/inbound-mail/recipients`; set the same value
+  on both services, never the full internal token (secret).
+- `JOBOCATE_MAIL_CLASSIFY_PER_HOUR` — most AI proposals per firm per hour (default 200); beyond it, and
+  for unmatched mail failing DMARC, a person reads the reply with no proposal.
+- `JOBOCATE_ERASURE_KEY` — 32+ random bytes, base64, the same on candidate-service and
+  application-service. Keys the HMAC fingerprints of an erased person's name and address in
+  `candidate.erased`; without it unmatched mail is left to the 90-day purge (secret).
 - `NOTIFICATION_SERVICE_INTERNAL_URL` — where application-service relays signed mail. Unset means
   nothing can be sent (503 `MAIL_NOT_CONFIGURED`).
 
@@ -113,7 +121,10 @@ inbound-mail-service (Go):
 
 - `SMTP_ADDR` (`:2525`; port 25 is mapped to it in front), `SMTP_HOSTNAME` (greeting name, the MX host),
   `HTTP_ADDR` (`:8097`, health).
-- `APPLICATION_SERVICE_INTERNAL_URL`, `JOBOCATE_INTERNAL_TOKEN` — required; it refuses to start without them.
+- `APPLICATION_SERVICE_INTERNAL_URL`, `JOBOCATE_INBOUND_TOKEN` — required; it refuses to start without them.
+- `INBOUND_ENV` — `local` allows starting without STARTTLS certificates; anything else requires them.
+- `INBOUND_MAX_FAILED_RCPT_PER_SESSION` (5), `INBOUND_MAX_FAILED_RCPT_PER_HOUR` (50),
+  `INBOUND_MAX_CONCURRENT_DATA` (32), `INBOUND_PROXY_MAX_PENDING` (64).
 - `INBOUND_MAX_BYTES` (15728640), `INBOUND_MAX_RECIPIENTS` (20), `INBOUND_LOOKUP_CACHE_TTL` (5m).
 - Limits: `INBOUND_MAX_CONN_PER_IP` (10), `INBOUND_CONN_PER_MINUTE` (60), `INBOUND_MSG_PER_HOUR` (200),
   `INBOUND_MAX_CONNECTIONS` (1000), `INBOUND_IPV6_56_FACTOR` (4), `INBOUND_IPV6_48_FACTOR` (16).
