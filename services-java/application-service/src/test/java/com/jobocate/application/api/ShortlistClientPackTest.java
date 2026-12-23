@@ -167,6 +167,12 @@ class ShortlistClientPackTest extends IntegrationTestBase {
                         .content("{\"submittalId\":\"" + sub + "\",\"answer\":\"José can start on the 5th\"}"))
                 .andExpect(status().isNoContent());
         lookup(token).andExpect(jsonPath("$.people[0].summary").value(containsString("J. O. can start on the 5th")));
+        // The name the recruiter typed is masked in answers too, and never shown.
+        mvc.perform(as(post("/api/v1/submittals/shortlists/answers"), t).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"submittalId\":\"" + sub + "\",\"answer\":\"Joe prefers mornings\"}"))
+                .andExpect(status().isNoContent());
+        lookup(token).andExpect(jsonPath("$.people[0].summary").value(containsString("J. O. prefers mornings")))
+                .andExpect(jsonPath("$.people[0].maskName").doesNotExist());
     }
 
     @Test

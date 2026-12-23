@@ -53,6 +53,33 @@ class NameMaskTest {
     }
 
     @Test
+    void koreanNamesAreMatchedBeforeParticlesAndOnTheirOwn() {
+        assertThat(mask("김민수씨는 경력이 8년입니다. 민수가 월요일에 시작해요", "김민수"))
+                .isEqualTo("김.씨는 경력이 8년입니다. 김.가 월요일에 시작해요");
+        // Other syllables are left alone: no partial match on jamo.
+        assertThat(mask("김치를 좋아하는 민지", "김민수")).isEqualTo("김치를 좋아하는 민지");
+    }
+
+    @Test
+    void latinLettersThatDoNotDecomposeAreFolded() {
+        assertThat(mask("Søren, Soren and SØREN", "Søren Kierkegaard")).isEqualTo("S. K., S. K. and S. K.");
+        assertThat(mask("Lukasz or ŁUKASZ", "Łukasz Nowak")).isEqualTo("Ł. N. or Ł. N.");
+        assertThat(mask("Dorde and Đorđe", "Đorđe Petrović")).isEqualTo("Đ. P. and Đ. P.");
+        assertThat(mask("Strasse, STRASSE or Straße", "Anna Straße")).isEqualTo("A. S., A. S. or A. S.");
+        assertThat(mask("Aegir and ÆGIR", "Ægir Þórsson")).isEqualTo("Æ. Þ. and Æ. Þ.");
+        assertThat(mask("Thorsson", "Ægir Þórsson")).isEqualTo("Æ. Þ.");
+    }
+
+    @Test
+    void bothPathsMaskTheNameOnRecordAndTheTypedName() {
+        assertThat(NameMask.names("Robert Smith", "Bobby")).containsExactly("Robert Smith", "Bobby");
+        assertThat(NameMask.names("Robert Smith", "Robert Smith")).containsExactly("Robert Smith");
+        assertThat(NameMask.names("Robert Smith", null)).containsExactly("Robert Smith");
+        assertThat(NameMask.mask("Bobby and Robert", NameMask.names("Robert Smith", "Bobby")))
+                .isEqualTo("R. S. and R. S.");
+    }
+
+    @Test
     void aNameThatCannotBeMaskedReliablyIsRefused() {
         assertThatThrownBy(() -> NameMask.check(List.of("")))
                 .isInstanceOf(ApplicationException.class);

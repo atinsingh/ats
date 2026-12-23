@@ -203,6 +203,7 @@ public class ShortlistService {
         // never the name the browser sent. A name that cannot be masked reliably stops the link.
         Map<UUID, String> shown = new java.util.HashMap<>();
         Map<UUID, String> summaries = new java.util.HashMap<>();
+        Map<UUID, String> typed = new java.util.HashMap<>();
         for (Item it : items) {
             shown.put(it.submittalId(), trim(it.displayName()));
             summaries.put(it.submittalId(), trim(it.summary()));
@@ -212,7 +213,9 @@ public class ShortlistService {
                 UUID sid = (UUID) r.get("id");
                 String real = candidateNames.fullName(tenant, (UUID) r.get("candidate_profile_id"));
                 NameMask.check(List.of(real));
-                String masked = NameMask.mask(summaries.get(sid), List.of(real, shown.get(sid)));
+                // Kept server-side so a later answer is masked against the same names (see answer).
+                typed.put(sid, shown.get(sid));
+                String masked = NameMask.mask(summaries.get(sid), NameMask.names(real, typed.get(sid)));
                 if (masked != null && masked.length() > MAX_SUMMARY) {
                     throw invalid("A summary can be at most " + MAX_SUMMARY + " characters with initials in place of the name");
                 }
@@ -238,12 +241,13 @@ public class ShortlistService {
         for (Item it : items) {
             jdbc.update(
                     """
-                    INSERT INTO client_shortlist_items (link_id, submittal_id, tenant_id, position, display_name, summary)
-                    VALUES (:l, :s, :t, :p, :n, :sum)
+                    INSERT INTO client_shortlist_items (link_id, submittal_id, tenant_id, position, display_name, summary, mask_name)
+                    VALUES (:l, :s, :t, :p, :n, :sum, :mask)
                     """,
                     new MapSqlParameterSource("l", id).addValue("s", it.submittalId()).addValue("t", tenant)
                             .addValue("p", pos++).addValue("n", shown.get(it.submittalId()))
-                            .addValue("sum", summaries.get(it.submittalId())));
+                            .addValue("sum", summaries.get(it.submittalId()))
+                            .addValue("mask", typed.get(it.submittalId())));
         }
         return new Created(id, token, expires, replyBy);
     }
@@ -347,7 +351,7 @@ public class ShortlistService {
         if (hasContactDetails(text)) throw contactDetails();
         List<Map<String, Object>> held = jdbc.queryForList(
                 """
-                SELECT i.link_id, i.summary, l.name_display, s.candidate_profile_id
+                SELECT i.link_id, i.summary, i.mask_name, l.name_display, s.candidate_profile_id
                   FROM client_shortlist_items i
                   JOIN client_shortlist_links l ON l.id = i.link_id AND l.tenant_id = :t
                   JOIN submittals s ON s.id = i.submittal_id AND s.tenant_id = :t
@@ -365,7 +369,7 @@ public class ShortlistService {
             if (NameDisplay.INITIALS.name().equals(h.get("name_display"))) {
                 if (real == null) real = candidateNames.fullName(tenant, (UUID) h.get("candidate_profile_id"));
                 NameMask.check(List.of(real));
-                answerText = NameMask.mask(text, List.of(real));
+                answerText = NameMask.mask(text, NameMask.names(real, (String) h.get("mask_name")));
             }
             String before = (String) h.get("summary");
             String combined = (before == null ? "" : before + "\n") + answerText;

@@ -19,14 +19,23 @@ import org.springframework.http.HttpStatus;
  * <p>The name and the text are compared on a folded copy: NFKC, typographic apostrophes and hyphens
  * as plain ones, accents removed, invisible format characters dropped, lower case. Matches are mapped
  * back to the original text, which is otherwise left exactly as written. In spaced scripts only whole
- * words match; in scripts written without spaces (Chinese, Japanese, Thai and similar) any occurrence
- * does. Every match becomes the person's initials, once for a run of name words.
+ * words match; in scripts written without spaces, or where words take particles (Chinese, Japanese,
+ * Korean, Thai and similar), any occurrence does. Latin letters that do not decompose (ø, ł, ß, æ)
+ * are folded explicitly. Every match becomes the person's initials, once for a run of name words.
  */
 final class NameMask {
 
     private static final Set<UnicodeScript> UNSPACED = EnumSet.of(
             UnicodeScript.HAN, UnicodeScript.HIRAGANA, UnicodeScript.KATAKANA, UnicodeScript.THAI,
-            UnicodeScript.LAO, UnicodeScript.KHMER, UnicodeScript.MYANMAR, UnicodeScript.TIBETAN);
+            UnicodeScript.LAO, UnicodeScript.KHMER, UnicodeScript.MYANMAR, UnicodeScript.TIBETAN,
+            UnicodeScript.HANGUL);
+
+    /** Latin letters NFD does not split into a base letter and a mark. Applied after lower-casing. */
+    private static final java.util.Map<Character, String> LATIN = java.util.Map.ofEntries(
+            java.util.Map.entry('ø', "o"), java.util.Map.entry('ł', "l"), java.util.Map.entry('đ', "d"),
+            java.util.Map.entry('ß', "ss"), java.util.Map.entry('æ', "ae"), java.util.Map.entry('œ', "oe"),
+            java.util.Map.entry('ı', "i"), java.util.Map.entry('þ', "th"), java.util.Map.entry('ð', "d"),
+            java.util.Map.entry('ħ', "h"), java.util.Map.entry('ŧ', "t"), java.util.Map.entry('ŀ', "l"));
 
     private static final String APOSTROPHES = "\u2018\u2019\u201A\u201B\u02BC\u02BB\u2032\u0060\u00B4\uFF07";
     private static final String HYPHENS = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D";
@@ -59,8 +68,22 @@ final class NameMask {
         return new Folded(out.toString(), from, to);
     }
 
+    /**
+     * The words to mask for one shortlist item: the name on record and, if the recruiter typed a
+     * different one, that too. Both create and answer use this, so they always cover the same names.
+     */
+    static List<String> names(String onRecord, String typed) {
+        List<String> out = new ArrayList<>();
+        out.add(onRecord);
+        if (typed != null && !typed.isBlank() && !typed.equals(onRecord)) out.add(typed);
+        return out;
+    }
+
     private static String foldPiece(String piece) {
         String k = Normalizer.normalize(piece, Normalizer.Form.NFKC);
+        // Hangul stays as composed syllables: NFD would split it into jamo, and runs of jamo would
+        // match inside other syllables.
+        if (k.codePoints().allMatch(cp -> UnicodeScript.of(cp) == UnicodeScript.HANGUL)) return k;
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < k.length(); i++) {
             char c = k.charAt(i);
@@ -69,9 +92,15 @@ final class NameMask {
             else if (c == '\u00AD' || Character.getType(c) == Character.FORMAT) continue;
             else b.append(c);
         }
-        return Normalizer.normalize(b.toString(), Normalizer.Form.NFD)
+        String folded = Normalizer.normalize(b.toString(), Normalizer.Form.NFD)
                 .replaceAll("\\p{M}+", "")
                 .toLowerCase(Locale.ROOT);
+        StringBuilder latin = new StringBuilder(folded.length());
+        for (int i = 0; i < folded.length(); i++) {
+            char c = folded.charAt(i);
+            latin.append(LATIN.getOrDefault(c, String.valueOf(c)));
+        }
+        return latin.toString();
     }
 
     private static boolean unspaced(String term) {
