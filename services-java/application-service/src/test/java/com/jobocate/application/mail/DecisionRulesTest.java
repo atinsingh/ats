@@ -56,4 +56,10 @@ class DecisionRulesTest {
         assertThat(InboundMailService.dedupKey("<a@b>", null)).hasSize(64);
         assertThat(InboundMailService.dedupKey(null, "a".repeat(64))).hasSize(64);
     }
+
+    @Test
+    void controlCharactersCannotStopAReplyBeingStored() {
+        assertThat(InboundMailService.cleanBody("a\u0000b\tc\r\nd\u0007e")).isEqualTo("ab\tc\r\nde");
+        assertThat(InboundMailService.header("Re:\u0000 offer\r\n", 100)).isEqualTo("Re: offer");
+    }
 }

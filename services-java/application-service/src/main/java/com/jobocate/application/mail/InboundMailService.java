@@ -210,8 +210,8 @@ public class InboundMailService {
             }
         }
         boolean auto = in.autoSubmitted() || in.bounce();
-        String body = in.textBody() == null ? null
-                : in.textBody().length() > MAX_BODY ? in.textBody().substring(0, MAX_BODY) : in.textBody();
+        String text = cleanBody(in.textBody());
+        String body = text == null ? null : text.length() > MAX_BODY ? text.substring(0, MAX_BODY) : text;
         boolean propose = !auto && body != null && !body.isBlank()
                 && !(("REVIEW".equals(route) || "FORWARDING".equals(route)) && dmarcFailed(in.auth()))
                 && underQuota(tenant);
@@ -658,10 +658,18 @@ public class InboundMailService {
         return basis == null ? null : HexFormat.of().formatHex(SubmittalMailService.sha256(basis.getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** A header value as stored: one line, capped. */
+    /**
+     * Body text as stored: NUL and other control characters a database or a reader would choke on are
+     * dropped (tab, CR and LF stay), so a sender cannot make a reply fail to store.
+     */
+    static String cleanBody(String v) {
+        return v == null ? null : v.replaceAll("[\\x{0}-\\x{8}\\x{B}\\x{C}\\x{E}-\\x{1F}\\x{7F}\\x{FFFE}\\x{FFFF}]", "");
+    }
+
+    /** A header value as stored: one line, capped, no control characters. */
     static String header(String v, int max) {
         if (v == null) return null;
-        String s = v.replaceAll("[\\r\\n\\t]+", " ").strip();
+        String s = v.replaceAll("[\\r\\n\\t]+", " ").replaceAll("[\\p{Cc}\\x{FFFE}\\x{FFFF}]", "").strip();
         if (s.isEmpty()) return null;
         return s.length() > max ? s.substring(0, max) : s;
     }

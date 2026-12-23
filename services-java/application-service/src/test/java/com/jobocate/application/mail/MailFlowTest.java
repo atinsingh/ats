@@ -947,6 +947,19 @@ class MailFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    void aReplyWithNulBytesIsStoredWithoutThem() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        Map<String, Object> nul = reply(replyTo, "Inter\u0000view please", true);
+        nul.put("subject", "Re:\u0000 candidate");
+        nul.put("fromName", "Dana\u0000 Client");
+        String id = call(inbound(nul).andExpect(status().isOk())).get("id").asText();
+        assertThat(db.queryForObject("SELECT body_text FROM mail_messages WHERE id = ?::uuid", String.class, id)).isEqualTo("Interview please");
+    }
+
+    @Test
     void queuedMailIsNeverSentAfterTheDomainIsRemoved() throws Exception {
         UUID tenant = UUID.randomUUID();
         verifiedFirm(tenant);
