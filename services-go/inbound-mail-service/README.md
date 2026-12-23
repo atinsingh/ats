@@ -48,10 +48,18 @@ application-service and the AI worker.
   of file descriptors) are retried with backoff from 5 ms to 1 s, so the listener never stops
   quietly.
 - **Address harvesting.** A session that gets `INBOUND_MAX_FAILED_RCPT_PER_SESSION` refused
-  recipients is answered `421 4.7.0` and closed, and a network past
-  `INBOUND_MAX_FAILED_RCPT_PER_HOUR` is cut off with `421` for the rest of the hour, even for valid
-  addresses. At most `INBOUND_MAX_CONCURRENT_DATA` messages are read at once; more get
-  `452 4.3.1` and retry.
+  recipients is answered `421 4.7.0` and closed. Refused recipients are also counted per network
+  and per recipient domain each hour; past `INBOUND_MAX_FAILED_RCPT_PER_HOUR`, unknown recipients
+  for that domain are delayed (tarpit, 2 s) and answered with a uniform `450 4.1.1`, so guessing
+  learns nothing. A recipient the lookup confirms is always accepted, so a shared relay (a
+  client's mail provider) whose users mistype addresses never loses its valid mail.
+- **Slow or large bodies.** The body is read first, under an absolute deadline
+  (`INBOUND_DATA_DEADLINE`, BDAT chunks included; on expiry the connection is closed) and a shared
+  memory allowance (`INBOUND_DATA_BYTE_BUDGET`; past it `452 4.3.1`). One network may send at most
+  `INBOUND_MAX_DATA_PER_NETWORK` bodies at once (`452 4.3.1`, same keys and IPv6 factors as the
+  other limits). Only then does the message take one of `INBOUND_MAX_CONCURRENT_DATA` slots for
+  parsing, the auth checks and the hand-off (waiting up to 30 s, then `452 4.3.1`), so a slow
+  client never holds a slot.
 - **One domain spelling.** Every domain (From for DMARC, SPF, DKIM `d=`, the posted
   `fromAddress`) is normalised once: UTS #46 nontransitional IDNA, lowercase, strict hostname
   rules. `straße.de` becomes `xn--strae-oqa.de`, never `strasse.de`. `fromAddress` is posted as
@@ -96,8 +104,11 @@ addresses first.
 | `JOBOCATE_INBOUND_TOKEN` | (required, secret) | This service's own bearer token for application-service's inbound-mail routes only; application-service must be configured with the same value. `JOBOCATE_INTERNAL_TOKEN` is not read |
 | `INBOUND_ENV` | `production` | `local` only on a developer machine: allows starting without a STARTTLS certificate. Any other value requires `INBOUND_TLS_CERT_FILE`/`INBOUND_TLS_KEY_FILE` |
 | `INBOUND_MAX_FAILED_RCPT_PER_SESSION` | `5` | Refused recipients that end a session with `421` |
-| `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Refused recipients per network per hour (same network keys and IPv6 factors as the other limits); then `421` |
-| `INBOUND_MAX_CONCURRENT_DATA` | `32` | Messages read at once; more get `452 4.3.1` at DATA |
+| `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Refused recipients per network and recipient domain per hour; then unknown recipients are tarpitted and get `450 4.1.1` (valid ones are still accepted) |
+| `INBOUND_MAX_CONCURRENT_DATA` | `32` | Messages parsed, checked and delivered at once |
+| `INBOUND_MAX_DATA_PER_NETWORK` | `4` | Bodies one network may send at once (at most `INBOUND_MAX_CONCURRENT_DATA`) |
+| `INBOUND_DATA_DEADLINE` | `2m` | Absolute time to receive one body, BDAT included (1s..30m) |
+| `INBOUND_DATA_BYTE_BUDGET` | `268435456` | Body bytes held in memory across all sessions (at least `INBOUND_MAX_BYTES`) |
 | `INBOUND_MAX_BYTES` | `15728640` | Largest message accepted |
 | `INBOUND_MAX_RECIPIENTS` | `20` | Recipients per message (1..100) |
 | `INBOUND_LOOKUP_CACHE_TTL` | `5m` | How long an accepted recipient is cached |

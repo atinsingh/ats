@@ -153,3 +153,21 @@ func TestInboundTokenTLSAndSessionLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestDataSettings(t *testing.T) {
+	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}
+	c, err := Load(env(base))
+	if err != nil || c.MaxDataPerNetwork != 4 || c.DataDeadline != 2*time.Minute || c.DataByteBudget != 256<<20 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for k, v := range map[string]string{"INBOUND_DATA_DEADLINE": "100ms", "INBOUND_DATA_BYTE_BUDGET": "1000",
+		"INBOUND_MAX_DATA_PER_NETWORK": "64", "INBOUND_MAX_CONCURRENT_DATA": "2"} {
+		m := map[string]string{k: v}
+		for a, b := range base {
+			m[a] = b
+		}
+		if _, err := Load(env(m)); err == nil {
+			t.Fatalf("%s=%s accepted", k, v)
+		}
+	}
+}

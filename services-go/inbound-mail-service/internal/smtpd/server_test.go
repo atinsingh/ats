@@ -1,6 +1,7 @@
 package smtpd
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -459,28 +460,37 @@ func TestFailedRecipientsEndTheSession(t *testing.T) {
 	}
 }
 
-func TestFailedRecipientsPerNetworkPerHour(t *testing.T) {
+func TestNetworkOverFailureLimitStillDeliversValidMail(t *testing.T) {
 	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
 	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2}, nil)
-	addr := startCfg(t, app, func(*Config) {}, lim)
-	if err := send(t, addr, "h@bad.example", []string{"a@reply.agency.example"}, reply); code(err) != 550 {
-		t.Fatalf("first: %v", err)
+	addr := startCfg(t, app, func(c *Config) { c.Tarpit = 50 * time.Millisecond }, lim)
+	for i, want := range []int{550, 550, 450, 450} {
+		start := time.Now()
+		err := send(t, addr, "relay@shared.example", []string{fmt.Sprintf("guess%d@reply.agency.example", i)}, reply)
+		var se *smtp.SMTPError
+		if !errors.As(err, &se) || se.Code != want {
+			t.Fatalf("unknown %d: want %d, got %v", i, want, err)
+		}
+		if want == 450 && (se.EnhancedCode != (smtp.EnhancedCode{4, 1, 1}) || time.Since(start) < 50*time.Millisecond) {
+			t.Fatalf("over-limit answer not tarpitted 450 4.1.1: %v after %v", err, time.Since(start))
+		}
 	}
-	if err := send(t, addr, "h@bad.example", []string{"b@reply.agency.example"}, reply); code(err) != 421 {
-		t.Fatalf("second reaches the hourly limit: %v", err)
+	// The relay's real mail for a valid recipient still arrives.
+	if err := send(t, addr, "relay@shared.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
+		t.Fatalf("valid mail refused: %v", err)
 	}
-	// A new session from the same network is cut off even for a real address.
-	if err := send(t, addr, "h@bad.example", []string{"s-abc@reply.agency.example"}, reply); code(err) != 421 {
-		t.Fatalf("blocked network: %v", err)
+	if len(app.stored) != 1 {
+		t.Fatalf("stored %d", len(app.stored))
 	}
-	if len(app.stored) != 0 {
-		t.Fatal("stored mail from a blocked network")
+	// The count is per recipient domain: another agency's unknown address is still a plain 550.
+	if err := send(t, addr, "relay@shared.example", []string{"guess@reply.other.example"}, reply); code(err) != 550 {
+		t.Fatalf("other domain: %v", err)
 	}
 }
 
 func TestDataSemaphoreAnswers452WhenFull(t *testing.T) {
 	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}, block: make(chan struct{})}
-	addr := startCfg(t, app, func(c *Config) { c.MaxConcurrentData = 1 }, nil)
+	addr := startCfg(t, app, func(c *Config) { c.MaxConcurrentData = 1; c.DataSlotWait = 200 * time.Millisecond }, nil)
 	first := make(chan error, 1)
 	go func() { first <- send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply) }()
 	// Wait until the first message is inside DATA (its store is blocked).
@@ -509,5 +519,89 @@ func TestDataSemaphoreAnswers452WhenFull(t *testing.T) {
 	}
 	if err := send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
 		t.Fatalf("after the slot freed: %v", err)
+	}
+}
+
+func TestSlowlorisBodyIsCutAtTheDeadlineAndFreesItsSlot(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
+	lim := ratelimit.New(ratelimit.Limits{MaxDataPerNetwork: 1}, nil)
+	addr := startCfg(t, app, func(c *Config) { c.DataDeadline = 300 * time.Millisecond }, lim)
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	r := bufio.NewReader(conn)
+	expect := func(prefix string) {
+		t.Helper()
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				t.Fatalf("waiting for %s: %v", prefix, err)
+			}
+			if strings.HasPrefix(line, prefix+" ") {
+				return
+			}
+		}
+	}
+	expect("220")
+	for _, cmd := range []struct{ send, want string }{
+		{"EHLO slow.example", "250"}, {"MAIL FROM:<dana@client.example>", "250"},
+		{"RCPT TO:<s-abc@reply.agency.example>", "250"}, {"DATA", "354"},
+	} {
+		_, _ = io.WriteString(conn, cmd.send+"\r\n")
+		expect(cmd.want)
+	}
+	// Dribble one byte every 50ms on the raw socket: each read is well inside the per-command
+	// timeout, so only the absolute DATA deadline (300ms) can stop it.
+	start := time.Now()
+	closed := make(chan time.Duration, 1)
+	go func() {
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_, _ = io.Copy(io.Discard, r) // returns when the server closes
+		closed <- time.Since(start)
+	}()
+	stop := time.After(4 * time.Second)
+dribble:
+	for {
+		select {
+		case <-closed:
+			break dribble
+		case <-stop:
+			t.Fatal("dribbling client was never cut off")
+		default:
+			_, _ = conn.Write([]byte("x"))
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if took := time.Since(start); took > 1500*time.Millisecond {
+		t.Fatalf("cut off late: %v", took)
+	}
+	if len(app.stored) != 0 {
+		t.Fatal("stored a partial body")
+	}
+	// The network's only DATA slot is free again: a normal message from it goes through.
+	time.Sleep(50 * time.Millisecond)
+	if err := send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
+		t.Fatalf("slot not freed: %v", err)
+	}
+}
+
+func TestPerNetworkDataSlots(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}, block: make(chan struct{})}
+	lim := ratelimit.New(ratelimit.Limits{MaxDataPerNetwork: 1}, nil)
+	addr := startCfg(t, app, func(*Config) {}, lim)
+	first := make(chan error, 1)
+	go func() { first <- send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply) }()
+	time.Sleep(200 * time.Millisecond)
+	err := send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply)
+	var se *smtp.SMTPError
+	if !errors.As(err, &se) || se.Code != 452 {
+		t.Fatalf("second body from the same network: %v", err)
+	}
+	close(app.block)
+	if err := <-first; err != nil {
+		t.Fatal(err)
 	}
 }

@@ -315,21 +315,59 @@ func TestExpiredHeldEntryRejoinsAtFrontOthersAtBack(t *testing.T) {
 func TestFailedRecipientsPerHour(t *testing.T) {
 	c := newClock()
 	l := New(Limits{FailedRcptsPerHour: 3, MaxTracked: 4}, c.now)
-	if l.FailedRcpt(ip1) || l.FailedRcpt(ip1) || !l.FailedRcpt(ip1) {
+	if l.FailedRcpt(ip1, "reply.agency.example") || l.FailedRcpt(ip1, "reply.agency.example") || !l.FailedRcpt(ip1, "reply.agency.example") {
 		t.Fatal("third failure should reach the limit")
 	}
-	if !l.FailedRcptsBlocked(ip1) || l.FailedRcptsBlocked(net.ParseIP("192.0.2.200")) {
+	if !l.FailedRcptsBlocked(ip1, "reply.agency.example") || l.FailedRcptsBlocked(net.ParseIP("192.0.2.200"), "reply.agency.example") {
 		t.Fatal("blocked state wrong")
 	}
 	// Churning the table cannot evict the harvester's count.
 	for i := 0; i < 20; i++ {
 		l.AllowMessage(net.IPv4(198, 51, 100, byte(i)))
 	}
-	if !l.FailedRcptsBlocked(ip1) {
+	if !l.FailedRcptsBlocked(ip1, "reply.agency.example") {
 		t.Fatal("failure count evicted")
 	}
 	c.t = c.t.Add(time.Hour)
-	if l.FailedRcptsBlocked(ip1) {
+	if l.FailedRcptsBlocked(ip1, "reply.agency.example") {
 		t.Fatal("block outlived the hour")
+	}
+}
+
+func TestFailedRecipientsAreCountedPerRecipientDomain(t *testing.T) {
+	l := New(Limits{FailedRcptsPerHour: 2}, newClock().now)
+	l.FailedRcpt(ip1, "reply.a.example")
+	if !l.FailedRcpt(ip1, "reply.a.example") || !l.FailedRcptsBlocked(ip1, "reply.a.example") {
+		t.Fatal("domain a not at its limit")
+	}
+	if l.FailedRcptsBlocked(ip1, "reply.b.example") {
+		t.Fatal("domain b blocked by domain a's failures")
+	}
+}
+
+func TestDataSlotsPerNetwork(t *testing.T) {
+	l := New(Limits{MaxDataPerNetwork: 2, MaxTracked: 3}, newClock().now)
+	r1, ok1 := l.AcquireData(ip1)
+	_, ok2 := l.AcquireData(ip1)
+	if !ok1 || !ok2 {
+		t.Fatal("first two refused")
+	}
+	if _, ok := l.AcquireData(ip1); ok {
+		t.Fatal("third data slot granted")
+	}
+	if _, ok := l.AcquireData(net.ParseIP("192.0.2.2")); !ok {
+		t.Fatal("other network refused")
+	}
+	// An entry with a message in flight is never evicted.
+	for i := 0; i < 10; i++ {
+		l.AllowMessage(net.IPv4(198, 51, 100, byte(i)))
+	}
+	if !l.Has("192.0.2.1") {
+		t.Fatal("in-flight entry evicted")
+	}
+	r1()
+	r1()
+	if _, ok := l.AcquireData(ip1); !ok {
+		t.Fatal("released slot not reusable")
 	}
 }

@@ -40,6 +40,9 @@ type Config struct {
 	MaxFailedRcptPerSession int
 	MaxFailedRcptPerHour    int
 	MaxConcurrentData       int
+	MaxDataPerNetwork       int
+	DataDeadline            time.Duration
+	DataByteBudget          int64
 }
 
 // Load reads env through getenv (os.Getenv in production).
@@ -86,6 +89,7 @@ func Load(getenv func(string) string) (Config, error) {
 		{"INBOUND_MAX_FAILED_RCPT_PER_SESSION", "5", &c.MaxFailedRcptPerSession},
 		{"INBOUND_MAX_FAILED_RCPT_PER_HOUR", "50", &c.MaxFailedRcptPerHour},
 		{"INBOUND_MAX_CONCURRENT_DATA", "32", &c.MaxConcurrentData},
+		{"INBOUND_MAX_DATA_PER_NETWORK", "4", &c.MaxDataPerNetwork},
 		{"INBOUND_IPV6_56_FACTOR", "4", &c.IPv6Factor56},
 		{"INBOUND_IPV6_48_FACTOR", "16", &c.IPv6Factor48},
 	} {
@@ -101,6 +105,15 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.ProxyMaxPending, err = strconv.Atoi(get("INBOUND_PROXY_MAX_PENDING", "64")); err != nil || c.ProxyMaxPending < 1 {
 		return c, fmt.Errorf("INBOUND_PROXY_MAX_PENDING: must be a whole number >= 1")
+	}
+	if c.DataDeadline, err = time.ParseDuration(get("INBOUND_DATA_DEADLINE", "2m")); err != nil || c.DataDeadline < time.Second || c.DataDeadline > 30*time.Minute {
+		return c, fmt.Errorf("INBOUND_DATA_DEADLINE: must be a duration from 1s to 30m, such as 2m")
+	}
+	if c.DataByteBudget, err = strconv.ParseInt(get("INBOUND_DATA_BYTE_BUDGET", "268435456"), 10, 64); err != nil || c.DataByteBudget < c.MaxBytes {
+		return c, fmt.Errorf("INBOUND_DATA_BYTE_BUDGET: must be a number of bytes >= INBOUND_MAX_BYTES")
+	}
+	if c.MaxDataPerNetwork > c.MaxConcurrentData {
+		return c, fmt.Errorf("INBOUND_MAX_DATA_PER_NETWORK must not exceed INBOUND_MAX_CONCURRENT_DATA")
 	}
 	if c.LookupCacheTTL, err = time.ParseDuration(get("INBOUND_LOOKUP_CACHE_TTL", "5m")); err != nil || c.LookupCacheTTL <= 0 {
 		return c, fmt.Errorf("INBOUND_LOOKUP_CACHE_TTL: must be a positive duration such as 5m")

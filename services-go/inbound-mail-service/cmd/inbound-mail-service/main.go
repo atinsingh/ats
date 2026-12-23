@@ -40,7 +40,8 @@ func main() {
 	}
 	limiter := ratelimit.New(ratelimit.Limits{
 		MaxConcurrent: cfg.MaxConnPerIP, ConnsPerMinute: cfg.ConnPerMinute, MessagesPerHour: cfg.MsgPerHour,
-		MaxConnections: cfg.MaxConnections, FailedRcptsPerHour: cfg.MaxFailedRcptPerHour, IPv6Factor56: cfg.IPv6Factor56, IPv6Factor48: cfg.IPv6Factor48,
+		MaxConnections: cfg.MaxConnections, FailedRcptsPerHour: cfg.MaxFailedRcptPerHour,
+		MaxDataPerNetwork: cfg.MaxDataPerNetwork, IPv6Factor56: cfg.IPv6Factor56, IPv6Factor48: cfg.IPv6Factor48,
 	}, nil)
 
 	client := appclient.New(cfg.AppURL, cfg.InboundToken)
@@ -48,6 +49,7 @@ func main() {
 		Addr: cfg.SMTPAddr, Hostname: cfg.SMTPHostname, MaxBytes: cfg.MaxBytes,
 		MaxRecipients: cfg.MaxRecipients, TLS: tlsCfg,
 		MaxFailedRcpt: cfg.MaxFailedRcptPerSession, MaxConcurrentData: cfg.MaxConcurrentData,
+		DataDeadline: cfg.DataDeadline, DataByteBudget: cfg.DataByteBudget,
 	}, smtpd.Deps{
 		Recipients: recipients.New(client, cfg.LookupCacheTTL),
 		Deliverer:  client,

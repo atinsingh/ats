@@ -23,6 +23,8 @@ type Limits struct {
 	MaxConcurrent   int
 	ConnsPerMinute  int
 	MessagesPerHour int
+	// MaxDataPerNetwork caps messages being received at once from one network.
+	MaxDataPerNetwork int
 	// FailedRcptsPerHour caps refused recipients per network per hour (directory harvesting).
 	FailedRcptsPerHour int
 	// MaxConnections caps concurrent connections from everyone together.
@@ -45,6 +47,8 @@ type entry struct {
 	msgStart   time.Time
 	msgs       int
 	failLimit  int
+	dataLimit  int
+	dataActive int
 	failStart  time.Time
 	fails      int
 	lru        *list.Element // set while idle and evictable
@@ -129,9 +133,18 @@ func (l *Limiter) factor(f int) int {
 // lookup finds or creates the entries for ip. New entries sit in neither list until settled, so
 // creating one level can never evict another level of the same address.
 func (l *Limiter) lookup(ip net.IP, now time.Time) ([]*entry, Reason) {
+	return l.lookupScoped(ip, "", now)
+}
+
+// lookupScoped is lookup with the network keys suffixed by scope (e.g. a recipient domain), so
+// one network has separate counters per scope.
+func (l *Limiter) lookupScoped(ip net.IP, scope string, now time.Time) ([]*entry, Reason) {
 	lv := levels(ip)
 	out := make([]*entry, 0, len(lv))
 	for _, v := range lv {
+		if scope != "" {
+			v.key += "|" + scope
+		}
 		e, ok := l.entries[v.key]
 		if !ok {
 			if len(l.entries) >= l.lim.MaxTracked && !l.evictOne(now) {
@@ -142,7 +155,7 @@ func (l *Limiter) lookup(ip net.IP, now time.Time) ([]*entry, Reason) {
 			}
 			f := l.factor(v.factor)
 			e = &entry{key: v.key, connLimit: l.lim.ConnsPerMinute * f, concLimit: l.lim.MaxConcurrent * f,
-				msgLimit: l.lim.MessagesPerHour * f, failLimit: l.lim.FailedRcptsPerHour * f,
+				msgLimit: l.lim.MessagesPerHour * f, failLimit: l.lim.FailedRcptsPerHour * f, dataLimit: l.lim.MaxDataPerNetwork * f,
 				connStart: now, msgStart: now, failStart: now, heapIdx: -1}
 			l.entries[v.key] = e
 		}
@@ -231,15 +244,15 @@ func (l *Limiter) AllowMessage(ip net.IP) bool {
 }
 
 // FailedRcptsBlocked reports, without counting, whether a network is already over its hourly
-// limit of refused recipients.
-func (l *Limiter) FailedRcptsBlocked(ip net.IP) bool {
+// limit of refused recipients for one recipient domain.
+func (l *Limiter) FailedRcptsBlocked(ip net.IP, rcptDomain string) bool {
 	if l.lim.FailedRcptsPerHour <= 0 {
 		return false
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookup(ip, now)
+	es, r := l.lookupScoped(ip, "rcpt:"+rcptDomain, now)
 	if r != OK {
 		return true
 	}
@@ -256,16 +269,16 @@ func (l *Limiter) FailedRcptsBlocked(ip net.IP) bool {
 	return false
 }
 
-// FailedRcpt counts one refused recipient. It returns true when the network has now reached its
-// hourly limit and should be disconnected.
-func (l *Limiter) FailedRcpt(ip net.IP) bool {
+// FailedRcpt counts one refused recipient for a recipient domain. It returns true when the
+// network has now reached its hourly limit for that domain.
+func (l *Limiter) FailedRcpt(ip net.IP, rcptDomain string) bool {
 	if l.lim.FailedRcptsPerHour <= 0 {
 		return false
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookup(ip, now)
+	es, r := l.lookupScoped(ip, "rcpt:"+rcptDomain, now)
 	if r != OK {
 		return true
 	}
@@ -281,6 +294,47 @@ func (l *Limiter) FailedRcpt(ip net.IP) bool {
 		l.settle(e, now)
 	}
 	return over
+}
+
+// AcquireData takes one of the network's message-receiving slots. ok is false when the network
+// (at any of its levels) already has MaxDataPerNetwork messages in flight; otherwise release
+// must be called when the message is done.
+func (l *Limiter) AcquireData(ip net.IP) (release func(), ok bool) {
+	if l.lim.MaxDataPerNetwork <= 0 {
+		return func() {}, true
+	}
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	es, r := l.lookup(ip, now)
+	if r != OK {
+		return nil, false
+	}
+	for _, e := range es {
+		if e.dataActive >= e.dataLimit {
+			for _, x := range es {
+				l.settle(x, now)
+			}
+			return nil, false
+		}
+	}
+	for _, e := range es {
+		e.dataActive++
+		l.settle(e, now)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			at := l.now()
+			for _, e := range es {
+				e.dataActive--
+				l.detach(e)
+				l.settle(e, at)
+			}
+		})
+	}, true
 }
 
 // Tracked is the number of entries held (for tests and metrics).
@@ -337,7 +391,7 @@ func (l *Limiter) detach(e *entry) {
 // settle files a detached entry: busy entries in no list, entries at a limit in the expiry heap,
 // the rest at the back of the idle LRU.
 func (l *Limiter) settle(e *entry, now time.Time) {
-	if e.active > 0 {
+	if e.active > 0 || e.dataActive > 0 {
 		return
 	}
 	if until := e.heldUntil(now); !until.IsZero() {
