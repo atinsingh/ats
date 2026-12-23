@@ -206,7 +206,11 @@ public class PrivacyService {
         MapSqlParameterSource p = params(tenantId).addValue("c", candidate).addValue("cs", candidate.toString());
 
         // Lock the profile so a concurrent change to this person waits for the erase to finish.
-        jdbc.queryForList("SELECT id FROM candidate_profiles WHERE id = :c AND tenant_id = :t FOR UPDATE", p);
+        // IATS-273: the name and email are read first, only to fingerprint them for the event.
+        List<Map<String, Object>> who = jdbc.queryForList(
+                "SELECT full_name, email FROM candidate_profiles WHERE id = :c AND tenant_id = :t FOR UPDATE", p);
+        String fullName = who.isEmpty() ? null : (String) who.get(0).get("full_name");
+        String email = who.isEmpty() ? null : (String) who.get(0).get("email");
 
         // Child tables have a nullable tenant_id and no foreign keys, so every statement keeps to this
         // tenant (or to rows with no tenant that belong to this tenant's profile).
@@ -248,7 +252,7 @@ public class PrivacyService {
                 throw new PrivacyException(PrivacyException.Kind.STORAGE_FAILURE, "could not delete a resume file; try again");
             }
         }
-        publishErased(tenantId, candidate);
+        publishErased(tenantId, candidate, fullName, email);
         return (int) keys.stream().filter(java.util.Objects::nonNull).count();
     }
 
@@ -277,8 +281,17 @@ public class PrivacyService {
         log.info("privacy request {} completed", requestId);
     }
 
-    private void publishErased(UUID tenantId, UUID candidateId) {
+    private void publishErased(UUID tenantId, UUID candidateId, String fullName, String email) {
         Map<String, Object> payload = new LinkedHashMap<>();
+        // IATS-273: salted fingerprints only, never the name or address, so application-service can
+        // find unmatched mail that names the person.
+        String nameFp = com.jobocate.platform.privacy.NameFold.nameFingerprint(tenantId, fullName);
+        String emailFp = com.jobocate.platform.privacy.NameFold.emailFingerprint(tenantId, email);
+        if (nameFp != null) {
+            payload.put("name_fingerprint", nameFp);
+            payload.put("name_words", com.jobocate.platform.privacy.NameFold.words(fullName).size());
+        }
+        if (emailFp != null) payload.put("email_fingerprint", emailFp);
         payload.put("type", "CANDIDATE_ERASED");
         payload.put("schema_version", "v1");
         payload.put("tenant_id", tenantId.toString());
