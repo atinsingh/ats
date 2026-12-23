@@ -6,10 +6,11 @@
 //   - Every client is counted at network levels: IPv4 /32 and /24, IPv6 /64, /56 and /48. Wider
 //     levels multiply the per-network values by a factor, but a level's share of any global
 //     resource is clamped to a quarter of the global cap.
-//   - Failed recipients: one counter per level per hour with a ceiling (higher for networks that
-//     delivered valid mail in the last 7 days), checked before the recipient lookup.
-//   - Per-domain message counts only for domains the lookup has confirmed; other domains share
-//     one bucket, in a separate bounded table.
+//   - Failed recipients: one counter per level per hour with a ceiling, checked before the
+//     recipient lookup. Over it, a network in good standing (valid mail delivered in the last 7
+//     days, valid ratio kept) is switched to accept-then-decide; any other gets 421.
+//   - Per-domain message counts, for good-standing networks only, under domains the lookup has
+//     confirmed; other domains share one bucket, in a separate bounded table.
 //   - Tables are bounded. Idle entries not at a limit are evicted least recently used first
 //     (O(1)); held or busy entries are never evicted, and a newcomer is refused instead.
 package ratelimit
@@ -37,8 +38,10 @@ type Limits struct {
 
 	MaxDataPerNetwork int // bodies in flight per network
 
-	FailedRcptsPerHour     int // ceiling
-	GoodFailedRcptsPerHour int // ceiling for networks that delivered valid mail recently
+	FailedRcptsPerHour int // ceiling
+	// GoodMinValidRatio is the share of valid recipients a network must keep to stay in good
+	// standing (default 0.1).
+	GoodMinValidRatio float64
 
 	MessagesPerDomainPerHour int // per network per confirmed recipient domain
 
@@ -53,7 +56,7 @@ type Limits struct {
 
 	MaxTracked       int // network table, default 100,000
 	MaxScoped        int // per-domain table, default 20,000
-	MaxGood          int // delivery history, default 50,000
+	MaxGood          int // delivery history (narrowest level only), default 50,000
 	MaxConfirmedDoms int // confirmed domain cache, default 10,000
 }
 
@@ -129,8 +132,8 @@ func New(lim Limits, now func() time.Time) *Limiter {
 	def(&lim.MaxScoped, 20_000)
 	def(&lim.MaxGood, 50_000)
 	def(&lim.MaxConfirmedDoms, 10_000)
-	if lim.GoodFailedRcptsPerHour < lim.FailedRcptsPerHour {
-		lim.GoodFailedRcptsPerHour = lim.FailedRcptsPerHour
+	if lim.GoodMinValidRatio <= 0 {
+		lim.GoodMinValidRatio = 0.1
 	}
 	return &Limiter{lim: lim, now: now, nets: newTable(lim.MaxTracked), scoped: newTable(lim.MaxScoped),
 		good: newRecency(lim.MaxGood), confirmed: newRecency(lim.MaxConfirmedDoms)}
@@ -188,12 +191,7 @@ func (l *Limiter) newEntry(key string, f int, now time.Time) *entry {
 	if l.lim.DataByteBudget > 0 {
 		e.byteLimit = l.lim.DataByteBudget / Share
 	}
-	e.failCeil = func() int {
-		if l.good.recent(key, l.now(), GoodFor) {
-			return l.lim.GoodFailedRcptsPerHour * f
-		}
-		return l.lim.FailedRcptsPerHour * f
-	}
+	e.failCeil = func() int { return l.lim.FailedRcptsPerHour * f }
 	return e
 }
 
@@ -315,57 +313,101 @@ func (l *Limiter) AllowMessage(ip net.IP) bool {
 	return true
 }
 
-// RcptBlocked is checked before every recipient lookup: true when any level of the network is
-// at its failed-recipient ceiling for this hour. The caller then answers every RCPT alike.
-func (l *Limiter) RcptBlocked(ip net.IP) bool {
+// Verdict is how a session treats recipients.
+type Verdict int
+
+const (
+	// Normal: look each recipient up; unknown ones get 550 and are counted.
+	Normal Verdict = iota
+	// Deferred (accept-then-decide): the network is over its failed-recipient ceiling but has good
+	// standing. Every RCPT gets the same 250 without a lookup; after DATA the message goes only to
+	// recipients the lookup confirms and the rest are discarded silently.
+	Deferred
+	// Blocked: over the ceiling without good standing. Every RCPT gets the same 421 and the
+	// connection closes.
+	Blocked
+)
+
+// RcptVerdict is checked before every recipient lookup.
+func (l *Limiter) RcptVerdict(ip net.IP) Verdict {
 	if l.lim.FailedRcptsPerHour <= 0 {
-		return false
+		return Normal
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	es, r := l.lookup(l.nets, ip, "", now)
 	if r != OK {
-		return true
+		return Blocked
 	}
 	defer l.nets.settleAll(es, now)
+	over := false
 	for _, e := range es {
 		roll(&e.failStart, &e.fails, now, time.Hour)
 		if e.fails >= e.failCeil() {
-			return true
+			over = true
 		}
 	}
-	return false
+	switch {
+	case !over:
+		return Normal
+	case l.goodLocked(ip, now):
+		return Deferred
+	default:
+		return Blocked
+	}
 }
 
-// FailedRcpt counts one refused recipient at every level of the network.
-func (l *Limiter) FailedRcpt(ip net.IP) {
-	if l.lim.FailedRcptsPerHour <= 0 {
+// FailedRcpt counts n refused or discarded recipients at every level of the network, and against
+// its good standing.
+func (l *Limiter) FailedRcpt(ip net.IP, n int) {
+	if n <= 0 {
 		return
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.good.add(Key(ip), 0, n)
+	if l.lim.FailedRcptsPerHour <= 0 {
+		return
+	}
 	es, r := l.lookup(l.nets, ip, "", now)
 	if r != OK {
 		return
 	}
 	for _, e := range es {
 		roll(&e.failStart, &e.fails, now, time.Hour)
-		e.fails++
+		e.fails += n
 	}
 	l.nets.settleAll(es, now)
 }
 
-// Delivered records that the network sent mail application-service accepted, earning it the
-// higher failure ceiling for GoodFor.
-func (l *Limiter) Delivered(ip net.IP) {
+// Delivered records that the network sent mail application-service accepted for validRcpts
+// recipients. That earns (or keeps) good standing for GoodFor.
+func (l *Limiter) Delivered(ip net.IP, validRcpts int) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, v := range l.levels(ip) {
-		l.good.touch(v.key, now)
+	l.good.touch(Key(ip), now)
+	l.good.add(Key(ip), validRcpts, 0)
+}
+
+// Good reports whether the network (its narrowest level, the sender itself) is in good standing:
+// it delivered valid mail within GoodFor and at least GoodMinValidRatio of the recipients it named
+// since were valid.
+func (l *Limiter) Good(ip net.IP) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.goodLocked(ip, l.now())
+}
+
+func (l *Limiter) goodLocked(ip net.IP, now time.Time) bool {
+	st := l.good.get(Key(ip))
+	if st == nil || now.Sub(st.at) >= GoodFor {
+		return false
 	}
+	total := st.valid + st.invalid
+	return total == 0 || float64(st.valid) >= l.lim.GoodMinValidRatio*float64(total)
 }
 
 // ConfirmDomain records a recipient domain the lookup has accepted (a verified reply subdomain).
@@ -384,6 +426,11 @@ func (l *Limiter) AllowDomainMessage(ip net.IP, domain string) bool {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// Only good-standing networks get past the failed-recipient ceiling into accept-then-decide;
+	// these counters bound what they can send per agency.
+	if !l.goodLocked(ip, now) {
+		return true
+	}
 	scope := unconfirmedDomain
 	if l.confirmed.has(domain) {
 		scope = domain
@@ -596,8 +643,10 @@ type recency struct {
 }
 
 type stamp struct {
-	key string
-	at  time.Time
+	key     string
+	at      time.Time
+	valid   int
+	invalid int
 }
 
 func newRecency(max int) *recency {
@@ -618,14 +667,24 @@ func (r *recency) touch(key string, now time.Time) {
 	r.items[key] = r.order.PushBack(&stamp{key: key, at: now})
 }
 
+func (r *recency) get(key string) *stamp {
+	if el, ok := r.items[key]; ok {
+		return el.Value.(*stamp)
+	}
+	return nil
+}
+
+// add counts recipients for a tracked key (an untracked key has no standing to lose).
+func (r *recency) add(key string, valid, invalid int) {
+	if st := r.get(key); st != nil {
+		st.valid += valid
+		st.invalid += invalid
+	}
+}
+
 func (r *recency) has(key string) bool {
 	_, ok := r.items[key]
 	return ok
-}
-
-func (r *recency) recent(key string, now time.Time, within time.Duration) bool {
-	el, ok := r.items[key]
-	return ok && now.Sub(el.Value.(*stamp).at) < within
 }
 
 type Listener struct {

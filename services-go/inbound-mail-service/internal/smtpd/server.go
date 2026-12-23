@@ -132,6 +132,12 @@ type session struct {
 	rcpts  []string
 	failed int
 	hasMsg bool
+	// deferred: accept-then-decide for this session (a good-standing network over its
+	// failed-recipient ceiling). pending holds recipients not yet looked up; malformed counts
+	// ones that did not parse, discarded after DATA like unknown ones.
+	deferred  bool
+	pending   []string
+	malformed int
 }
 
 var (
@@ -160,7 +166,7 @@ func (s *session) Mail(from string, _ *smtp.MailOptions) error {
 		}
 	}
 	s.from = from
-	s.rcpts = nil
+	s.rcpts, s.pending, s.malformed = nil, nil, 0
 	return nil
 }
 
@@ -191,7 +197,7 @@ func (s *session) hangUp() error {
 func (s *session) refused(err error) error {
 	s.failed++
 	if s.b.deps.Limiter != nil {
-		s.b.deps.Limiter.FailedRcpt(s.ip)
+		s.b.deps.Limiter.FailedRcpt(s.ip, 1)
 	}
 	if s.failed >= s.b.cfg.MaxFailedRcpt {
 		s.b.deps.Log.Info("rcpt_harvest_disconnect", "network", ratelimit.Key(s.ip), "failed", s.failed)
@@ -201,11 +207,21 @@ func (s *session) refused(err error) error {
 }
 
 func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
-	// Before anything else, so the answer cannot depend on whether the address exists: a network
-	// at its failed-recipient ceiling gets the same 421 for every recipient.
-	if s.b.deps.Limiter != nil && s.b.deps.Limiter.RcptBlocked(s.ip) {
-		s.b.deps.Log.Info("rcpt_ceiling_disconnect", "network", ratelimit.Key(s.ip))
-		return s.hangUp()
+	// Before anything else, so the answer cannot depend on whether the address exists. Over the
+	// failed-recipient ceiling a network without good standing gets the same 421 for every
+	// recipient; one with good standing gets the same 250 for every recipient (accept-then-decide).
+	if s.b.deps.Limiter != nil && !s.deferred {
+		switch s.b.deps.Limiter.RcptVerdict(s.ip) {
+		case ratelimit.Blocked:
+			s.b.deps.Log.Info("rcpt_ceiling_disconnect", "network", ratelimit.Key(s.ip))
+			return s.hangUp()
+		case ratelimit.Deferred:
+			s.deferred = true
+			s.b.deps.Log.Info("rcpt_accept_then_decide", "network", ratelimit.Key(s.ip))
+		}
+	}
+	if s.deferred {
+		return s.deferRcpt(to)
 	}
 	addr, ok := normalize(to)
 	if !ok {
@@ -241,8 +257,66 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 	return nil
 }
 
+// deferRcpt accepts a recipient without looking it up. Every recipient gets the same 250 (only
+// the one-domain-per-transaction rule, which says nothing about whether an address exists, can
+// answer differently).
+func (s *session) deferRcpt(to string) error {
+	addr, ok := normalize(to)
+	if !ok {
+		s.malformed++
+		return nil
+	}
+	first := ""
+	if len(s.pending) > 0 {
+		first = s.pending[0]
+	} else if len(s.rcpts) > 0 {
+		first = s.rcpts[0]
+	}
+	if first != "" && domainOf(first) != domainOf(addr) {
+		return errOtherDomain
+	}
+	for _, p := range s.pending {
+		if p == addr {
+			return nil
+		}
+	}
+	s.pending = append(s.pending, addr)
+	return nil
+}
+
+// decide looks up the deferred recipients after DATA. Unknown and malformed ones are discarded
+// silently and counted against the network. It returns false when nothing is left to deliver.
+func (s *session) decide() (bool, error) {
+	discarded := s.malformed
+	for _, addr := range s.pending {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ok, err := s.b.deps.Recipients.Accepts(ctx, addr)
+		cancel()
+		if err != nil {
+			s.b.deps.Log.Warn("rcpt_lookup_failed", "rcpt", Mask(addr), "error", err)
+			return false, errTempLookup
+		}
+		if !ok {
+			discarded++
+			continue
+		}
+		s.rcpts = append(s.rcpts, addr)
+		if s.b.deps.Limiter != nil {
+			s.b.deps.Limiter.ConfirmDomain(domainOf(addr))
+		}
+	}
+	s.pending, s.malformed = nil, 0
+	if discarded > 0 && s.b.deps.Limiter != nil {
+		s.b.deps.Limiter.FailedRcpt(s.ip, discarded)
+	}
+	if discarded > 0 {
+		s.b.deps.Log.Info("rcpt_discarded_after_data", "network", ratelimit.Key(s.ip), "discarded", discarded, "kept", len(s.rcpts))
+	}
+	return len(s.rcpts) > 0, nil
+}
+
 func (s *session) Data(r io.Reader) error {
-	if len(s.rcpts) == 0 {
+	if len(s.rcpts) == 0 && len(s.pending) == 0 && s.malformed == 0 {
 		return errNoRcpt
 	}
 	// One network may have only a few bodies in flight (on any of its levels).
@@ -261,9 +335,18 @@ func (s *session) Data(r io.Reader) error {
 	defer s.b.budget.release(int64(len(raw)))
 	if s.b.deps.Limiter != nil {
 		defer s.b.deps.Limiter.ReleaseBytes(s.ip, int64(len(raw)))
-		if !s.b.deps.Limiter.AllowDomainMessage(s.ip, domainOf(s.rcpts[0])) {
-			return errMsgRate
+	}
+	if s.deferred {
+		keep, err := s.decide()
+		if err != nil {
+			return err
 		}
+		if !keep {
+			return nil // nothing valid: still 250, no bounce, no 5xx after DATA
+		}
+	}
+	if s.b.deps.Limiter != nil && !s.b.deps.Limiter.AllowDomainMessage(s.ip, domainOf(s.rcpts[0])) {
+		return errMsgRate
 	}
 	// Only parsing, the auth checks and the hand-off use a shared slot; the body is already here.
 	wait := time.NewTimer(s.b.cfg.DataSlotWait)
@@ -290,13 +373,20 @@ func (s *session) Data(r io.Reader) error {
 	switch {
 	case err == nil:
 		if s.b.deps.Limiter != nil {
-			s.b.deps.Limiter.Delivered(s.ip) // earns the higher failed-recipient ceiling
+			s.b.deps.Limiter.Delivered(s.ip, len(s.rcpts)) // earns or keeps good standing
 		}
 		s.b.deps.Log.Info("mail_stored", "id", stored.ID, "route", stored.Route, "duplicate", stored.Duplicate,
 			"rcpts", len(s.rcpts), "bytes", len(raw), "spf", auth.SPF, "dkim", auth.DKIM, "dmarc", auth.DMARC,
 			"auto", payload.AutoSubmitted, "bounce", payload.Bounce)
 		return nil
 	case errors.Is(err, appclient.ErrUnknownRecipient):
+		if s.deferred {
+			// The recipient went away between the lookup and the hand-off: discard, never 5xx.
+			if s.b.deps.Limiter != nil {
+				s.b.deps.Limiter.FailedRcpt(s.ip, len(s.rcpts))
+			}
+			return nil
+		}
 		return errNoSuchUser
 	case errors.Is(err, appclient.ErrRejected):
 		return errRejected
@@ -390,7 +480,7 @@ func (b *byteBudget) release(n int64) { b.used.Add(-n) }
 
 func (s *session) Reset() {
 	s.from = ""
-	s.rcpts = nil
+	s.rcpts, s.pending, s.malformed = nil, nil, 0
 }
 
 func (s *session) Logout() error { return nil }

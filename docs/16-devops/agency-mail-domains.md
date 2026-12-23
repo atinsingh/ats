@@ -93,14 +93,20 @@ DKIM signature breaks. Locally, `docker compose` runs Mailpit on 1025 (SMTP) and
 2. Every client is counted at IPv4 /32 and /24, IPv6 /64, /56 and /48; any level over refuses.
    No level may hold more than a quarter of any global cap; start-up refuses settings that would.
 3. Failed recipients: one counter per network per hour, checked before the address is looked up.
-   At the ceiling (50, or 200 for networks that delivered valid mail in the last 7 days) every
-   RCPT gets the same 421 and the connection closes, so nothing about addresses leaks.
-4. Messages per network per recipient domain are counted only for reply subdomains already
-   confirmed; any other domain shares one bucket, in its own bounded table.
+   Over the ceiling, unknown networks get the same 421 for every RCPT and are disconnected. Relays
+   that delivered valid mail in the last 7 days (and keep at least 10% valid recipients) get
+   accept-then-decide: the same 250 for every RCPT, and invalid recipients silently dropped after
+   DATA. Nothing about addresses leaks either way.
+4. Messages per network per recipient domain are counted only for good-standing relays, and only
+   for reply subdomains already confirmed; any other domain shares one bucket, in its own bounded
+   table.
 5. Bodies are read under an absolute deadline (`INBOUND_DATA_DEADLINE`) before a processing slot
    is taken, so slow senders cannot hold slots.
 6. All tables are bounded; entries at a limit or busy are never evicted, so a flood of new
    addresses cannot reset anyone's counters.
+7. Residual risk: good-standing relays can spend DATA slots and body memory on junk, bounded by the
+   per-network and global DATA, byte and message caps, and by losing good standing below the
+   valid-recipient ratio (`INBOUND_GOOD_MIN_VALID_RATIO`).
 
 ## Real client addresses behind a load balancer
 

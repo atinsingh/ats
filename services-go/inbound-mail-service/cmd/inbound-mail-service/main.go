@@ -41,7 +41,7 @@ func main() {
 	limiter := ratelimit.New(ratelimit.Limits{
 		MaxConcurrent: cfg.MaxConnPerIP, ConnsPerMinute: cfg.ConnPerMinute, MessagesPerHour: cfg.MsgPerHour,
 		MaxDataPerNetwork:  cfg.MaxDataPerNetwork,
-		FailedRcptsPerHour: cfg.MaxFailedRcptPerHour, GoodFailedRcptsPerHour: cfg.GoodFailedRcptPerHour,
+		FailedRcptsPerHour: cfg.MaxFailedRcptPerHour, GoodMinValidRatio: cfg.GoodMinValidRatio,
 		MessagesPerDomainPerHour: cfg.MsgPerDomainPerHour,
 		MaxConnections:           cfg.MaxConnections, MaxConcurrentData: cfg.MaxConcurrentData, DataByteBudget: cfg.DataByteBudget,
 		IPv4Factor24: cfg.IPv4Factor24, IPv6Factor56: cfg.IPv6Factor56, IPv6Factor48: cfg.IPv6Factor48,

@@ -312,38 +312,59 @@ func TestExpiredHeldEntryRejoinsAtFrontOthersAtBack(t *testing.T) {
 	}
 }
 
-func TestFailedRecipientCeilingAndGoodNetworks(t *testing.T) {
+func TestVerdictsAndGoodStanding(t *testing.T) {
 	c := newClock()
-	l := New(Limits{FailedRcptsPerHour: 3, GoodFailedRcptsPerHour: 6}, c.now)
+	l := New(Limits{FailedRcptsPerHour: 3, GoodMinValidRatio: 0.1}, c.now)
 	bad, relay := net.ParseIP("192.0.2.1"), net.ParseIP("198.51.100.1")
 	for i := 0; i < 3; i++ {
-		if l.RcptBlocked(bad) {
-			t.Fatalf("blocked after %d", i)
+		if v := l.RcptVerdict(bad); v != Normal {
+			t.Fatalf("verdict %v after %d", v, i)
 		}
-		l.FailedRcpt(bad)
+		l.FailedRcpt(bad, 1)
 	}
-	if !l.RcptBlocked(bad) {
-		t.Fatal("not blocked at the ceiling")
+	if l.RcptVerdict(bad) != Blocked {
+		t.Fatal("unknown network over the ceiling not blocked")
 	}
-	// A network that delivered valid mail has the higher ceiling.
-	l.Delivered(relay)
-	for i := 0; i < 5; i++ {
-		l.FailedRcpt(relay)
+	// A relay that delivered valid mail is deferred, not blocked, over the ceiling.
+	l.Delivered(relay, 1)
+	l.FailedRcpt(relay, 3)
+	if l.RcptVerdict(relay) != Deferred || !l.Good(relay) {
+		t.Fatal("good relay not deferred")
 	}
-	if l.RcptBlocked(relay) {
-		t.Fatal("known-good relay blocked below its ceiling")
+	// 1 valid of 10 is exactly the 10% floor; one more discard drops it below.
+	l.FailedRcpt(relay, 6)
+	if !l.Good(relay) {
+		t.Fatal("lost standing at 10%")
 	}
-	l.FailedRcpt(relay)
-	if !l.RcptBlocked(relay) {
-		t.Fatal("known-good relay has no ceiling at all")
+	l.FailedRcpt(relay, 1)
+	if l.Good(relay) || l.RcptVerdict(relay) != Blocked {
+		t.Fatal("ratio below 10% kept good standing")
 	}
-	// The good standing lapses after 7 days; the hour window resets the counts.
-	c.t = c.t.Add(GoodFor + time.Hour)
+	// Valid deliveries win it back; it lapses after 7 days without one.
+	l.Delivered(relay, 10)
+	if !l.Good(relay) {
+		t.Fatal("standing not regained")
+	}
+	c.t = c.t.Add(GoodFor)
+	if l.Good(relay) {
+		t.Fatal("standing outlived 7 days")
+	}
+}
+
+func TestScopedCountersOnlyForGoodNetworks(t *testing.T) {
+	l := New(Limits{MessagesPerDomainPerHour: 1}, newClock().now)
+	plain, good := net.ParseIP("192.0.2.1"), net.ParseIP("198.51.100.1")
+	l.Delivered(good, 1)
 	for i := 0; i < 3; i++ {
-		l.FailedRcpt(relay)
+		if !l.AllowDomainMessage(plain, "reply.agency.example") {
+			t.Fatal("scoped limit applied to a network without good standing")
+		}
 	}
-	if !l.RcptBlocked(relay) {
-		t.Fatal("lapsed relay kept the higher ceiling")
+	if !l.AllowDomainMessage(good, "reply.agency.example") || l.AllowDomainMessage(good, "reply.agency.example") {
+		t.Fatal("scoped limit not applied to the good network")
+	}
+	if l.ScopedTracked() != 2 {
+		t.Fatalf("scoped entries %d, want the good network's two levels", l.ScopedTracked())
 	}
 }
 
@@ -382,6 +403,7 @@ func TestRandomRecipientDomainsShareOneBucketAndCannotEvictNetworkCounters(t *te
 	c := newClock()
 	l := New(Limits{MessagesPerDomainPerHour: 3, MessagesPerHour: 1, MaxTracked: 4, MaxScoped: 6}, c.now)
 	attacker := net.ParseIP("192.0.2.9")
+	l.Delivered(attacker, 1) // scoped counters apply to good-standing networks
 	victim := net.ParseIP("198.51.100.9")
 	l.AllowMessage(victim) // victim at its hourly message limit (1)
 	l.ConfirmDomain("reply.agency.example")

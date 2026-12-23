@@ -84,21 +84,33 @@ One model, implemented in `internal/ratelimit` and applied by `internal/smtpd`:
    /24 or /48 can take more than its share. `config.Load` refuses per-network values above those
    fractions, and a byte budget whose quarter cannot hold one `INBOUND_MAX_BYTES` message.
    Rates (`INBOUND_CONN_PER_MINUTE`, `INBOUND_MSG_PER_HOUR`) are per level as well.
-3. **Failed recipients.** One counter per network level per hour, checked before the recipient
-   lookup. Below its ceiling an unknown recipient gets `550 5.1.1`. At or above it every `RCPT`,
-   valid or not, gets the same `421 4.7.0` and the connection is closed, so the answer reveals
-   nothing about which addresses exist. The ceiling is `INBOUND_MAX_FAILED_RCPT_PER_HOUR`, or the
-   higher `INBOUND_GOOD_FAILED_RCPT_PER_HOUR` for a network that delivered valid mail in the last
-   7 days (a client's mail provider whose users mistype). That history is a separate bounded
-   table. A session also ends with `421` after `INBOUND_MAX_FAILED_RCPT_PER_SESSION` refusals.
-4. **Per-domain scope.** Messages per network per recipient domain per hour
-   (`INBOUND_MSG_PER_DOMAIN_PER_HOUR`, `451 4.7.1`) are counted only under domains the lookup has
-   confirmed at least once (a bounded cache); any other domain shares one constant bucket.
-   Scoped counters live in their own bounded table, so attacker-chosen domains cannot create
-   unbounded keys or evict connection and message counters.
+3. **Failed recipients.** One counter per network level per hour
+   (`INBOUND_MAX_FAILED_RCPT_PER_HOUR`), checked before the recipient lookup. Below the ceiling an
+   unknown recipient gets `550 5.1.1`. Over it:
+   - a network **without good standing** gets the same `421 4.7.0` for every `RCPT`, valid or
+     not, and the connection closes;
+   - a network **in good standing** (it delivered valid mail in the last 7 days and at least
+     `INBOUND_GOOD_MIN_VALID_RATIO` of the recipients it named since were valid; a client's mail
+     provider whose users mistype) switches to **accept-then-decide** for the session: every
+     `RCPT` gets the same `250` with no lookup, DATA is received within the usual caps, then the
+     message goes only to recipients the lookup confirms. The rest are discarded silently: no
+     bounce, no 5xx after DATA, and `250` even when none was valid. Discards count against the
+     network's failure counter and its valid ratio, so a relay that sends mostly junk loses good
+     standing and falls back to `421`.
+   Either way the answer reveals nothing about which addresses exist. Good standing is kept for
+   the sending network itself (/32 or /64) in a separate bounded table. A session in normal mode
+   also ends with `421` after `INBOUND_MAX_FAILED_RCPT_PER_SESSION` refusals.
+4. **Per-domain scope.** For good-standing networks only, messages per network per recipient
+   domain per hour (`INBOUND_MSG_PER_DOMAIN_PER_HOUR`, `451 4.7.1`) are counted under domains the
+   lookup has confirmed at least once (a bounded cache); any other domain shares one constant
+   bucket. Scoped counters live in their own bounded table, so attacker-chosen domains cannot
+   create unbounded keys or evict connection and message counters.
 5. **Slow bodies.** The body is read before a processing slot is taken, under an absolute
    deadline (`INBOUND_DATA_DEADLINE`, BDAT included; the connection is closed on expiry).
-6. **Memory.** Each table is bounded. Idle entries not at a limit are evicted least recently used
+6. **Residual risk.** Accept-then-decide spends DATA slots, body bytes and processing on junk
+   from good-standing relays. It is bounded by the per-network and global DATA, byte and
+   message caps, the per-domain counters, and the loss of good standing below the valid ratio.
+7. **Memory.** Each table is bounded. Idle entries not at a limit are evicted least recently used
    first (O(1)). An entry at a limit, with at least half its hourly messages or failures used, or
    with a connection or body in flight, is never evicted; when it is new and nothing can be
    evicted, the request is refused.
@@ -114,9 +126,9 @@ One model, implemented in `internal/ratelimit` and applied by `internal/smtpd`:
 | `JOBOCATE_INBOUND_TOKEN` | (required, secret) | This service's own bearer token for application-service's inbound-mail routes only; application-service must be configured with the same value. `JOBOCATE_INTERNAL_TOKEN` is not read |
 | `INBOUND_ENV` | `production` | `local` only on a developer machine: allows starting without a STARTTLS certificate. Any other value requires `INBOUND_TLS_CERT_FILE`/`INBOUND_TLS_KEY_FILE` |
 | `INBOUND_MAX_FAILED_RCPT_PER_SESSION` | `5` | Refused recipients that end a session with `421` |
-| `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Failed-recipient ceiling per network level per hour; at it every RCPT gets `421` |
-| `INBOUND_GOOD_FAILED_RCPT_PER_HOUR` | `200` | The ceiling for a network that delivered valid mail in the last 7 days |
-| `INBOUND_MSG_PER_DOMAIN_PER_HOUR` | `100` | Messages per network per confirmed recipient domain per hour (`451 4.7.1`) |
+| `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Failed-recipient ceiling per network level per hour; over it every RCPT gets `421`, or accept-then-decide for good-standing networks |
+| `INBOUND_GOOD_MIN_VALID_RATIO` | `0.1` | Share of valid recipients a network must keep for good standing (accept-then-decide over the ceiling instead of `421`) |
+| `INBOUND_MSG_PER_DOMAIN_PER_HOUR` | `100` | Good-standing networks: messages per network per confirmed recipient domain per hour (`451 4.7.1`) |
 | `INBOUND_IPV4_24_FACTOR` | `4` | Multiplier on the per-network values for an IPv4 /24 |
 | `INBOUND_MAX_CONCURRENT_DATA` | `32` | Messages parsed, checked and delivered at once |
 | `INBOUND_MAX_DATA_PER_NETWORK` | `4` | Bodies one network may send at once (at most `INBOUND_MAX_CONCURRENT_DATA`/4) |
