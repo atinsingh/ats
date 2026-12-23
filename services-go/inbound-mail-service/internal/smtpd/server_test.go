@@ -555,6 +555,59 @@ func TestGoodRelayOverTheCeilingAcceptsThenDecides(t *testing.T) {
 	}
 }
 
+// deferredSetup makes a relay with good standing that is over its failed-recipient ceiling.
+func deferredSetup(t *testing.T, ratio float64) (*fakeApp, string) {
+	t.Helper()
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
+	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 1, GoodMinValidRatio: ratio}, nil)
+	addr := startCfg(t, app, func(*Config) {}, lim)
+	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
+		t.Fatal(err)
+	}
+	_ = send(t, addr, "relay@provider.example", []string{"typo@reply.agency.example"}, reply)
+	return app, addr
+}
+
+func TestDeferredMalformedBodyGetsTheSameReplyForValidAndUnknown(t *testing.T) {
+	_, addr := deferredSetup(t, 0.01)
+	twoFroms := "From: a@provider.example\r\nFrom: b@provider.example\r\nSubject: x\r\n\r\nbody\r\n"
+	var replies []string
+	for _, rcpt := range []string{"s-abc@reply.agency.example", "nobody@reply.agency.example"} {
+		err := send(t, addr, "relay@provider.example", []string{rcpt}, twoFroms)
+		replies = append(replies, fmt.Sprint(err))
+	}
+	if replies[0] != replies[1] || !strings.Contains(replies[0], "550") {
+		t.Fatalf("replies differ or are not the malformed refusal: %q", replies)
+	}
+}
+
+func TestLostStandingIsReevaluatedPerTransaction(t *testing.T) {
+	app, addr := deferredSetup(t, 0.5) // 1 valid, 1 invalid so far: exactly 50%
+	c, err := smtp.Dial(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.Hello("relay.provider.example")
+	// Transaction 1 (deferred): junk only; still 250, but the discards drop the ratio below 50%.
+	_ = c.Mail("relay@provider.example", nil)
+	if err := c.Rcpt("junk@reply.agency.example", nil); err != nil {
+		t.Fatalf("deferred RCPT: %v", err)
+	}
+	w, _ := c.Data()
+	_, _ = io.WriteString(w, reply)
+	if err := w.Close(); err != nil {
+		t.Fatalf("deferred DATA: %v", err)
+	}
+	// Transaction 2 on the same connection: standing is gone, the session is ended with 421.
+	if err := c.Mail("relay@provider.example", nil); code(err) != 421 {
+		t.Fatalf("want 421 after losing standing, got %v", err)
+	}
+	if len(app.stored) != 1 {
+		t.Fatalf("stored %d", len(app.stored))
+	}
+}
+
 func TestUnknownNetworkOverTheCeilingGets421(t *testing.T) {
 	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
 	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 1}, nil)

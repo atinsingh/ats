@@ -175,7 +175,7 @@ func TestDataSettings(t *testing.T) {
 func TestModelSharesAreValidated(t *testing.T) {
 	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INBOUND_TOKEN": "t", "INBOUND_ENV": "local"}
 	c, err := Load(env(base))
-	if err != nil || c.IPv4Factor24 != 4 || c.GoodMinValidRatio != 0.1 || c.MsgPerDomainPerHour != 100 {
+	if err != nil || c.IPv4Factor24 != 4 || c.GoodMinValidRatio != 0.1 || c.GoodMaxFailedRcptPerHour != 500 || c.MsgPerDomainPerHour != 100 {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for _, bad := range []map[string]string{
@@ -183,6 +183,7 @@ func TestModelSharesAreValidated(t *testing.T) {
 		{"INBOUND_MAX_CONCURRENT_DATA": "8", "INBOUND_MAX_DATA_PER_NETWORK": "3"}, // 3 > 8/4
 		{"INBOUND_DATA_BYTE_BUDGET": "41943040"},                                  // 40 MB / 4 < 15 MB
 		{"INBOUND_GOOD_MIN_VALID_RATIO": "0"},
+		{"INBOUND_GOOD_MAX_FAILED_RCPT_PER_HOUR": "10"},
 		{"INBOUND_GOOD_MIN_VALID_RATIO": "1.5"},
 	} {
 		m := map[string]string{}

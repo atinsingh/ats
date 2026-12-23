@@ -8,7 +8,8 @@
 //     resource is clamped to a quarter of the global cap.
 //   - Failed recipients: one counter per level per hour with a ceiling, checked before the
 //     recipient lookup. Over it, a network in good standing (valid mail delivered in the last 7
-//     days, valid ratio kept) is switched to accept-then-decide; any other gets 421.
+//     days, and a distinct-valid-recipient ratio kept over a rolling 24h window) is switched to
+//     accept-then-decide, up to an absolute ceiling; any other gets 421.
 //   - Per-domain message counts, for good-standing networks only, under domains the lookup has
 //     confirmed; other domains share one bucket, in a separate bounded table.
 //   - Tables are bounded. Idle entries not at a limit are evicted least recently used first
@@ -18,7 +19,9 @@ package ratelimit
 import (
 	"container/heap"
 	"container/list"
+	"hash/fnv"
 	"net"
+	"strings"
 	"sync"
 	"time"
 )
@@ -42,6 +45,9 @@ type Limits struct {
 	// GoodMinValidRatio is the share of valid recipients a network must keep to stay in good
 	// standing (default 0.1).
 	GoodMinValidRatio float64
+	// GoodMaxFailedRcptsPerHour is the absolute hourly failure ceiling even for a good-standing
+	// network; above it the verdict is Blocked (default 10 x FailedRcptsPerHour).
+	GoodMaxFailedRcptsPerHour int
 
 	MessagesPerDomainPerHour int // per network per confirmed recipient domain
 
@@ -110,7 +116,7 @@ type Limiter struct {
 	mu        sync.Mutex
 	nets      *table
 	scoped    *table
-	good      *recency
+	rep       *reputation
 	confirmed *recency
 	inFlight  int
 }
@@ -135,8 +141,11 @@ func New(lim Limits, now func() time.Time) *Limiter {
 	if lim.GoodMinValidRatio <= 0 {
 		lim.GoodMinValidRatio = 0.1
 	}
+	if lim.GoodMaxFailedRcptsPerHour < lim.FailedRcptsPerHour {
+		lim.GoodMaxFailedRcptsPerHour = 10 * lim.FailedRcptsPerHour
+	}
 	return &Limiter{lim: lim, now: now, nets: newTable(lim.MaxTracked), scoped: newTable(lim.MaxScoped),
-		good: newRecency(lim.MaxGood), confirmed: newRecency(lim.MaxConfirmedDoms)}
+		rep: newReputation(lim.MaxGood), confirmed: newRecency(lim.MaxConfirmedDoms)}
 }
 
 type level struct {
@@ -328,7 +337,7 @@ const (
 	Blocked
 )
 
-// RcptVerdict is checked before every recipient lookup.
+// RcptVerdict is checked before every recipient lookup, once per transaction.
 func (l *Limiter) RcptVerdict(ip net.IP) Verdict {
 	if l.lim.FailedRcptsPerHour <= 0 {
 		return Normal
@@ -341,25 +350,28 @@ func (l *Limiter) RcptVerdict(ip net.IP) Verdict {
 		return Blocked
 	}
 	defer l.nets.settleAll(es, now)
-	over := false
+	over, overAbsolute := false, false
 	for _, e := range es {
 		roll(&e.failStart, &e.fails, now, time.Hour)
 		if e.fails >= e.failCeil() {
 			over = true
 		}
+		if e.fails >= l.lim.GoodMaxFailedRcptsPerHour*e.factor {
+			overAbsolute = true
+		}
 	}
 	switch {
 	case !over:
 		return Normal
-	case l.goodLocked(ip, now):
+	case !overAbsolute && l.goodLocked(ip, now):
 		return Deferred
 	default:
 		return Blocked
 	}
 }
 
-// FailedRcpt counts n refused or discarded recipients at every level of the network, and against
-// its good standing.
+// FailedRcpt counts n refused or discarded recipients at every level of the network and in its
+// reputation window.
 func (l *Limiter) FailedRcpt(ip net.IP, n int) {
 	if n <= 0 {
 		return
@@ -367,7 +379,7 @@ func (l *Limiter) FailedRcpt(ip net.IP, n int) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.good.add(Key(ip), 0, n)
+	l.rep.invalid(Key(ip), n, now)
 	if l.lim.FailedRcptsPerHour <= 0 {
 		return
 	}
@@ -382,19 +394,19 @@ func (l *Limiter) FailedRcpt(ip net.IP, n int) {
 	l.nets.settleAll(es, now)
 }
 
-// Delivered records that the network sent mail application-service accepted for validRcpts
-// recipients. That earns (or keeps) good standing for GoodFor.
-func (l *Limiter) Delivered(ip net.IP, validRcpts int) {
+// Delivered records mail application-service accepted for these (confirmed) recipients. Each
+// distinct recipient counts once per reputation window, so repeat deliveries to one address
+// build no credit.
+func (l *Limiter) Delivered(ip net.IP, rcpts []string) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.good.touch(Key(ip), now)
-	l.good.add(Key(ip), validRcpts, 0)
+	l.rep.delivered(Key(ip), rcpts, now)
 }
 
-// Good reports whether the network (its narrowest level, the sender itself) is in good standing:
-// it delivered valid mail within GoodFor and at least GoodMinValidRatio of the recipients it named
-// since were valid.
+// Good reports whether the sending network (its narrowest level) is in good standing: it
+// delivered valid mail within GoodFor, and over the last RepWindow at least GoodMinValidRatio of
+// the recipients it named were distinct valid ones.
 func (l *Limiter) Good(ip net.IP) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -402,12 +414,13 @@ func (l *Limiter) Good(ip net.IP) bool {
 }
 
 func (l *Limiter) goodLocked(ip net.IP, now time.Time) bool {
-	st := l.good.get(Key(ip))
-	if st == nil || now.Sub(st.at) >= GoodFor {
+	st := l.rep.get(Key(ip))
+	if st == nil || now.Sub(st.lastDelivered) >= GoodFor {
 		return false
 	}
-	total := st.valid + st.invalid
-	return total == 0 || float64(st.valid) >= l.lim.GoodMinValidRatio*float64(total)
+	valid, invalid := st.window(now)
+	total := valid + invalid
+	return total == 0 || float64(valid) >= l.lim.GoodMinValidRatio*float64(total)
 }
 
 // ConfirmDomain records a recipient domain the lookup has accepted (a verified reply subdomain).
@@ -643,10 +656,8 @@ type recency struct {
 }
 
 type stamp struct {
-	key     string
-	at      time.Time
-	valid   int
-	invalid int
+	key string
+	at  time.Time
 }
 
 func newRecency(max int) *recency {
@@ -665,21 +676,6 @@ func (r *recency) touch(key string, now time.Time) {
 		delete(r.items, oldest.Value.(*stamp).key)
 	}
 	r.items[key] = r.order.PushBack(&stamp{key: key, at: now})
-}
-
-func (r *recency) get(key string) *stamp {
-	if el, ok := r.items[key]; ok {
-		return el.Value.(*stamp)
-	}
-	return nil
-}
-
-// add counts recipients for a tracked key (an untracked key has no standing to lose).
-func (r *recency) add(key string, valid, invalid int) {
-	if st := r.get(key); st != nil {
-		st.valid += valid
-		st.invalid += invalid
-	}
 }
 
 func (r *recency) has(key string) bool {
@@ -726,4 +722,126 @@ type conn struct {
 func (c *conn) Close() error {
 	c.release()
 	return c.Conn.Close()
+}
+
+// RepWindow is the rolling window over which the valid-recipient ratio is computed, kept in
+// RepBuckets hourly buckets.
+const (
+	RepWindow  = 24 * time.Hour
+	RepBuckets = 24
+	// MaxDistinctPerBucket bounds the distinct-recipient set kept per hourly bucket; recipients
+	// beyond it earn no further credit that hour.
+	MaxDistinctPerBucket = 256
+)
+
+type repBucket struct {
+	hour    int64 // unix hour this bucket holds; other values mean empty
+	valid   int
+	invalid int
+	seen    map[uint64]struct{}
+}
+
+type repEntry struct {
+	key           string
+	lastDelivered time.Time
+	buckets       [RepBuckets]repBucket
+}
+
+func (e *repEntry) bucket(now time.Time) *repBucket {
+	h := now.Unix() / 3600
+	b := &e.buckets[h%RepBuckets]
+	if b.hour != h {
+		*b = repBucket{hour: h}
+	}
+	return b
+}
+
+// window sums the buckets of the last RepWindow.
+func (e *repEntry) window(now time.Time) (valid, invalid int) {
+	h := now.Unix() / 3600
+	for i := range e.buckets {
+		b := &e.buckets[i]
+		if b.hour > h-RepBuckets && b.hour <= h {
+			valid += b.valid
+			invalid += b.invalid
+		}
+	}
+	return valid, invalid
+}
+
+func (e *repEntry) seenInWindow(id uint64, now time.Time) bool {
+	h := now.Unix() / 3600
+	for i := range e.buckets {
+		b := &e.buckets[i]
+		if b.hour > h-RepBuckets && b.hour <= h {
+			if _, ok := b.seen[id]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// reputation is a bounded LRU of per-network delivery history.
+type reputation struct {
+	max   int
+	order *list.List
+	items map[string]*list.Element
+}
+
+func newReputation(max int) *reputation {
+	return &reputation{max: max, order: list.New(), items: map[string]*list.Element{}}
+}
+
+func (r *reputation) get(key string) *repEntry {
+	if el, ok := r.items[key]; ok {
+		return el.Value.(*repEntry)
+	}
+	return nil
+}
+
+func (r *reputation) getOrMake(key string) *repEntry {
+	if el, ok := r.items[key]; ok {
+		r.order.MoveToBack(el)
+		return el.Value.(*repEntry)
+	}
+	if len(r.items) >= r.max {
+		oldest := r.order.Front()
+		r.order.Remove(oldest)
+		delete(r.items, oldest.Value.(*repEntry).key)
+	}
+	e := &repEntry{key: key}
+	r.items[key] = r.order.PushBack(e)
+	return e
+}
+
+func (r *reputation) delivered(key string, rcpts []string, now time.Time) {
+	e := r.getOrMake(key)
+	e.lastDelivered = now
+	b := e.bucket(now)
+	for _, rc := range rcpts {
+		id := hashAddr(rc)
+		if e.seenInWindow(id, now) || len(b.seen) >= MaxDistinctPerBucket {
+			continue
+		}
+		if b.seen == nil {
+			b.seen = map[uint64]struct{}{}
+		}
+		b.seen[id] = struct{}{}
+		b.valid++
+	}
+}
+
+// invalid counts discarded or refused recipients for a network with history (a network without
+// any has no standing to lose).
+func (r *reputation) invalid(key string, n int, now time.Time) {
+	if e := r.get(key); e != nil {
+		e.bucket(now).invalid += n
+	}
+}
+
+func hashAddr(a string) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(strings.ToLower(a)))
+	return h.Sum64()
 }

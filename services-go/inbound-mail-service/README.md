@@ -89,14 +89,21 @@ One model, implemented in `internal/ratelimit` and applied by `internal/smtpd`:
    unknown recipient gets `550 5.1.1`. Over it:
    - a network **without good standing** gets the same `421 4.7.0` for every `RCPT`, valid or
      not, and the connection closes;
-   - a network **in good standing** (it delivered valid mail in the last 7 days and at least
-     `INBOUND_GOOD_MIN_VALID_RATIO` of the recipients it named since were valid; a client's mail
-     provider whose users mistype) switches to **accept-then-decide** for the session: every
-     `RCPT` gets the same `250` with no lookup, DATA is received within the usual caps, then the
-     message goes only to recipients the lookup confirms. The rest are discarded silently: no
-     bounce, no 5xx after DATA, and `250` even when none was valid. Discards count against the
-     network's failure counter and its valid ratio, so a relay that sends mostly junk loses good
-     standing and falls back to `421`.
+   - a network **in good standing** switches to **accept-then-decide** for that transaction:
+     every `RCPT` gets the same `250` with no lookup, and DATA is received within the usual caps.
+     The body is parsed and the per-domain message limit applied **before** any recipient is
+     looked up, so those replies cannot depend on which recipients exist. Then the message goes
+     only to recipients the lookup confirms; the rest are discarded silently. After that point
+     nothing is refused: no bounce, no 5xx (a permanent refusal from application-service is
+     logged and discarded with `250`), and `250` even when none was valid. Discards count against
+     the network.
+   - **Good standing** means: valid mail delivered in the last 7 days, and over a rolling 24-hour
+     window (hourly buckets) at least `INBOUND_GOOD_MIN_VALID_RATIO` of the recipients it named
+     were *distinct* valid ones (repeat deliveries to one address earn nothing; old deliveries
+     cannot cover a new burst). Even in good standing, past the absolute
+     `INBOUND_GOOD_MAX_FAILED_RCPT_PER_HOUR` the verdict is `421`.
+   - The verdict is evaluated per transaction. A network that loses standing during a session
+     keeps its current reply (`250`) and gets `421` at the next `MAIL FROM`.
    Either way the answer reveals nothing about which addresses exist. Good standing is kept for
    the sending network itself (/32 or /64) in a separate bounded table. A session in normal mode
    also ends with `421` after `INBOUND_MAX_FAILED_RCPT_PER_SESSION` refusals.
@@ -109,7 +116,10 @@ One model, implemented in `internal/ratelimit` and applied by `internal/smtpd`:
    deadline (`INBOUND_DATA_DEADLINE`, BDAT included; the connection is closed on expiry).
 6. **Residual risk.** Accept-then-decide spends DATA slots, body bytes and processing on junk
    from good-standing relays. It is bounded by the per-network and global DATA, byte and
-   message caps, the per-domain counters, and the loss of good standing below the valid ratio.
+   message caps, the per-domain counters, the absolute good-standing ceiling, and the loss of
+   good standing below the valid ratio. One signal remains: a temporary store failure after the
+   recipient lookup (`451`) happens only when at least one recipient was valid; it is kept so
+   valid mail is retried rather than lost.
 7. **Memory.** Each table is bounded. Idle entries not at a limit are evicted least recently used
    first (O(1)). An entry at a limit, with at least half its hourly messages or failures used, or
    with a connection or body in flight, is never evicted; when it is new and nothing can be
@@ -127,7 +137,8 @@ One model, implemented in `internal/ratelimit` and applied by `internal/smtpd`:
 | `INBOUND_ENV` | `production` | `local` only on a developer machine: allows starting without a STARTTLS certificate. Any other value requires `INBOUND_TLS_CERT_FILE`/`INBOUND_TLS_KEY_FILE` |
 | `INBOUND_MAX_FAILED_RCPT_PER_SESSION` | `5` | Refused recipients that end a session with `421` |
 | `INBOUND_MAX_FAILED_RCPT_PER_HOUR` | `50` | Failed-recipient ceiling per network level per hour; over it every RCPT gets `421`, or accept-then-decide for good-standing networks |
-| `INBOUND_GOOD_MIN_VALID_RATIO` | `0.1` | Share of valid recipients a network must keep for good standing (accept-then-decide over the ceiling instead of `421`) |
+| `INBOUND_GOOD_MIN_VALID_RATIO` | `0.1` | Share of distinct valid recipients over the last 24 hours a network must keep for good standing (accept-then-decide over the ceiling instead of `421`) |
+| `INBOUND_GOOD_MAX_FAILED_RCPT_PER_HOUR` | `500` | Absolute failed-recipient ceiling per network level per hour, even in good standing; then `421` |
 | `INBOUND_MSG_PER_DOMAIN_PER_HOUR` | `100` | Good-standing networks: messages per network per confirmed recipient domain per hour (`451 4.7.1`) |
 | `INBOUND_IPV4_24_FACTOR` | `4` | Multiplier on the per-network values for an IPv4 /24 |
 | `INBOUND_MAX_CONCURRENT_DATA` | `32` | Messages parsed, checked and delivered at once |
