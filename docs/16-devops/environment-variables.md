@@ -77,6 +77,45 @@ for the pilot. Secrets come from the secret store.
 - `jobocate.bullhorn.status-map` — the firm's JobSubmission status words, e.g.
   `Submitted=CLIENT_REVIEWING;Interview Scheduled=INTERVIEW;Offer Extended=OFFER;Client Rejected=CLIENT_PASSED`.
 
+## Agency mail: send from Insyght, capture replies (IATS-273)
+
+Off (fails closed) until `JOBOCATE_MAIL_KEY`, `JOBOCATE_MAIL_INBOUND_HOST` and `JOBOCATE_MAIL_SPF` are
+set. Runbook: [`agency-mail-domains.md`](./agency-mail-domains.md).
+
+application-service:
+
+- `JOBOCATE_MAIL_KEY` — 32 or more random bytes, base64 (`openssl rand -base64 32`). Encrypts each
+  agency's DKIM private key and the thread tokens, and signs send approvals. Changing it makes every
+  stored DKIM key unreadable, so every agency must register again (secret).
+- `JOBOCATE_MAIL_INBOUND_HOST` — the MX host agencies point `reply.<domain>` at, e.g. `mx.insyght.app`.
+- `JOBOCATE_MAIL_SPF` — the SPF mechanism for the relay, e.g. `include:_spf.relay.example` or
+  `ip4:203.0.113.10`. Shown to agencies and checked on verify.
+- `JOBOCATE_MAIL_PLATFORM_DOMAINS` — domains no agency may register (default `insyght.app,jobocate.com`).
+- `JOBOCATE_RECRUITER_APP_URL` — recruiter app address for the "reply in Insyght" link in the copy.
+- `JOBOCATE_MAIL_DKIM_SELECTOR_PREFIX` — default `insyght`; the selector is the prefix plus `yyyyMM`.
+- `JOBOCATE_MAIL_QUEUE_HOUR` — the daily queue hour (default `8`) in each recruiter's zone, used for
+  `captured_before_next_queue` in the audit export.
+- `JOBOCATE_MAIL_RETENTION_DAYS` — days before message bodies are purged (default `90`).
+- `NOTIFICATION_SERVICE_INTERNAL_URL` — where application-service relays signed mail. Unset means
+  nothing can be sent (503 `MAIL_NOT_CONFIGURED`).
+
+notification-service (generic SMTP relay; unset host keeps the log-only dispatcher):
+
+- `JOBOCATE_SMTP_HOST`, `JOBOCATE_SMTP_PORT` (default 587) — the relay. Locally Mailpit: `localhost` and `1025`.
+- `JOBOCATE_SMTP_USERNAME`, `JOBOCATE_SMTP_PASSWORD` — relay credentials (secret).
+- `JOBOCATE_SMTP_STARTTLS` — `REQUIRED` (default), `OPTIONAL` or `OFF` (local Mailpit only).
+- `JOBOCATE_SMTP_FROM` — default From for ordinary notifications.
+- `JOBOCATE_SMTP_TIMEOUT_MS` — connect, read and write timeout (default 15000).
+
+inbound-mail-service (Go):
+
+- `SMTP_ADDR` (`:2525`; port 25 is mapped to it in front), `SMTP_HOSTNAME` (greeting name, the MX host),
+  `HTTP_ADDR` (`:8097`, health).
+- `APPLICATION_SERVICE_INTERNAL_URL`, `JOBOCATE_INTERNAL_TOKEN` — required; it refuses to start without them.
+- `INBOUND_MAX_BYTES` (15728640), `INBOUND_MAX_RECIPIENTS` (20), `INBOUND_LOOKUP_CACHE_TTL` (5m).
+- `INBOUND_TLS_CERT_FILE`, `INBOUND_TLS_KEY_FILE` — optional STARTTLS (both or neither).
+- `LOG_LEVEL`.
+
 ## Go services
 
 - Use `LOG_LEVEL` (`debug`, `info`, `warn`, `error`).
