@@ -81,4 +81,42 @@ class InternalCandidateDataControllerTest extends IntegrationTestBase {
                         .header("X-Jobocate-Tenant-Id", UUID.randomUUID().toString()))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void theExportIncludesTheMailAndDecisionsOnThePersonsSubmittals() throws Exception {
+        UUID tenant = UUID.randomUUID(), person = UUID.randomUUID();
+        UUID app = application(tenant, person, "APPLIED", null);
+        UUID sub = UUID.randomUUID();
+        db.update("INSERT INTO submittals (id, tenant_id, application_id, job_id, candidate_profile_id)"
+                + " SELECT ?, tenant_id, id, job_id, candidate_profile_id FROM applications WHERE id = ?", sub, app);
+        UUID thread = UUID.randomUUID();
+        db.update("INSERT INTO mail_threads (id, tenant_id, submittal_id, token_hash, token_enc, sender_user_id, client_email, client_name,"
+                + " subject, last_outbound_at) VALUES (?, ?, ?, ?, 'v2:x:y', ?, 'dana@client.example', 'Dana', 'One person for you', now())",
+                thread, tenant, sub, UUID.randomUUID().toString().replace("-", ""), UUID.randomUUID());
+        db.update("INSERT INTO mail_messages (id, tenant_id, thread_id, submittal_id, direction, route, from_address, subject, body_text,"
+                + " at, proposal_status, delivery_status) VALUES (?, ?, ?, ?, 'OUTBOUND', 'OUTBOUND', 'sam@reply.firm.example',"
+                + " 'One person for you', 'Hello Dana', now(), 'NONE', 'SENT')", UUID.randomUUID(), tenant, thread, sub);
+        db.update("INSERT INTO submittal_decisions (id, tenant_id, submittal_id, decision, channel, received_at, note)"
+                + " VALUES (?, ?, ?, 'INTERVIEW', 'thread_reply', now(), 'Tuesday works')", UUID.randomUUID(), tenant, sub);
+
+        mvc.perform(get("/internal/v1/candidates/{c}/personal-data", person)
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("X-Jobocate-Tenant-Id", tenant.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mailThreads.length()").value(1))
+                .andExpect(jsonPath("$.mailThreads[0].clientEmail").value("dana@client.example"))
+                .andExpect(jsonPath("$.mailThreads[0].subject").value("One person for you"))
+                .andExpect(jsonPath("$.mailMessages.length()").value(1))
+                .andExpect(jsonPath("$.mailMessages[0].direction").value("OUTBOUND"))
+                .andExpect(jsonPath("$.mailMessages[0].deliveryStatus").value("SENT"))
+                .andExpect(jsonPath("$.mailMessages[0].bodyText").value("Hello Dana"))
+                .andExpect(jsonPath("$.submittalDecisions[0].decision").value("INTERVIEW"))
+                .andExpect(jsonPath("$.submittalDecisions[0].note").value("Tuesday works"));
+        // Another firm's export of the same person sees none of it.
+        mvc.perform(get("/internal/v1/candidates/{c}/personal-data", person)
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("X-Jobocate-Tenant-Id", UUID.randomUUID().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mailMessages.length()").value(0));
+    }
 }

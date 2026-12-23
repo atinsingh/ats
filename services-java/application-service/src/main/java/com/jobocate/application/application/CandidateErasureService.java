@@ -129,7 +129,8 @@ public class CandidateErasureService {
                    OR thread_id IN (SELECT th.id FROM mail_threads th WHERE th.tenant_id = :t AND th.submittal_id IN (%1$s)))
                 """.formatted(theirs),
                 "DELETE FROM mail_threads WHERE tenant_id = :t AND submittal_id IN (" + theirs + ")",
-                "UPDATE submittal_decisions SET note = NULL WHERE tenant_id = :t AND submittal_id IN (" + theirs + ")")) {
+                "UPDATE submittal_decisions SET note = NULL, previous_note = NULL WHERE tenant_id = :t AND submittal_id IN ("
+                        + theirs + ")")) {
             jdbc.update(sql, p);
         }
 
@@ -168,7 +169,8 @@ public class CandidateErasureService {
 
         MailErasureScanner.Outcome scanned = mail.scan(tenantId, fingerprints == null ? Fingerprints.NONE : fingerprints);
 
-        boolean incomplete = scanned.flagged() > 0;
+        // Incomplete while flagged mail waits for an admin, or when the mail could not be scanned at all.
+        boolean incomplete = scanned.flagged() > 0 || scanned.skipped();
         log.info("candidate erased tenant={} candidate={} applicationsDeleted={} keptForPlacement={} mailDeleted={}"
                         + " mailRedacted={} mailFlagged={} incomplete={}",
                 tenantId, candidateId, gone.size(), placed.size(), scanned.deleted(), scanned.redacted(), scanned.flagged(),

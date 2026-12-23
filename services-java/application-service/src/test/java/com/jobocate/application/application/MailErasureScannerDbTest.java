@@ -35,6 +35,14 @@ class MailErasureScannerDbTest extends IntegrationTestBase {
         return id;
     }
 
+    /** A message on a call note row: claimed, so it is redacted rather than deleted. */
+    private UUID thread(UUID tenant, String body) {
+        UUID id = UUID.randomUUID();
+        db.update("INSERT INTO mail_messages (id, tenant_id, direction, route, body_text, at, proposal_status)"
+                + " VALUES (?, ?, 'INBOUND', 'CALL', ?, now(), 'NONE')", id, tenant, body);
+        return id;
+    }
+
     private String body(UUID id) {
         return db.queryForObject("SELECT body_text FROM mail_messages WHERE id = ?", String.class, id);
     }
@@ -42,16 +50,16 @@ class MailErasureScannerDbTest extends IntegrationTestBase {
     @Test
     void aRowChangedOrDeletedAfterPlanningIsReadAgainBeforeItIsChanged() {
         UUID tenant = UUID.randomUUID();
-        UUID gone = mail(tenant, "Jane Doe called");
-        UUID moved = mail(tenant, "Jane Doe called");
-        UUID cleared = mail(tenant, "Jane Doe called");
+        UUID gone = thread(tenant, "Write to jane.doe@personal-mail.example");
+        UUID moved = thread(tenant, "Write to jane.doe@personal-mail.example");
+        UUID cleared = thread(tenant, "Write to jane.doe@personal-mail.example");
         MailErasureScanner.Outcome out = scanner.scan(tenant, janeDoe(tenant), () -> {
             db.update("DELETE FROM mail_messages WHERE id = ?", gone);
-            db.update("UPDATE mail_messages SET body_text = 'Update: we spoke to Jane Doe today' WHERE id = ?", moved);
+            db.update("UPDATE mail_messages SET body_text = 'Update: jane.doe@personal-mail.example wrote today' WHERE id = ?", moved);
             db.update("UPDATE mail_messages SET body_text = 'Nothing about anyone' WHERE id = ?", cleared);
         });
         assertThat(db.queryForObject("SELECT count(*) FROM mail_messages WHERE id = ?", Integer.class, gone)).isZero();
-        assertThat(body(moved)).isEqualTo("Update: we spoke to [removed] today");
+        assertThat(body(moved)).isEqualTo("Update: [removed] wrote today");
         assertThat(body(cleared)).isEqualTo("Nothing about anyone");
         assertThat(db.queryForObject("SELECT erasure_review FROM mail_messages WHERE id = ?", Boolean.class, cleared)).isFalse();
         assertThat(out.redacted()).isEqualTo(1);
@@ -71,10 +79,44 @@ class MailErasureScannerDbTest extends IntegrationTestBase {
                 + " VALUES (?, ?, 'INBOUND', 'FORWARDING', ?, now(), 'NONE')", rows);
         MailErasureScanner.Outcome out = scanner.scan(tenant, janeDoe(tenant));
         int named = (n + 1) / 2;
-        assertThat(out.redacted()).isEqualTo(named);
-        assertThat(db.queryForObject("SELECT count(*) FROM mail_messages WHERE tenant_id = ? AND body_text LIKE '%[removed]%'"
+        // Names are never changed automatically: every one waits for review, text intact.
+        assertThat(out.flagged()).isEqualTo(named);
+        assertThat(out.redacted()).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM mail_messages WHERE tenant_id = ? AND body_text LIKE '%Jane Doe%'"
                 + " AND erasure_review_reason = 'name_only'", Integer.class, tenant)).isEqualTo(named);
-        assertThat(db.queryForObject("SELECT count(*) FROM mail_messages WHERE tenant_id = ? AND body_text LIKE '%Jane Doe%'",
-                Integer.class, tenant)).isZero();
+    }
+
+    @Test
+    void withoutAKeyTheScanIsSkippedAndReported() {
+        MailErasureScanner keyless = new MailErasureScanner(new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db),
+                new com.fasterxml.jackson.databind.ObjectMapper(), "");
+        UUID tenant = UUID.randomUUID();
+        assertThat(keyless.scan(tenant, janeDoe(tenant)).skipped()).isTrue();
+        assertThat(keyless.scan(tenant, Fingerprints.NONE).skipped()).isTrue();
+        assertThat(scanner.scan(tenant, Fingerprints.NONE).skipped()).isFalse();
+    }
+
+    @Autowired com.jobocate.application.mail.MailRetentionJob retention;
+
+    @Test
+    void retentionClearsOutboxRecipientsAndDecisionNotes() {
+        UUID tenant = UUID.randomUUID();
+        UUID msg = mail(tenant, "old");
+        UUID sub = UUID.randomUUID();
+        db.update("INSERT INTO applications (id, tenant_id, job_id, candidate_profile_id, status) VALUES (?, ?, ?, ?, 'APPLIED')",
+                sub, tenant, UUID.randomUUID(), UUID.randomUUID());
+        db.update("INSERT INTO submittals (id, tenant_id, application_id, job_id, candidate_profile_id)"
+                + " SELECT ?, tenant_id, id, job_id, candidate_profile_id FROM applications WHERE id = ?", sub, sub);
+        db.update("INSERT INTO mail_outbox (id, tenant_id, mail_message_id, envelope_from, recipients, raw, created_at)"
+                + " VALUES (?, ?, ?, 'b@x.example', 'dana@client-firm.example', ?, now() - interval '100 days')",
+                UUID.randomUUID(), tenant, msg, "raw".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        db.update("INSERT INTO submittal_decisions (id, tenant_id, submittal_id, decision, channel, received_at, captured_at, note, previous_note)"
+                + " VALUES (?, ?, ?, 'PASS', 'phone', now() - interval '100 days', now() - interval '100 days', 'n', 'p')",
+                UUID.randomUUID(), tenant, sub);
+        retention.purge(java.time.Instant.now().minus(java.time.Duration.ofDays(90)));
+        assertThat(db.queryForObject("SELECT raw IS NULL AND recipients = '' FROM mail_outbox WHERE mail_message_id = ?", Boolean.class, msg))
+                .isTrue();
+        assertThat(db.queryForMap("SELECT note, previous_note FROM submittal_decisions WHERE submittal_id = ?", sub).values())
+                .containsOnlyNulls();
     }
 }
