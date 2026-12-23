@@ -91,15 +91,18 @@ func Check(ctx context.Context, r Resolver, in Input) Results {
 	}
 
 	from := normDomain(in.FromDomain)
-	if !in.FromInvalid && from != "" {
-		if res.SPF == "pass" && alignedDomains(from, spfDomain, dmarc.AlignmentRelaxed) {
-			res.Aligned = true
+	// alignedWith says whether an authenticated identity matches the From domain under the given
+	// modes. Aligned is only ever set from it below, once the policy's modes are known.
+	alignedWith := func(dkimMode, spfMode dmarc.AlignmentMode) bool {
+		if res.SPF == "pass" && alignedDomains(from, spfDomain, spfMode) {
+			return true
 		}
 		for _, d := range dkimPassDomains {
-			if alignedDomains(from, d, dmarc.AlignmentRelaxed) {
-				res.Aligned = true
+			if alignedDomains(from, d, dkimMode) {
+				return true
 			}
 		}
+		return false
 	}
 
 	if in.FromInvalid {
@@ -114,9 +117,12 @@ func Check(ctx context.Context, r Resolver, in Input) Results {
 	rec, policyDomain, derr := lookupDMARC(from, lookupTXT)
 	switch {
 	case derr == dmarc.ErrNoPolicy:
+		// No policy to follow: relaxed alignment, RFC 7489's default.
 		res.DMARC = "none"
+		res.Aligned = alignedWith(dmarc.AlignmentRelaxed, dmarc.AlignmentRelaxed)
 		return res
 	case derr != nil && dmarc.IsTempFail(derr):
+		// The policy is unknown, so its alignment modes are too: never aligned.
 		res.DMARC = "temperror"
 		return res
 	case derr != nil:
@@ -124,15 +130,9 @@ func Check(ctx context.Context, r Resolver, in Input) Results {
 		return res
 	}
 	_ = policyDomain
-	aligned := false
-	for _, d := range dkimPassDomains {
-		if alignedDomains(from, d, rec.DKIMAlignment) {
-			aligned = true
-		}
-	}
-	if res.SPF == "pass" && alignedDomains(from, spfDomain, rec.SPFAlignment) {
-		aligned = true
-	}
+	// The domain owner's adkim/aspf (strict = exact domain); an absent tag means relaxed.
+	aligned := alignedWith(rec.DKIMAlignment, rec.SPFAlignment)
+	res.Aligned = aligned
 	if aligned {
 		res.DMARC = "pass"
 	} else {

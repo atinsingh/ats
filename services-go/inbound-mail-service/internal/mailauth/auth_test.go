@@ -171,3 +171,37 @@ func TestAlignment(t *testing.T) {
 		t.Fatalf("quoted local part / invalid From aligned: %+v", got)
 	}
 }
+
+func TestAlignmentFollowsPolicyModes(t *testing.T) {
+	ip := net.ParseIP("192.0.2.10")
+	raw, rec := signed(t, "eu.client.example")
+	got := Check(context.Background(), FakeDNS{TXT: map[string][]string{
+		"s1._domainkey.eu.client.example": {rec},
+		"_dmarc.client.example":           {"v=DMARC1; p=reject; adkim=s"},
+	}}, Input{Raw: raw, FromDomain: "client.example"})
+	if got.DKIM != "pass" || got.Aligned || got.DMARC != "fail" {
+		t.Fatalf("adkim=s with subdomain d=: %+v", got)
+	}
+
+	got = Check(context.Background(), FakeDNS{TXT: map[string][]string{
+		"mail.client.example":   {"v=spf1 ip4:192.0.2.10 -all"},
+		"_dmarc.client.example": {"v=DMARC1; p=reject; aspf=s"},
+	}}, Input{Raw: []byte(sample), RemoteIP: ip, Helo: "mx", EnvelopeFrom: "b@mail.client.example", FromDomain: "client.example"})
+	if got.SPF != "pass" || got.Aligned || got.DMARC != "fail" {
+		t.Fatalf("aspf=s with subdomain envelope: %+v", got)
+	}
+
+	raw, rec = signed(t, "client.example")
+	got = Check(context.Background(), FakeDNS{TXT: map[string][]string{
+		"s1._domainkey.client.example": {rec},
+		"_dmarc.client.example":        {"v=DMARC1; p=reject; adkim=s; aspf=s"},
+	}}, Input{Raw: raw, FromDomain: "client.example"})
+	if !got.Aligned || got.DMARC != "pass" {
+		t.Fatalf("adkim=s exact match: %+v", got)
+	}
+
+	got = Check(context.Background(), brokenDNS{}, Input{Raw: raw, FromDomain: "client.example"})
+	if got.Aligned || got.DMARC != "temperror" {
+		t.Fatalf("temperror lookup: %+v", got)
+	}
+}
