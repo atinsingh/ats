@@ -225,7 +225,11 @@ export type ClientRecord = {
   /** Published jobs whose organizationId is this client. */
   openJobs: number;
   createdAt: string;
+  /** IATS-271: how this client sees people on shortlist links made from now on. */
+  candidateNameDisplay?: CandidateNameDisplay;
 };
+
+export type CandidateNameDisplay = 'FULL' | 'INITIALS';
 
 export type ClientInput = {
   name?: string;
@@ -235,6 +239,7 @@ export type ClientInput = {
   lastContactAt?: string;
   /** ISO date, e.g. 2027-03-31. */
   msaEndsOn?: string;
+  candidateNameDisplay?: CandidateNameDisplay;
 };
 
 export type ContactRole = 'HIRING_MANAGER' | 'PROCUREMENT' | 'HR' | 'EXECUTIVE' | 'MSP' | 'OTHER';
@@ -333,6 +338,59 @@ export type SubmittalRecord = {
   /** Null unless the client passed, and on passes recorded before reasons were asked for. */
   passReason?: PassReason | null;
   createdAt: string;
+  /** IATS-271: the times the client offered with an interview answer on their shortlist link. */
+  clientAvailability?: string | null;
+};
+
+/** A client shortlist link, recruiter side (IATS-239, IATS-271). The token is never listed. */
+export type ShortlistLink = {
+  id: string;
+  jobId: string;
+  clientId: string;
+  contactName: string;
+  createdAt: string;
+  expiresAt: string;
+  open: boolean;
+  firstViewedAt: string | null;
+  lastResponseAt: string | null;
+  people: number;
+  waiting: number;
+  /** Past the reply-by date with people still waiting. */
+  quiet: boolean;
+  replyBy: string;
+  lastRemindedAt: string | null;
+  nameDisplay: CandidateNameDisplay;
+  /** As the client sees them, initials included, for a reminder written to the client. */
+  waitingNames: string[];
+  waitingSubmittalIds: string[];
+};
+
+export type CreateShortlistInput = {
+  jobId: string;
+  clientId: string;
+  contactName: string;
+  items: { submittalId: string; displayName: string; summary?: string }[];
+  /** Days the link stays open, 1 to 30. Default 14. */
+  days?: number;
+  /** ISO instant; default the end of the second weekday from now. Must be before the link closes. */
+  replyBy?: string;
+  /** The firm's name, shown to the client. */
+  firmName?: string;
+  /** Can only make names stricter than the client's own setting. */
+  nameDisplay?: CandidateNameDisplay;
+};
+
+/** Returned once: only a hash of the token is kept. */
+export type ShortlistCreated = { id: string; token: string; expiresAt: string; replyBy: string };
+
+/** How quickly a client answers its shortlist links, over `windowDays` (IATS-271). */
+export type ClientResponsiveness = {
+  windowDays: number;
+  links: number;
+  answered: number;
+  medianHoursToFirstAnswer: number | null;
+  answeredLate: number;
+  unansweredLate: number;
 };
 
 export type CreateSubmittalInput = {
@@ -1175,6 +1233,32 @@ export function createJobocateClient(options: JobocateClientOptions) {
           method: 'POST',
           body: JSON.stringify({ fromUserId, toUserId }),
         }),
+    },
+    /** application-service: client shortlist links (IATS-239, IATS-271). Nothing here sends anything. */
+    shortlists: {
+      list: (jobId?: string) =>
+        request<ShortlistLink[]>(
+          `/api/v1/submittals/shortlists${jobId ? `?jobId=${encodeURIComponent(jobId)}` : ''}`,
+        ),
+      create: (input: CreateShortlistInput) =>
+        request<ShortlistCreated>(`/api/v1/submittals/shortlists`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      revoke: (id: string) =>
+        request<void>(`/api/v1/submittals/shortlists/${encodeURIComponent(id)}/revoke`, {
+          method: 'POST',
+        }),
+      /** Records that the recruiter opened a reminder in their own mail app. */
+      reminded: (id: string) =>
+        request<void>(`/api/v1/submittals/shortlists/${encodeURIComponent(id)}/reminded`, {
+          method: 'POST',
+        }),
+      /** Median time to a first answer and late answers over 90 days, this firm's links only. */
+      responsiveness: (clientId: string) =>
+        request<ClientResponsiveness>(
+          `/api/v1/clients/${encodeURIComponent(clientId)}/responsiveness`,
+        ),
     },
     submittals: {
       /** Newest first. Recruiter roles only. */
