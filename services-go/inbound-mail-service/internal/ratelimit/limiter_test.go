@@ -236,3 +236,78 @@ func TestThrottledEntriesAreNotEvictedWhenTableIsFull(t *testing.T) {
 		t.Fatal("throttle forgotten")
 	}
 }
+
+func TestCyclingConnectionThrottleCannotResetMessageCount(t *testing.T) {
+	c := newClock()
+	l := New(Limits{ConnsPerMinute: 2, MessagesPerHour: 10, MaxTracked: 5}, c.now)
+	attacker := net.ParseIP("192.0.2.66")
+	sent := 0
+	// For 50 minutes the attacker hits its per-minute connection throttle every minute, sends what
+	// it can, and other networks churn the table to try to evict its entry.
+	for minute := 0; minute < 50; minute++ {
+		for i := 0; i < 3; i++ {
+			if rel, r := l.OpenConn(attacker); r == OK {
+				rel()
+			}
+		}
+		for i := 0; i < 5; i++ {
+			if l.AllowMessage(attacker) {
+				sent++
+			}
+		}
+		for n := 0; n < 10; n++ {
+			l.AllowMessage(net.IPv4(198, 51, byte(minute), byte(n)))
+		}
+		c.t = c.t.Add(time.Minute)
+	}
+	if sent != 10 {
+		t.Fatalf("attacker sent %d messages in under an hour, limit 10", sent)
+	}
+}
+
+func TestEntryBelowHalfLimitMayBeEvictedButHeavyOneIsKept(t *testing.T) {
+	c := newClock()
+	l := New(Limits{MessagesPerHour: 10, MaxTracked: 2}, c.now)
+	light, heavy := net.ParseIP("192.0.2.1"), net.ParseIP("192.0.2.2")
+	l.AllowMessage(light)
+	for i := 0; i < 5; i++ {
+		l.AllowMessage(heavy)
+	}
+	c.t = c.t.Add(time.Minute)
+	if !l.AllowMessage(net.ParseIP("192.0.2.3")) {
+		t.Fatal("light entry not evictable")
+	}
+	if l.Has("192.0.2.1") || !l.Has("192.0.2.2") {
+		t.Fatal("wrong entry evicted")
+	}
+	// More newcomers evict each other, never the heavy entry, and its count stays.
+	for i := 4; i < 20; i++ {
+		l.AllowMessage(net.IPv4(192, 0, 2, byte(i)))
+	}
+	if !l.Has("192.0.2.2") {
+		t.Fatal("a held heavy entry was evicted to make room")
+	}
+	for i := 0; i < 5; i++ {
+		l.AllowMessage(heavy)
+	}
+	if l.AllowMessage(heavy) {
+		t.Fatal("heavy entry's count was reset")
+	}
+}
+
+func TestExpiredHeldEntryRejoinsAtFrontOthersAtBack(t *testing.T) {
+	c := newClock()
+	l := New(Limits{ConnsPerMinute: 1, MessagesPerHour: 100, MaxTracked: 3}, c.now)
+	a, b := net.ParseIP("192.0.2.10"), net.ParseIP("192.0.2.11")
+	rel, _ := l.OpenConn(a) // a: at its per-minute limit, held one minute
+	rel()
+	c.t = c.t.Add(30 * time.Second)
+	l.AllowMessage(b) // b: idle, last used now
+	c.t = c.t.Add(31 * time.Second)
+	// a's hold ended but its hour window is live: it rejoins behind b, so b (used earlier) goes first.
+	l.AllowMessage(net.ParseIP("192.0.2.12"))
+	l.AllowMessage(net.ParseIP("192.0.2.13"))
+	if l.Has("192.0.2.11") || !l.Has("192.0.2.10") {
+		t.Fatalf("eviction order: a=%v b=%v", l.Has("192.0.2.10"), l.Has("192.0.2.11"))
+	}
+}

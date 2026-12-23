@@ -81,6 +81,8 @@ func main() {
 		}
 		// TCP -> PROXY header (trusted balancers only) -> rate limits -> SMTP.
 		proxied := &proxyproto.Listener{Listener: base, Trusted: cfg.TrustedProxies, HeaderTimeout: cfg.ProxyHeaderTimeout,
+			MaxPending:    cfg.ProxyMaxPending,
+			OnAcceptError: func(err error) { log.Warn("accept_failed_retrying", "error", err) },
 			OnReject: func(remote net.Addr, err error) {
 				log.Warn("proxy_header_rejected", "source", remote.String(), "error", err)
 			}}

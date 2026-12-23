@@ -107,7 +107,7 @@ func TestLoadTLS(t *testing.T) {
 func TestProxyAndAggregateSettings(t *testing.T) {
 	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app", "JOBOCATE_INTERNAL_TOKEN": "t"}
 	c, err := Load(env(base))
-	if err != nil || c.MaxConnections != 1000 || c.IPv6Factor56 != 4 || c.IPv6Factor48 != 16 || len(c.TrustedProxies) != 0 || c.ProxyHeaderTimeout != 5*time.Second {
+	if err != nil || c.MaxConnections != 1000 || c.IPv6Factor56 != 4 || c.IPv6Factor48 != 16 || len(c.TrustedProxies) != 0 || c.ProxyHeaderTimeout != 3*time.Second || c.ProxyMaxPending != 64 {
 		t.Fatalf("%+v %v", c, err)
 	}
 	m := map[string]string{"INBOUND_TRUSTED_PROXY_CIDRS": "10.0.0.0/8,fd00::/8"}
@@ -117,7 +117,7 @@ func TestProxyAndAggregateSettings(t *testing.T) {
 	if c, err := Load(env(m)); err != nil || len(c.TrustedProxies) != 2 {
 		t.Fatalf("%v %v", c.TrustedProxies, err)
 	}
-	for k, v := range map[string]string{"INBOUND_TRUSTED_PROXY_CIDRS": "10.0.0.0/99", "INBOUND_PROXY_HEADER_TIMEOUT": "0s",
+	for k, v := range map[string]string{"INBOUND_TRUSTED_PROXY_CIDRS": "10.0.0.0/99", "INBOUND_PROXY_HEADER_TIMEOUT": "0s", "INBOUND_PROXY_MAX_PENDING": "0",
 		"INBOUND_MAX_CONNECTIONS": "0", "INBOUND_IPV6_56_FACTOR": "x", "INBOUND_IPV6_48_FACTOR": "-1"} {
 		m := map[string]string{k: v}
 		for a, b := range base {

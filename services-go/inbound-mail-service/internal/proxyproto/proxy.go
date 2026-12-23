@@ -62,13 +62,21 @@ type Listener struct {
 	net.Listener
 	Trusted       []*net.IPNet
 	HeaderTimeout time.Duration
+	// MaxPending caps connections accepted but not yet handed on (still in the PROXY header
+	// read). Default 64. When full, the loop stops accepting until one finishes.
+	MaxPending int
 	// OnReject is told why a connection was closed (optional).
 	OnReject func(remote net.Addr, err error)
+	// OnAcceptError is told about a transient accept error before the loop backs off (optional).
+	OnAcceptError func(err error)
 
-	once  sync.Once
-	ready chan accepted
-	done  chan struct{}
-	close sync.Once
+	once    sync.Once
+	ready   chan accepted
+	done    chan struct{}
+	close   sync.Once
+	sem     chan struct{}
+	exited  chan struct{}
+	exitErr error
 }
 
 type accepted struct {
@@ -92,23 +100,72 @@ func (l *Listener) trusted(a net.Addr) bool {
 func (l *Listener) start() {
 	l.ready = make(chan accepted)
 	l.done = make(chan struct{})
-	go func() {
-		for {
-			c, err := l.Listener.Accept()
-			if err != nil {
-				select {
-				case l.ready <- accepted{err: err}:
-				case <-l.done:
-				}
-				var ne net.Error
-				if errors.As(err, &ne) && ne.Timeout() {
-					continue
-				}
+	l.exited = make(chan struct{})
+	n := l.MaxPending
+	if n <= 0 {
+		n = 64
+	}
+	l.sem = make(chan struct{}, n)
+	go l.loop()
+}
+
+const (
+	minBackoff = 5 * time.Millisecond
+	maxBackoff = time.Second
+)
+
+// loop accepts until the listener is closed. Any other accept error (too many open files, a
+// reset during the handshake) is retried with capped exponential backoff, so the listener never
+// dies quietly. If it does stop, Accept returns the error instead of blocking.
+func (l *Listener) loop() {
+	backoff := time.Duration(0)
+	for {
+		select {
+		case l.sem <- struct{}{}:
+		case <-l.done:
+			l.exit(net.ErrClosed)
+			return
+		}
+		c, err := l.Listener.Accept()
+		if err != nil {
+			<-l.sem
+			if errors.Is(err, net.ErrClosed) || l.isClosed() {
+				l.exit(err)
 				return
 			}
-			go l.handle(c)
+			if l.OnAcceptError != nil {
+				l.OnAcceptError(err)
+			}
+			if backoff == 0 {
+				backoff = minBackoff
+			} else if backoff *= 2; backoff > maxBackoff {
+				backoff = maxBackoff
+			}
+			select {
+			case <-time.After(backoff):
+			case <-l.done:
+				l.exit(net.ErrClosed)
+				return
+			}
+			continue
 		}
-	}()
+		backoff = 0
+		go l.handle(c)
+	}
+}
+
+func (l *Listener) exit(err error) {
+	l.exitErr = err
+	close(l.exited)
+}
+
+func (l *Listener) isClosed() bool {
+	select {
+	case <-l.done:
+		return true
+	default:
+		return false
+	}
 }
 
 func (l *Listener) handle(c net.Conn) {
@@ -122,6 +179,7 @@ func (l *Listener) handle(c net.Conn) {
 		br := bufio.NewReaderSize(c, 256)
 		src, err := ReadHeader(br)
 		if err != nil {
+			<-l.sem
 			if l.OnReject != nil {
 				l.OnReject(c.RemoteAddr(), err)
 			}
@@ -133,6 +191,7 @@ func (l *Listener) handle(c net.Conn) {
 	} else {
 		out = &guardConn{Conn: c, onReject: l.OnReject}
 	}
+	<-l.sem // the handshake is over; waiting for Accept does not hold a pending slot
 	select {
 	case l.ready <- accepted{conn: out}:
 	case <-l.done:
@@ -148,6 +207,8 @@ func (l *Listener) Accept() (net.Conn, error) {
 		return a.conn, a.err
 	case <-l.done:
 		return nil, net.ErrClosed
+	case <-l.exited:
+		return nil, l.exitErr
 	}
 }
 

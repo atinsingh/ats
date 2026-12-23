@@ -34,6 +34,7 @@ type Config struct {
 	// TrustedProxies may send a PROXY protocol header; empty disables PROXY.
 	TrustedProxies     []*net.IPNet
 	ProxyHeaderTimeout time.Duration
+	ProxyMaxPending    int
 }
 
 // Load reads env through getenv (os.Getenv in production).
@@ -86,8 +87,11 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.TrustedProxies, err = proxyproto.ParseCIDRs(get("INBOUND_TRUSTED_PROXY_CIDRS", "")); err != nil {
 		return c, fmt.Errorf("INBOUND_TRUSTED_PROXY_CIDRS: %v", err)
 	}
-	if c.ProxyHeaderTimeout, err = time.ParseDuration(get("INBOUND_PROXY_HEADER_TIMEOUT", "5s")); err != nil || c.ProxyHeaderTimeout <= 0 {
-		return c, fmt.Errorf("INBOUND_PROXY_HEADER_TIMEOUT: must be a positive duration such as 5s")
+	if c.ProxyHeaderTimeout, err = time.ParseDuration(get("INBOUND_PROXY_HEADER_TIMEOUT", "3s")); err != nil || c.ProxyHeaderTimeout <= 0 || c.ProxyHeaderTimeout > 30*time.Second {
+		return c, fmt.Errorf("INBOUND_PROXY_HEADER_TIMEOUT: must be a positive duration up to 30s, such as 3s")
+	}
+	if c.ProxyMaxPending, err = strconv.Atoi(get("INBOUND_PROXY_MAX_PENDING", "64")); err != nil || c.ProxyMaxPending < 1 {
+		return c, fmt.Errorf("INBOUND_PROXY_MAX_PENDING: must be a whole number >= 1")
 	}
 	if c.LookupCacheTTL, err = time.ParseDuration(get("INBOUND_LOOKUP_CACHE_TTL", "5m")); err != nil || c.LookupCacheTTL <= 0 {
 		return c, fmt.Errorf("INBOUND_LOOKUP_CACHE_TTL: must be a positive duration such as 5m")

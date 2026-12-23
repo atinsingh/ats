@@ -239,18 +239,25 @@ func (l *Limiter) Has(key string) bool {
 	return ok
 }
 
-// throttledUntil is when the last limit e is at ends, or zero when it is at none.
-func (e *entry) throttledUntil(now time.Time) time.Time {
+// heldUntil is when e may next be evicted, or zero when it may be evicted now. An entry is held
+// while it is at a limit in an active window, and while its live hourly message count is at
+// least half the limit: dropping it would hand a heavy sender a fresh count.
+func (e *entry) heldUntil(now time.Time) time.Time {
 	var until time.Time
 	if e.connLimit > 0 && e.conns >= e.connLimit && now.Sub(e.connStart) < time.Minute {
 		until = e.connStart.Add(time.Minute)
 	}
-	if e.msgLimit > 0 && e.msgs >= e.msgLimit && now.Sub(e.msgStart) < time.Hour {
+	if e.msgLimit > 0 && 2*e.msgs >= e.msgLimit && now.Sub(e.msgStart) < time.Hour {
 		if t := e.msgStart.Add(time.Hour); t.After(until) {
 			until = t
 		}
 	}
 	return until
+}
+
+// expired is true when both windows have ended, so the entry holds no live count at all.
+func (e *entry) expired(now time.Time) bool {
+	return now.Sub(e.msgStart) >= time.Hour && now.Sub(e.connStart) >= time.Minute
 }
 
 func (l *Limiter) detach(e *entry) {
@@ -269,7 +276,7 @@ func (l *Limiter) settle(e *entry, now time.Time) {
 	if e.active > 0 {
 		return
 	}
-	if until := e.throttledUntil(now); !until.IsZero() {
+	if until := e.heldUntil(now); !until.IsZero() {
 		e.throttleTo = until
 		heap.Push(&l.waiting, e)
 		return
@@ -277,12 +284,22 @@ func (l *Limiter) settle(e *entry, now time.Time) {
 	e.lru = l.idle.PushBack(e)
 }
 
-// evictOne frees one slot: entries whose throttle has ended move to the LRU, then the least
-// recently used idle entry goes. False when every entry is busy or throttled.
+// evictOne frees one slot: held entries whose hold has ended rejoin the LRU (at the front only
+// when both their windows have ended, otherwise at the back by last use), then the least
+// recently used idle entry goes. False when every entry is busy or held.
 func (l *Limiter) evictOne(now time.Time) bool {
 	for l.waiting.Len() > 0 && !l.waiting[0].throttleTo.After(now) {
 		e := heap.Pop(&l.waiting).(*entry)
-		e.lru = l.idle.PushFront(e) // its window ended: the oldest kind of idle
+		if until := e.heldUntil(now); !until.IsZero() {
+			e.throttleTo = until
+			heap.Push(&l.waiting, e)
+			continue
+		}
+		if e.expired(now) {
+			e.lru = l.idle.PushFront(e)
+		} else {
+			e.lru = l.idle.PushBack(e)
+		}
 	}
 	front := l.idle.Front()
 	if front == nil {

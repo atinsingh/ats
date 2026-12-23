@@ -31,8 +31,10 @@ application-service and the AI worker.
   `INBOUND_MAX_CONNECTIONS` open connections in total, a connection is answered `421 4.7.0` and
   closed before the SMTP dialogue; over `INBOUND_MSG_PER_HOUR` messages, `MAIL FROM` gets
   `451 4.7.1`. At most 100,000 networks are tracked. Only idle entries that are not at a limit
-  can be evicted, least recently used first (O(1)); an entry at a limit stays until its window
-  ends, so flooding new networks cannot erase a throttle. If nothing can be evicted, new networks
+  can be evicted, least recently used first (O(1)). An entry at a limit, or with at least half
+  its hourly messages used, stays until that window ends, so flooding new networks or cycling a
+  per-minute throttle cannot erase its counts; when its hold ends it rejoins the LRU at the front
+  only if both windows have ended, otherwise at the back. If nothing can be evicted, new networks
   get `421`.
 - **Real client addresses behind a load balancer.** Rate limits and SPF need the client's own IP.
   Either run the receiver where it sees the source IP (a network load balancer that preserves
@@ -41,7 +43,10 @@ application-service and the AI worker.
   IPv4/IPv6) are read from those sources only, within `INBOUND_PROXY_HEADER_TIMEOUT`. A trusted
   source that sends no header, a malformed one, `LOCAL` or `UNKNOWN` is closed; any other source
   whose first bytes are a PROXY header is closed. Without the setting, every client behind a
-  balancer would share the balancer's limits.
+  balancer would share the balancer's limits. At most `INBOUND_PROXY_MAX_PENDING` connections wait
+  in the header read at once. Accept errors other than a closed listener (for example running out
+  of file descriptors) are retried with backoff from 5 ms to 1 s, so the listener never stops
+  quietly.
 - **Limits.** `INBOUND_MAX_BYTES` (15 MB default) at DATA (`552`), `INBOUND_MAX_RECIPIENTS`
   (`452` beyond it), 4096-byte lines, 60 s read/write timeouts. MIME walking stops at 100 parts or
   depth 10; each text part is read up to 2 MB and the body kept to 200,000 characters.
@@ -89,7 +94,8 @@ addresses first.
 | `INBOUND_MAX_CONNECTIONS` | `1000` | Concurrent connections from everyone together |
 | `INBOUND_IPV6_56_FACTOR`, `INBOUND_IPV6_48_FACTOR` | `4`, `16` | Multipliers on the per-network limits for an IPv6 /56 and /48 |
 | `INBOUND_TRUSTED_PROXY_CIDRS` | unset (PROXY off) | Comma list of load balancer addresses or CIDRs allowed to send a PROXY v1/v2 header |
-| `INBOUND_PROXY_HEADER_TIMEOUT` | `5s` | Time a trusted proxy has to send its header |
+| `INBOUND_PROXY_HEADER_TIMEOUT` | `3s` | Time a trusted proxy has to send its header (at most 30s) |
+| `INBOUND_PROXY_MAX_PENDING` | `64` | Connections allowed in the PROXY header read at once; accepting pauses while full |
 | `INBOUND_TLS_CERT_FILE`, `INBOUND_TLS_KEY_FILE` | unset | Offer STARTTLS, TLS 1.2 minimum (both or neither; startup fails if only one is set or the pair does not load) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
