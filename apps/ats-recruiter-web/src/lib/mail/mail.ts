@@ -116,6 +116,61 @@ export function mailDraftProblem(d: SubmittalMailDraft): string | null {
   return null;
 }
 
+/** The request exactly as it is shown in a preview and then sent. */
+export function mailRequestOf(d: SubmittalMailDraft): SubmittalMailDraft {
+  return {
+    toEmail: d.toEmail.trim(),
+    toName: d.toName.trim(),
+    subject: d.subject.trim(),
+    body: d.body,
+    attachCv: d.attachCv,
+  };
+}
+
+export const sameMailRequest = (a: SubmittalMailDraft, b: SubmittalMailDraft) =>
+  a.toEmail === b.toEmail &&
+  a.toName === b.toName &&
+  a.subject === b.subject &&
+  a.body === b.body &&
+  a.attachCv === b.attachCv;
+
+/** A preview the server rendered for one snapshot of the draft, with its approval token. */
+export type ApprovedPreview<P extends { approvalToken: string }> = {
+  requestId: number;
+  request: SubmittalMailDraft;
+  preview: P;
+};
+
+/**
+ * Takes a preview response only if it answers the latest request and the draft has not changed
+ * since: a late answer to an older request is dropped.
+ */
+export function acceptPreview<P extends { approvalToken: string }>(
+  latestRequestId: number,
+  requestId: number,
+  request: SubmittalMailDraft,
+  draftNow: SubmittalMailDraft,
+  preview: P,
+): ApprovedPreview<P> | null {
+  if (requestId !== latestRequestId) return null;
+  if (!sameMailRequest(request, mailRequestOf(draftNow))) return null;
+  if (!preview.approvalToken) return null;
+  return { requestId, request, preview };
+}
+
+/**
+ * What may be sent: the previewed snapshot and its token, and only while the draft still matches
+ * it. Any edit after the preview means a new preview first.
+ */
+export function sendPayload<P extends { approvalToken: string }>(
+  approved: ApprovedPreview<P> | null,
+  draftNow: SubmittalMailDraft,
+): { request: SubmittalMailDraft; approvalToken: string } | null {
+  if (!approved) return null;
+  if (!sameMailRequest(approved.request, mailRequestOf(draftNow))) return null;
+  return { request: approved.request, approvalToken: approved.preview.approvalToken };
+}
+
 export function defaultMailSubject(candidate: string, job: string): string {
   return `${candidate} for ${job}`.slice(0, 200);
 }
@@ -146,6 +201,10 @@ export function mailErrorText(status: number, body: string): string {
       return 'Your firm already has a domain. Remove it first to use another.';
     case 'MAIL_SENDER_TAKEN':
       return 'A colleague already uses that address. Choose another.';
+    case 'MAIL_PREVIEW_MISMATCH':
+      return 'The email changed after the preview. Preview it again.';
+    case 'MAIL_REVIEW_REQUIRED':
+      return 'This reply needs a full review before it is confirmed.';
     case 'MAIL_ALREADY_RESOLVED':
       return 'Someone has already dealt with this reply.';
     case 'SUBMITTAL_INVALID_STATE':
@@ -165,12 +224,54 @@ export function confidenceLabel(c: number): string {
   return 'Low';
 }
 
-/** Short words for SPF, DKIM and DMARC. Shown as signals only; nothing is dropped on them. */
-export function authSummary(auth: InboundMail['auth']): { text: string; warn: boolean } {
-  if (!auth) return { text: 'No sender checks recorded', warn: false };
-  const parts = (['spf', 'dkim', 'dmarc'] as const).map((k) => `${k.toUpperCase()} ${auth[k]}`);
-  return { text: parts.join(' · '), warn: auth.dmarc === 'fail' || auth.dkim === 'fail' };
+export type AuthWarning = null | 'failed' | 'unverified';
+
+const FAILED: Record<'spf' | 'dkim' | 'dmarc', readonly string[]> = {
+  spf: ['fail', 'softfail', 'permerror'],
+  dkim: ['fail', 'permerror'],
+  dmarc: ['fail', 'permerror', 'temperror'],
+};
+
+/**
+ * Fails closed: a reply is trusted only when it is positively authenticated. A DMARC pass settles
+ * it; otherwise any failed or broken result warns, and a sender with no result at all is
+ * "unverified". The server's own reading wins when it sent one.
+ */
+export function authWarning(m: Pick<InboundMail, 'auth' | 'authWarning'>): AuthWarning {
+  if (m.authWarning !== undefined && m.authWarning !== null) return m.authWarning;
+  const a = m.auth;
+  if (!a) return 'unverified';
+  const v = (x: string | undefined) => (x ?? 'none').trim().toLowerCase();
+  const r = { spf: v(a.spf), dkim: v(a.dkim), dmarc: v(a.dmarc) };
+  if (r.dmarc !== 'pass') {
+    if ((Object.keys(FAILED) as (keyof typeof FAILED)[]).some((k) => FAILED[k].includes(r[k]))) {
+      return 'failed';
+    }
+  }
+  if (r.spf === 'none' && r.dkim === 'none' && r.dmarc === 'none') return 'unverified';
+  return null;
 }
+
+/** Short words for SPF, DKIM and DMARC. Shown as signals; a warning forces a full review. */
+export function authSummary(m: Pick<InboundMail, 'auth' | 'authWarning'>): {
+  text: string;
+  warning: AuthWarning;
+} {
+  const warning = authWarning(m);
+  const checks = m.auth
+    ? (['spf', 'dkim', 'dmarc'] as const).map((k) => `${k.toUpperCase()} ${m.auth![k]}`).join(' · ')
+    : 'No sender checks recorded';
+  const lead =
+    warning === 'failed'
+      ? 'Sender checks failed: '
+      : warning === 'unverified'
+        ? 'Sender could not be verified: '
+        : '';
+  return { text: lead + checks, warning };
+}
+
+/** One click only for a reply the server marked so and that carries no sender warning. */
+export const oneClickAllowed = (m: InboundMail) => m.oneClick && authWarning(m) === null;
 
 /** Auto-replies and bounces are never decisions. */
 export function notADecision(m: InboundMail): string | null {
@@ -187,7 +288,9 @@ export function sortInbound(rows: readonly InboundMail[]): InboundMail[] {
   return rows
     .filter((m) => m.resolution === null)
     .sort(
-      (a, b) => Number(b.oneClick) - Number(a.oneClick) || b.receivedAt.localeCompare(a.receivedAt),
+      (a, b) =>
+        Number(oneClickAllowed(b)) - Number(oneClickAllowed(a)) ||
+        b.receivedAt.localeCompare(a.receivedAt),
     );
 }
 

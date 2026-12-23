@@ -4,7 +4,12 @@ import { test } from 'node:test';
 import type { InboundMail, SubmittalRecord } from '@jobocate/api-sdk';
 
 import {
+  acceptPreview,
   authSummary,
+  authWarning,
+  mailRequestOf,
+  oneClickAllowed,
+  sendPayload,
   choiceFrom,
   confidenceLabel,
   confirmProblem,
@@ -173,8 +178,11 @@ test('signals and labels', () => {
   assert.equal(confidenceLabel(0.9), 'High');
   assert.equal(confidenceLabel(0.7), 'Medium');
   assert.equal(confidenceLabel(0.2), 'Low');
-  assert.equal(authSummary(mail({}).auth).warn, false);
-  assert.equal(authSummary({ spf: 'pass', dkim: 'fail', dmarc: 'fail' }).warn, true);
+  assert.equal(authSummary(mail({})).warning, null);
+  assert.equal(
+    authSummary(mail({ auth: { spf: 'pass', dkim: 'fail', dmarc: 'fail' } })).warning,
+    'failed',
+  );
   assert.match(notADecision(mail({ autoSubmitted: true }))!, /Automatic/);
   assert.match(notADecision(mail({ bounce: true }))!, /Bounce/);
   assert.equal(notADecision(mail({})), null);
@@ -182,4 +190,73 @@ test('signals and labels', () => {
     exportHref('/api/svc/application/'),
     '/api/svc/application/api/v1/mail/decisions/export.csv',
   );
+});
+
+const authed = (spf: string, dkim: string, dmarc: string) =>
+  mail({ auth: { spf, dkim, dmarc }, authWarning: undefined });
+
+test('sender checks fail closed: broken results warn and force a review', () => {
+  // permerror on DMARC or DKIM is not a pass.
+  assert.equal(authWarning(authed('pass', 'pass', 'permerror')), 'failed');
+  assert.equal(authWarning(authed('none', 'permerror', 'none')), 'failed');
+  assert.equal(authWarning(authed('pass', 'none', 'temperror')), 'failed');
+  // SPF failing on its own still warns while DMARC has not passed.
+  assert.equal(authWarning(authed('fail', 'none', 'none')), 'failed');
+  assert.equal(authWarning(authed('softfail', 'pass', 'none')), 'failed');
+  // A DMARC pass settles it.
+  assert.equal(authWarning(authed('fail', 'pass', 'pass')), null);
+  // Nothing at all could be checked.
+  assert.equal(authWarning(authed('none', 'none', 'none')), 'unverified');
+  assert.equal(authWarning(mail({ auth: null, authWarning: undefined })), 'unverified');
+  assert.match(authSummary(authed('none', 'none', 'none')).text, /could not be verified/);
+  // The server's reading wins.
+  assert.equal(authWarning(mail({ authWarning: 'unverified' })), 'unverified');
+  // A warning never offers one click, even if the row says oneClick.
+  assert.equal(oneClickAllowed(mail({})), true);
+  assert.equal(oneClickAllowed(authed('fail', 'none', 'none')), false);
+  assert.equal(oneClickAllowed(authed('none', 'none', 'none')), false);
+  assert.equal(oneClickAllowed(mail({ authWarning: 'failed' })), false);
+  assert.deepEqual(
+    sortInbound([
+      authed('fail', 'none', 'none'),
+      { ...mail({ id: 'ok' }), receivedAt: '2026-11-01T00:00:00Z' },
+    ]).map((m) => m.id),
+    ['ok', 'm1'],
+  );
+});
+
+const draft = {
+  toEmail: ' dana@client.test ',
+  toName: 'Dana',
+  subject: 'Sam',
+  body: 'Hi',
+  attachCv: true,
+};
+const preview = { approvalToken: 'tok-1' };
+
+test('only the previewed email can be sent; an edit after preview needs a new preview', () => {
+  const request = mailRequestOf(draft);
+  assert.equal(request.toEmail, 'dana@client.test');
+  const approved = acceptPreview(1, 1, request, draft, preview);
+  assert.ok(approved);
+  assert.deepEqual(sendPayload(approved, draft), { request, approvalToken: 'tok-1' });
+  // Edited body or unticked CV after the preview: nothing can be sent.
+  assert.equal(sendPayload(approved, { ...draft, body: 'Hi there' }), null);
+  assert.equal(sendPayload(approved, { ...draft, attachCv: false }), null);
+  assert.equal(sendPayload(null, draft), null);
+});
+
+test('a late preview answer to an older request is ignored', () => {
+  const request = mailRequestOf(draft);
+  // A newer request was made (or the preview was cleared) while this one was out.
+  assert.equal(acceptPreview(2, 1, request, draft, preview), null);
+  // The draft changed while it was out.
+  assert.equal(acceptPreview(1, 1, request, { ...draft, subject: 'Other' }, preview), null);
+  // No token, nothing to approve.
+  assert.equal(acceptPreview(1, 1, request, draft, { approvalToken: '' }), null);
+});
+
+test('a changed email after the preview reads plainly', () => {
+  const body = JSON.stringify({ error: { code: 'MAIL_PREVIEW_MISMATCH', message: 'x' } });
+  assert.equal(mailErrorText(409, body), 'The email changed after the preview. Preview it again.');
 });

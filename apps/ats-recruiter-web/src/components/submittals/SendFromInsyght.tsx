@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   JobocateHttpError,
@@ -21,9 +21,13 @@ import {
 } from '@jobocate/ui';
 
 import {
+  acceptPreview,
   defaultMailSubject,
   mailDraftProblem,
   mailErrorText,
+  mailRequestOf,
+  sendPayload,
+  type ApprovedPreview,
   type SubmittalMailDraft,
 } from '../../lib/mail/mail';
 import type { ApiTarget } from './RecordReply';
@@ -54,15 +58,26 @@ export function SendFromInsyght({
     body: '',
     attachCv: true,
   });
-  const [preview, setPreview] = useState<SubmittalMailPreview | null>(null);
+  // The preview, the exact request it was rendered for and its approval token. Only that snapshot
+  // is ever sent; any edit drops it, so a changed email needs a new preview.
+  const [approved, setApproved] = useState<ApprovedPreview<SubmittalMailPreview> | null>(null);
+  const latest = useRef(0);
+  const current = useRef(draft);
+  current.current = draft;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const preview = approved?.preview ?? null;
+
+  const clearPreview = () => {
+    latest.current += 1; // a preview still on its way is now stale
+    setApproved(null);
+  };
 
   const set = (patch: Partial<SubmittalMailDraft>) => {
+    if (busy) return;
     setDraft((d) => ({ ...d, ...patch }));
-    // Any change means the preview no longer shows what would go out.
-    setPreview(null);
+    clearPreview();
   };
 
   async function call(action: () => Promise<void>, fallback: string) {
@@ -72,18 +87,33 @@ export function SendFromInsyght({
       await action();
     } catch (e) {
       setError(e instanceof JobocateHttpError ? mailErrorText(e.status, e.body) : fallback);
+      if (e instanceof JobocateHttpError && e.body.includes('MAIL_PREVIEW_MISMATCH')) {
+        clearPreview();
+      }
     } finally {
       setBusy(false);
     }
   }
 
-  const request = () => ({
-    toEmail: draft.toEmail.trim(),
-    toName: draft.toName.trim(),
-    subject: draft.subject.trim(),
-    body: draft.body,
-    attachCv: draft.attachCv,
-  });
+  async function askPreview() {
+    const request = mailRequestOf(draft);
+    const requestId = ++latest.current;
+    const res = await api.submittals.previewMail(submittalId, request);
+    // Dropped when a newer request was made or the draft changed while this one was out.
+    const taken = acceptPreview(latest.current, requestId, request, current.current, res);
+    if (taken) setApproved(taken);
+  }
+
+  async function send() {
+    const payload = sendPayload(approved, current.current);
+    if (!payload) {
+      clearPreview();
+      setError('The email changed after the preview. Preview it again.');
+      return;
+    }
+    await api.submittals.sendMail(submittalId, payload.request, payload.approvalToken);
+    setSent(true);
+  }
 
   return (
     <Dialog
@@ -91,7 +121,7 @@ export function SendFromInsyght({
       onOpenChange={(o) => {
         setOpen(o);
         if (!o) {
-          setPreview(null);
+          clearPreview();
           setError(null);
           if (sent) router.refresh();
         }
@@ -145,7 +175,8 @@ export function SendFromInsyght({
             </pre>
           </section>
         ) : (
-          <div className="flex flex-col gap-3">
+          <fieldset disabled={busy} className="flex flex-col gap-3">
+            <legend className="sr-only">The email</legend>
             <div className="grid gap-3 sm:grid-cols-2">
               <label htmlFor={`${id}-to`} className="text-sm">
                 Client email
@@ -196,7 +227,7 @@ export function SendFromInsyght({
               />
               Attach their CV
             </label>
-          </div>
+          </fieldset>
         )}
         {error ? (
           <p role="alert" className="text-sm text-danger">
@@ -206,17 +237,12 @@ export function SendFromInsyght({
         <DialogFooter>
           {sent ? null : preview ? (
             <>
-              <Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>
+              <Button variant="outline" disabled={busy} onClick={clearPreview}>
                 Edit
               </Button>
               <Button
                 disabled={busy}
-                onClick={() =>
-                  call(async () => {
-                    await api.submittals.sendMail(submittalId, request());
-                    setSent(true);
-                  }, 'It could not be sent. Nothing went out. Try again.')
-                }
+                onClick={() => call(send, 'It could not be sent. Nothing went out. Try again.')}
               >
                 {busy ? 'Sending…' : 'Approve and send'}
               </Button>
@@ -230,9 +256,7 @@ export function SendFromInsyght({
                   setError(bad);
                   return;
                 }
-                void call(async () => {
-                  setPreview(await api.submittals.previewMail(submittalId, request()));
-                }, 'The preview could not be made. Try again.');
+                void call(askPreview, 'The preview could not be made. Try again.');
               }}
             >
               {busy ? 'Preparing…' : 'Preview'}

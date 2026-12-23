@@ -9,6 +9,7 @@ import {
   DECISION_LABEL,
   ROUTE_LABEL,
   authSummary,
+  oneClickAllowed,
   choiceFrom,
   confidenceLabel,
   confirmProblem,
@@ -88,12 +89,14 @@ function ReplyCard({
     () => createJobocateClient({ baseUrl: target.apiBase, getTenantId: () => target.tenantId }),
     [target.apiBase, target.tenantId],
   );
-  const [reviewing, setReviewing] = useState(!mail.oneClick);
+  // A sender warning, low confidence or no thread always means the full review form.
+  const oneClick = oneClickAllowed(mail);
+  const [reviewing, setReviewing] = useState(!oneClick);
   const [choice, setChoice] = useState<ConfirmChoice>(() => choiceFrom(mail));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const auto = notADecision(mail);
-  const auth = authSummary(mail.auth);
+  const auth = authSummary(mail);
   const proposal = mail.proposal;
 
   async function run(action: () => Promise<unknown>) {
@@ -113,7 +116,7 @@ function ReplyCard({
     }
   }
 
-  function confirm(c: ConfirmChoice) {
+  function confirm(c: ConfirmChoice, reviewed: boolean) {
     const bad = confirmProblem(mail, c);
     if (bad) {
       setReviewing(true);
@@ -126,6 +129,7 @@ function ReplyCard({
         decision: c.decision as 'INTERVIEW' | 'PASS' | 'QUESTION',
         passReason: c.decision === 'PASS' ? (c.passReason as PassReason) : undefined,
         note: c.note.trim() || undefined,
+        reviewed,
       }),
     );
   }
@@ -147,8 +151,7 @@ function ReplyCard({
           <Badge variant="outline">{names.get(mail.submittalId) ?? 'Submittal on record'}</Badge>
         ) : null}
         {auto ? <Badge variant="outline">{mail.bounce ? 'Bounce' : 'Auto-reply'}</Badge> : null}
-        <span className={auth.warn ? 'font-medium text-warning' : 'text-muted-foreground'}>
-          {auth.warn ? 'Sender checks failed: ' : ''}
+        <span className={auth.warning ? 'font-medium text-warning' : 'text-muted-foreground'}>
           {auth.text}
         </span>
       </div>
@@ -251,9 +254,9 @@ function ReplyCard({
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        {!reviewing && mail.oneClick && proposal && proposal.decision !== 'OTHER' ? (
+        {!reviewing && oneClick && proposal && proposal.decision !== 'OTHER' ? (
           <>
-            <Button disabled={busy} onClick={() => confirm(choiceFrom(mail))}>
+            <Button disabled={busy} onClick={() => confirm(choiceFrom(mail), false)}>
               Confirm: {DECISION_LABEL[proposal.decision]}
             </Button>
             <Button variant="outline" disabled={busy} onClick={() => setReviewing(true)}>
@@ -261,7 +264,7 @@ function ReplyCard({
             </Button>
           </>
         ) : !auto ? (
-          <Button disabled={busy} onClick={() => confirm(choice)}>
+          <Button disabled={busy} onClick={() => confirm(choice, true)}>
             {busy ? 'Saving…' : 'Confirm decision'}
           </Button>
         ) : null}

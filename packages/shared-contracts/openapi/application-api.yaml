@@ -393,9 +393,10 @@ paths:
               allOf:
                 - { $ref: '#/components/schemas/SubmittalMailRequest' }
                 - type: object
-                  required: [approved]
+                  required: [approved, approvalToken]
                   properties:
                     approved: { type: boolean, const: true }
+                    approvalToken: { type: string, description: From the preview of exactly this email. }
       responses:
         '201':
           description: Sent.
@@ -409,7 +410,7 @@ paths:
                   messageId: { type: string }
                   sentAt: { type: string, format: date-time }
         '400': { $ref: './_common.yaml#/components/responses/BadRequest' }
-        '409': { description: MAIL_DOMAIN_NOT_VERIFIED or MAIL_SENDER_MISSING., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+        '409': { description: 'MAIL_DOMAIN_NOT_VERIFIED, MAIL_SENDER_MISSING, or MAIL_PREVIEW_MISMATCH (the email differs from its preview, or the token expired).', content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
         '502': { description: MAIL_SEND_FAILED., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
         '503': { description: MAIL_NOT_CONFIGURED., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
   /api/v1/submittals/{id}/mail/threads:
@@ -453,7 +454,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/ConfirmInboundRequest' } } }
       responses:
         '200': { description: Confirmed., content: { application/json: { schema: { $ref: '#/components/schemas/InboundMail' } } } }
-        '409': { description: MAIL_ALREADY_RESOLVED or SUBMITTAL_INVALID_STATE., content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
+        '409': { description: 'MAIL_ALREADY_RESOLVED, MAIL_REVIEW_REQUIRED or SUBMITTAL_INVALID_STATE.', content: { application/json: { schema: { $ref: './_common.yaml#/components/schemas/Error' } } } }
   /api/v1/mail/inbound/{id}/dismiss:
     post:
       summary: Mark a reply as not a decision
@@ -670,8 +671,11 @@ components:
         attachCv: { type: boolean }
     SubmittalMailPreview:
       type: object
-      required: [from, to, replyTo, subject, body, copyTo]
+      required: [from, to, replyTo, subject, body, copyTo, approvalToken]
       properties:
+        approvalToken:
+          type: string
+          description: Server HMAC over tenant, user, submittal, every field and the CV hash. Expires in 15 minutes; send must carry it.
         from: { type: string }
         to: { type: string }
         replyTo: { type: string }
@@ -731,14 +735,19 @@ components:
             passReason: { oneOf: [{ $ref: '#/components/schemas/PassReason' }, { type: 'null' }] }
             confidence: { type: number, minimum: 0, maximum: 1 }
             span: { type: ['string', 'null'], description: Exact quote from the reply. }
+        authWarning:
+          type: ['string', 'null']
+          enum: [failed, unverified, null]
+          description: Server-computed and fail-closed. oneClick is always false when set.
         proposalStatus: { type: string, enum: [PENDING, READY, NONE] }
         oneClick: { type: boolean }
         resolution: { type: ['string', 'null'], enum: [CONFIRMED, DISMISSED, NOT_A_DECISION, null] }
         resolvedAt: { type: ['string', 'null'], format: date-time }
     ConfirmInboundRequest:
       type: object
-      required: [decision]
+      required: [decision, reviewed]
       properties:
+        reviewed: { type: boolean, description: 'True from the full review form. Must be true unless the reply is oneClick (409 MAIL_REVIEW_REQUIRED).' }
         submittalId: { type: string, format: uuid, description: Required when the reply is not on a thread; must be the caller's firm's. }
         decision: { $ref: '#/components/schemas/MailDecisionKind' }
         passReason: { $ref: '#/components/schemas/PassReason' }

@@ -392,6 +392,11 @@ export type SubmittalMailPreview = {
   body: string;
   attachment: { filename: string; sizeBytes: number } | null;
   copyTo: string;
+  /**
+   * Binds the send to exactly this preview (tenant, person, submittal, every field and the CV).
+   * Expires after 15 minutes; a changed email gets 409 MAIL_PREVIEW_MISMATCH.
+   */
+  approvalToken: string;
 };
 export type SubmittalMailSent = { threadId: string; messageId: string; sentAt: string };
 export type MailMessage = {
@@ -429,6 +434,8 @@ export type InboundMail = {
   autoSubmitted: boolean;
   bounce: boolean;
   auth: { spf: string; dkim: string; dmarc: string } | null;
+  /** Server-computed: the sender failed checks, or could not be verified. Never one-click then. */
+  authWarning?: null | 'failed' | 'unverified';
   proposal: {
     decision: MailDecisionKind | 'OTHER';
     passReason: PassReason | null;
@@ -470,6 +477,11 @@ export type ConfirmInboundInput = {
   decision: MailDecisionKind;
   passReason?: PassReason;
   note?: string;
+  /**
+   * True when a person reviewed the reply in the full form. Required by the server unless the
+   * reply is one-click (409 MAIL_REVIEW_REQUIRED).
+   */
+  reviewed: boolean;
 };
 
 /** A client shortlist link, recruiter side (IATS-239, IATS-271). The token is never listed. */
@@ -1453,11 +1465,14 @@ export function createJobocateClient(options: JobocateClientOptions) {
           method: 'POST',
           body: JSON.stringify(input),
         }),
-      /** Sends the approved preview from the agency's reply subdomain. A person must approve it. */
-      sendMail: (id: string, input: SubmittalMailRequest) =>
+      /**
+       * Sends exactly the previewed email from the agency's reply subdomain. `approvalToken` comes
+       * from the preview; the server refuses anything that differs from it.
+       */
+      sendMail: (id: string, input: SubmittalMailRequest, approvalToken: string) =>
         request<SubmittalMailSent>(`/api/v1/submittals/${encodeURIComponent(id)}/mail/send`, {
           method: 'POST',
-          body: JSON.stringify({ ...input, approved: true }),
+          body: JSON.stringify({ ...input, approved: true, approvalToken }),
         }),
       threads: (id: string) =>
         request<MailThread[]>(`/api/v1/submittals/${encodeURIComponent(id)}/mail/threads`),
