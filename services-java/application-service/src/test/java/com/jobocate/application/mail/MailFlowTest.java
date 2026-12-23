@@ -509,4 +509,188 @@ class MailFlowTest extends IntegrationTestBase {
                 Integer.class, tenant.toString())).isZero();
         assertThat(db.queryForObject("SELECT count(*) FROM mail_threads WHERE submittal_id = ?::uuid", Integer.class, other[0])).isEqualTo(1);
     }
+
+    // ---- IATS-273 review follow-ups ----
+
+    @Autowired org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate named;
+    @Autowired MailSettings settings;
+
+    @Test
+    void aReplyFromAnotherAddressNeedsReviewEvenWhenItPassesDmarc() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        Map<String, Object> other = reply(replyTo, "We would like to interview them.", true);
+        other.put("fromAddress", "someone.else@client-firm.example");
+        String mailId = call(inbound(other)).get("id").asText();
+        propose(tenant, mailId, "{\"decision\":\"INTERVIEW\",\"confidence\":0.97,\"span\":\"We would like to interview them.\"}");
+        JsonNode m = call(mvc.perform(as(get("/api/v1/mail/inbound"), tenant))).get(0);
+        assertThat(m.get("authWarning").asText()).isEqualTo("different_sender");
+        assertThat(m.get("oneClick").asBoolean()).isFalse();
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant, Map.of("decision", "INTERVIEW", "reviewed", false))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("MAIL_REVIEW_REQUIRED"));
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant, Map.of("decision", "INTERVIEW", "reviewed", true))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("MAIL_REVIEW_REQUIRED"));
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant,
+                Map.of("decision", "INTERVIEW", "reviewed", true, "warningAcknowledged", true)).andExpect(status().isOk());
+        // Precedence: a failed check stays "failed".
+        assertThat(InboundMailService.senderWarning("failed", true, "a@b.example", "c@d.example")).isEqualTo("failed");
+        assertThat(InboundMailService.senderWarning("unverified", true, "a@b.example", "c@d.example")).isEqualTo("unverified");
+        assertThat(InboundMailService.senderWarning(null, true, "A@b.example", "a@B.example")).isNull();
+        assertThat(InboundMailService.senderWarning(null, true, "a@b.example", null)).isEqualTo("different_sender");
+    }
+
+    @Test
+    void theReplyTextNeverReachesTheOutboxAndOnlyTheWorkerCanFetchIt() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        String mailId = call(inbound(reply(replyTo, "SECRET-BODY-MARKER we pass", true))).get("id").asText();
+        String artifact = db.queryForObject("SELECT proposal_artifact_id::text FROM mail_messages WHERE id = ?::uuid", String.class, mailId);
+        String payload = db.queryForObject(
+                "SELECT payload::text FROM application_event_outbox WHERE aggregate_id = ?::uuid AND event_type = 'ai.artifact.requested'",
+                String.class, artifact);
+        assertThat(payload).doesNotContain("SECRET-BODY-MARKER").doesNotContain("\"inputs\"");
+        mvc.perform(get("/internal/v1/ai-artifacts/{id}/inputs", artifact).header("Authorization", INTERNAL).header(TENANT, tenant.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.inputs.body").value("SECRET-BODY-MARKER we pass"));
+        mvc.perform(get("/internal/v1/ai-artifacts/{id}/inputs", artifact).header("Authorization", INTERNAL)
+                        .header(TENANT, UUID.randomUUID().toString()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("AI_ARTIFACT_NOT_FOUND"));
+        mvc.perform(get("/internal/v1/ai-artifacts/{id}/inputs", artifact).header(TENANT, tenant.toString()))
+                .andExpect(status().is4xxClientError());
+        propose(tenant, mailId, "{\"decision\":\"PASS\",\"confidence\":0.9,\"span\":null}");
+        mvc.perform(get("/internal/v1/ai-artifacts/{id}/inputs", artifact).header("Authorization", INTERNAL).header(TENANT, tenant.toString()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("AI_ARTIFACT_NOT_PENDING"));
+
+        // The public artifact API neither shows nor changes a reply proposal.
+        mvc.perform(as(get("/api/v1/ai-artifacts/{id}", artifact), tenant)).andExpect(status().isNotFound());
+        for (String action : List.of("approve", "reject", "archive")) {
+            postJson(post("/api/v1/ai-artifacts/{id}/" + action, artifact), tenant, Map.of()).andExpect(status().isNotFound());
+        }
+        assertThat(call(mvc.perform(as(get("/api/v1/ai-artifacts").param("kind", "CLIENT_REPLY_DECISION"), tenant)))).isEmpty();
+        assertThat(call(mvc.perform(as(get("/api/v1/ai-artifacts").param("subject_type", "INBOUND_MAIL")
+                .param("subject_id", mailId), tenant)))).isEmpty();
+        assertThat(call(mvc.perform(as(get("/api/v1/ai-artifacts").param("mine_for_user", USER), tenant)))
+                .findValues("kind").stream().map(JsonNode::asText)).doesNotContain("CLIENT_REPLY_DECISION");
+        postJson(post("/api/v1/ai-artifacts"), tenant, Map.of("kind", "CLIENT_REPLY_DECISION", "subjectEntityType", "INBOUND_MAIL",
+                "subjectEntityId", mailId)).andExpect(status().isNotFound());
+        postJson(post("/api/v1/ai-artifacts"), tenant, Map.of("kind", "CANDIDATE_SUMMARY", "subjectEntityType", "INBOUND_MAIL",
+                "subjectEntityId", mailId)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void hiringManagersCannotSendMailOrRecordDecisions() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        for (MockHttpServletRequestBuilder req : List.of(
+                post("/api/v1/submittals/{id}/mail/preview", s[0]), post("/api/v1/submittals/{id}/mail/send", s[0]),
+                get("/api/v1/submittals/{id}/mail/threads", s[0]), post("/api/v1/submittals/{id}/decisions", s[0]),
+                get("/api/v1/submittals/{id}/decisions", s[0]), post("/api/v1/submittals/{id}/calls", s[0]),
+                get("/api/v1/mail/inbound"), get("/api/v1/mail/waiting"))) {
+            mvc.perform(as(req, tenant).header("X-Jobocate-Roles", "HIRING_MANAGER").contentType(MediaType.APPLICATION_JSON)
+                    .content("{}")).andExpect(status().isForbidden());
+        }
+        // Their read-only submittal routes still work.
+        mvc.perform(as(get("/api/v1/submittals/{id}", s[0]), tenant).header("X-Jobocate-Roles", "HIRING_MANAGER"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void theCopyGoesOnlyToAnAddressOnTheDomainVerifiedNow() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        db.update("UPDATE agency_mail_senders SET copy_to = 'sam@old-agency.co.uk' WHERE tenant_id = ?::uuid", tenant.toString());
+        TestMail.Relayed sent = send(tenant, s[0], s[1]);
+        assertThat(sent.recipients()).containsExactly("dana@client-firm.example");
+        assertThat(TestMail.RELAYED).hasSize(1);
+        mvc.perform(as(delete("/api/v1/mail/domain"), tenant)).andExpect(status().isNoContent());
+        assertThat(db.queryForObject("SELECT count(*) FROM agency_mail_senders WHERE tenant_id = ?::uuid AND copy_to IS NOT NULL",
+                Integer.class, tenant.toString())).isZero();
+        // A copy address needs a verified domain.
+        postJson(post("/api/v1/mail/domain"), tenant, Map.of("domain", domain)).andExpect(status().isCreated());
+        postJson(put("/api/v1/mail/sender"), tenant, Map.of("localPart", "sam", "displayName", "Sam", "copyTo", "sam@" + domain))
+                .andExpect(status().isBadRequest());
+        postJson(put("/api/v1/mail/sender"), tenant, Map.of("localPart", "sam", "displayName", "Sam")).andExpect(status().isOk());
+    }
+
+    @Test
+    void theWaitingSummaryAndShortlistLinksRespectTheHold() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        UUID person = UUID.randomUUID();
+        String app = call(postJson(post("/api/v1/applications"), tenant, new CreateApplicationRequest(job, person, null, null))).get("id").asText();
+        String sub = call(postJson(post("/api/v1/submittals"), tenant, Map.of("applicationId", app, "clientId", client.toString()))).get("id").asText();
+        String replyTo = header(send(tenant, sub, person.toString()).text(), "Reply-To");
+        postJson(post("/api/v1/submittals/shortlists"), tenant, Map.of("jobId", job.toString(), "clientId", client.toString(),
+                "contactName", "Dana", "items", List.of(Map.of("submittalId", sub, "displayName", "Sam L.")))).andExpect(status().isCreated());
+        assertThat(call(mvc.perform(as(get("/api/v1/submittals/shortlists"), tenant))).get(0).get("replyWaiting").asBoolean()).isFalse();
+        JsonNode before = call(mvc.perform(as(get("/api/v1/mail/waiting"), tenant)).andExpect(status().isOk()));
+        assertThat(before.get("repliesWaiting").asInt()).isZero();
+
+        inbound(reply(replyTo, "Let me check with the team.", true)).andExpect(status().isOk());
+        JsonNode after = call(mvc.perform(as(get("/api/v1/mail/waiting"), tenant)));
+        assertThat(after.get("repliesWaiting").asInt()).isEqualTo(1);
+        assertThat(after.get("submittalIds").toString()).contains(sub);
+        JsonNode link = call(mvc.perform(as(get("/api/v1/submittals/shortlists"), tenant))).get(0);
+        assertThat(link.get("replyWaiting").asBoolean()).isTrue();
+        assertThat(link.get("quiet").asBoolean()).isFalse();
+    }
+
+    @Test
+    void erasureAlsoRemovesUnmatchedMailThatNamesThePerson() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        UUID person = UUID.randomUUID();
+        Map<String, Object> byName = reply("decisions@reply." + domain, "Forwarding: JOSE O'BRIEN looks good to us", true);
+        Map<String, Object> byEmail = reply("decisions@reply." + domain, "See below", true);
+        byEmail.put("fromAddress", "jose.obrien@personal-mail.example");
+        Map<String, Object> other = reply("decisions@reply." + domain, "About Sam Lee instead", true);
+        Map<String, Object> attachment = reply("decisions@reply." + domain, "CV attached", true);
+        attachment.put("attachments", List.of(Map.of("filename", "José_O’Brien_CV.pdf", "contentType", "application/pdf", "size", 10)));
+        for (Map<String, Object> m : List.of(byName, byEmail, other, attachment)) inbound(m).andExpect(status().isOk());
+
+        erasure.erase(tenant, person, new CandidateErasureService.Fingerprints(
+                com.jobocate.platform.privacy.NameFold.nameFingerprint(tenant, "José O’Brien"),
+                com.jobocate.platform.privacy.NameFold.words("José O’Brien").size(),
+                com.jobocate.platform.privacy.NameFold.emailFingerprint(tenant, "Jose.OBrien@personal-mail.example")));
+        List<String> left = db.queryForList("SELECT body_text FROM mail_messages WHERE tenant_id = ?::uuid AND direction = 'INBOUND'",
+                String.class, tenant.toString());
+        assertThat(left).containsExactly("About Sam Lee instead");
+        assertThat(db.queryForObject(
+                "SELECT count(*) FROM ai_artifacts WHERE tenant_id = ?::uuid AND kind = 'CLIENT_REPLY_DECISION'", Integer.class,
+                tenant.toString())).isEqualTo(1);
+    }
+
+    @Test
+    void rotatingTheMailKeyResealsWithoutReRegistering() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        send(tenant, s[0], s[1]);
+        String oldKey = "dGVzdC1vbmx5LW1haWwta2V5LTMyLWJ5dGVzLWxvbmchIQ==";
+        String newKey = java.util.Base64.getEncoder().encodeToString("a-new-test-only-mail-key-32-bytes!!".getBytes(StandardCharsets.US_ASCII));
+        MailSettings rotated = new MailSettings(newKey, "mx.insyght-test.net", "include:_spf.relay-test.net", "insyght.app", "",
+                "insyght", oldKey);
+        MailKeyRotation.Result r = new MailKeyRotation(named, rotated, false).reseal();
+        assertThat(r.resealed()).isGreaterThanOrEqualTo(2);
+        String dkim = db.queryForObject("SELECT dkim_private_key_enc FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class,
+                tenant.toString());
+        String id = db.queryForObject("SELECT id::text FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class, tenant.toString());
+        // The new key alone now opens it; the old key alone does not.
+        byte[] fresh = java.util.Base64.getDecoder().decode(newKey);
+        assertThat(new SecretBox(fresh, MailDomainService.PURPOSE).open(dkim, tenant + "|" + id)).isNotEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new SecretBox(java.util.Base64.getDecoder().decode(oldKey),
+                MailDomainService.PURPOSE).open(dkim, tenant + "|" + id)).isInstanceOf(java.security.GeneralSecurityException.class);
+        // Running it again changes nothing.
+        assertThat(new MailKeyRotation(named, rotated, false).reseal().resealed()).isZero();
+        // Put this firm back on the test key so the shared context keeps working for it.
+        new MailKeyRotation(named, new MailSettings(oldKey, "mx.insyght-test.net", "include:_spf.relay-test.net", "insyght.app", "",
+                "insyght", newKey), false).reseal();
+    }
 }

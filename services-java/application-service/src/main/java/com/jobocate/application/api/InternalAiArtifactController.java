@@ -58,6 +58,18 @@ public class InternalAiArtifactController {
                                         correlationId))));
     }
 
+    /** IATS-273: what the worker classifies for a client reply; never sent in the event. */
+    @org.springframework.web.bind.annotation.GetMapping("/{id}/inputs")
+    public ResponseEntity<java.util.Map<String, Object>> inputs(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Jobocate-Tenant-Id") UUID tenantId,
+            @RequestHeader(value = "Authorization", required = false) String auth) {
+        if (!authorized(auth)) {
+            return ResponseEntity.status(401).build();
+        }
+        return ResponseEntity.ok(java.util.Map.of("inputs", service.workerInputs(tenantId, id)));
+    }
+
     @PostMapping("/{id}/failure")
     public ResponseEntity<ArtifactResponse> recordFailure(
             @PathVariable("id") UUID id,

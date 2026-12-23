@@ -54,6 +54,7 @@ public class SubmittalMailService {
     static final int MAX_NAME = 120;
     static final String NO_REPLY = "no-reply";
     static final String BOUNCES = "bounces";
+    static final String THREAD_TOKEN = "mail-thread-token";
 
     private final NamedParameterJdbcTemplate jdbc;
     private final MailSettings settings;
@@ -106,7 +107,7 @@ public class SubmittalMailService {
     private record Prepared(
             UUID tenant, UUID user, SubmittalEntity submittal, MailDomainService.Signing signing,
             MailSenderService.Sender sender, String to, String toName, String subject, String body,
-            ResumeFiles.ResumeFile cv, String cvHash) {}
+            ResumeFiles.ResumeFile cv, String cvHash, String copyTo) {}
 
     @Transactional(readOnly = true)
     public Preview preview(UUID submittalId, MailRequest r, UUID user) {
@@ -115,7 +116,7 @@ public class SubmittalMailService {
         return new Preview(
                 from(p), p.to(), "s-…@" + p.signing().replyHost() + " (made when you send)", p.subject(), p.body(),
                 p.cv() == null ? null : new AttachmentInfo(p.cv().filename(), p.cv().content().length),
-                p.sender().copyTo(), approval(p, expires));
+                p.copyTo(), approval(p, expires));
     }
 
     @Transactional
@@ -256,7 +257,10 @@ public class SubmittalMailService {
             cv = new ResumeFiles.ResumeFile(safeFilename(cv.filename()), safeType(cv.contentType()), cv.content());
             cvHash = HexFormat.of().formatHex(sha256(cv.content()));
         }
-        return new Prepared(tenant, user, s, signing, sender, to, toName, subject, body, cv, cvHash);
+        // The copy goes only to the agency's own mailbox on the domain verified now, never a stale one.
+        String copyTo = sender.copyTo() != null && DomainNames.onDomain(sender.copyTo(), signing.domain())
+                && !DomainNames.onDomain(sender.copyTo(), signing.replyHost()) ? sender.copyTo() : null;
+        return new Prepared(tenant, user, s, signing, sender, to, toName, subject, body, cv, cvHash, copyTo);
     }
 
     private String approval(Prepared p, long expires) {
@@ -289,6 +293,7 @@ public class SubmittalMailService {
             m.init(new SecretKeySpec(derive.doFinal("submittal-mail-approval".getBytes(StandardCharsets.UTF_8)), "HmacSHA256"));
             for (String part : List.of(p.tenant().toString(), p.user().toString(), p.submittal().getId().toString(), p.to(),
                     String.valueOf(p.toName()), p.subject(), p.body(), p.cvHash(), String.valueOf(p.sender().address()),
+                    String.valueOf(p.copyTo()),
                     String.valueOf(expires))) {
                 byte[] b = part.getBytes(StandardCharsets.UTF_8);
                 m.update(java.nio.ByteBuffer.allocate(4).putInt(b.length).array());
@@ -302,7 +307,7 @@ public class SubmittalMailService {
 
     /** The recruiter's own mailbox gets a no-reply copy: no Reply-To, and From an address that refuses mail. */
     private void copy(Prepared p, String originalId) {
-        if (p.sender().copyTo() == null) return;
+        if (p.copyTo() == null) return;
         String link = settings.appUrl().isBlank() ? "" : "\r\nReply in Insyght: " + settings.appUrl() + "/recruiter/submittals/replies\r\n";
         String text = "This is your copy of the email Insyght sent to " + p.to() + ". The client's reply comes to Insyght;"
                 + " please answer it there, not from this copy." + link + "\r\n-----\r\n" + p.body()
@@ -310,10 +315,10 @@ public class SubmittalMailService {
         String id = messageId(p.signing());
         try {
             byte[] raw = MailComposer.compose(new MailComposer.Outgoing(
-                    NO_REPLY + "@" + p.signing().replyHost(), "Insyght copy", p.sender().copyTo(), p.sender().displayName(),
+                    NO_REPLY + "@" + p.signing().replyHost(), "Insyght copy", p.copyTo(), p.sender().displayName(),
                     null, "Copy: " + p.subject(), text, id, null, List.of(),
                     orderedHeaders("Auto-Submitted", "auto-generated", "X-Auto-Response-Suppress", "All"), null));
-            deliver(p.signing(), raw, List.of(p.sender().copyTo()), null);
+            deliver(p.signing(), raw, List.of(p.copyTo()), null);
         } catch (RuntimeException e) {
             // The client already has the submittal; a missing copy is logged, not a failed send.
             log.warn("no-reply copy for {} was not sent: {}", originalId, e.getClass().getSimpleName());
@@ -345,7 +350,7 @@ public class SubmittalMailService {
     }
 
     private SecretBox box() {
-        return new SecretBox(settings.key(), "mail-thread-token");
+        return settings.box(THREAD_TOKEN);
     }
 
     private String from(Prepared p) {

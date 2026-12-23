@@ -46,6 +46,7 @@ public class AiArtifactController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestHeader(value = "X-Jobocate-User-Id", required = false) UUID actorUserId,
             @RequestHeader(value = "X-Correlation-Id", required = false) UUID correlationId) {
+        if (hidden(body.kind(), body.subjectEntityType())) throw notFound();
         AiArtifactEntity created =
                 service.request(
                         new RequestArtifactCommand(
@@ -69,12 +70,12 @@ public class AiArtifactController {
     @GetMapping("/review-queue")
     public List<ArtifactResponse> reviewQueue(
             @RequestParam(value = "limit", defaultValue = "50") int limit) {
-        return service.listReviewQueue(limit).stream().map(ArtifactResponse::from).toList();
+        return service.listReviewQueue(limit).stream().filter(a -> !hidden(a)).map(ArtifactResponse::from).toList();
     }
 
     @GetMapping("/{id}")
     public ArtifactResponse get(@PathVariable("id") UUID id) {
-        return ArtifactResponse.from(service.get(id));
+        return ArtifactResponse.from(visible(id));
     }
 
     @GetMapping
@@ -86,14 +87,15 @@ public class AiArtifactController {
             @RequestParam(value = "limit", defaultValue = "50") int limit) {
         if (subjectType != null && subjectId != null) {
             return service.listForSubject(subjectType, subjectId, limit).stream()
+                    .filter(a -> !hidden(a))
                     .map(ArtifactResponse::from)
                     .toList();
         }
         if (mineForUser != null) {
-            return service.listMine(mineForUser, limit).stream().map(ArtifactResponse::from).toList();
+            return service.listMine(mineForUser, limit).stream().filter(a -> !hidden(a)).map(ArtifactResponse::from).toList();
         }
         if (kind != null) {
-            return service.listByKind(kind, limit).stream().map(ArtifactResponse::from).toList();
+            return service.listByKind(kind, limit).stream().filter(a -> !hidden(a)).map(ArtifactResponse::from).toList();
         }
         return List.of();
     }
@@ -103,6 +105,7 @@ public class AiArtifactController {
             @PathVariable("id") UUID id,
             @RequestHeader(value = "X-Jobocate-User-Id", required = false) UUID actorUserId,
             @RequestHeader(value = "X-Correlation-Id", required = false) UUID correlationId) {
+        visible(id);
         return ArtifactResponse.from(service.approve(id, actorUserId, correlationId));
     }
 
@@ -112,6 +115,7 @@ public class AiArtifactController {
             @RequestBody(required = false) RejectRequest body,
             @RequestHeader(value = "X-Jobocate-User-Id", required = false) UUID actorUserId,
             @RequestHeader(value = "X-Correlation-Id", required = false) UUID correlationId) {
+        visible(id);
         String reason = body == null ? null : body.reason();
         return ArtifactResponse.from(service.reject(id, reason, actorUserId, correlationId));
     }
@@ -121,7 +125,32 @@ public class AiArtifactController {
             @PathVariable("id") UUID id,
             @RequestHeader(value = "X-Jobocate-User-Id", required = false) UUID actorUserId,
             @RequestHeader(value = "X-Correlation-Id", required = false) UUID correlationId) {
+        visible(id);
         return ArtifactResponse.from(service.archive(id, actorUserId, correlationId));
+    }
+
+    /**
+     * IATS-273: a client reply's proposed decision lives behind the Replies API only (InboundMailService),
+     * so this API neither shows nor changes it: not found, as if it were another firm's.
+     */
+    static boolean hidden(AiArtifactKind kind, AiArtifactSubjectType subject) {
+        return kind == AiArtifactKind.CLIENT_REPLY_DECISION || subject == AiArtifactSubjectType.INBOUND_MAIL;
+    }
+
+    private static boolean hidden(AiArtifactEntity a) {
+        return hidden(a.getKind(), a.getSubjectEntityType());
+    }
+
+    private AiArtifactEntity visible(UUID id) {
+        AiArtifactEntity a = service.get(id);
+        if (hidden(a)) throw notFound();
+        return a;
+    }
+
+    private static com.jobocate.application.domain.ApplicationException notFound() {
+        return new com.jobocate.application.domain.ApplicationException(
+                com.jobocate.application.domain.ApplicationErrorCodes.AI_ARTIFACT_NOT_FOUND, HttpStatus.NOT_FOUND,
+                "AI artifact not found");
     }
 
     public record RequestArtifactRequest(

@@ -63,19 +63,43 @@ DKIM signature breaks. Locally, `docker compose` runs Mailpit on 1025 (SMTP) and
 - **An agency's DKIM key:** remove the domain and register it again. A new selector
   (`insyghtYYYYMM`) and key are made; the agency publishes the new DKIM record, keeps the old one for a
   week so mail in flight still verifies, then deletes it. Verify again before sending.
-- **`JOBOCATE_MAIL_KEY`:** there is no re-encryption yet. Rotating it makes stored DKIM keys and thread
-  tokens unreadable: every agency must register again, and replies to old threads land in the review
-  list. Plan it as a maintenance window.
+- **`JOBOCATE_MAIL_KEY`:** no agency has to register again. Every sealed value carries the id of the
+  key that sealed it.
+  1. Generate a new key (`openssl rand -base64 32`). Set it as `JOBOCATE_MAIL_KEY` and move the old one
+     to `JOBOCATE_MAIL_KEY_PREVIOUS`. Deploy: old values still open, new ones use the new key.
+  2. Reseal once: start one instance with `JOBOCATE_MAIL_RESEAL_ON_START=true`, or call
+     `POST /internal/v1/inbound-mail/reseal` with the internal token. It reports how many values it
+     resealed and how many neither key could open (those are left untouched; investigate before
+     going on). Running it twice is harmless.
+  3. Remove `JOBOCATE_MAIL_KEY_PREVIOUS` and redeploy. Send approvals in flight (15 minutes) fail
+     and are previewed again.
+
+## Real client addresses behind a load balancer
+
+Rate limits and logs need the client's own address. Either use a load balancer that preserves the
+source IP (for example a network load balancer in pass-through mode), or enable the PROXY protocol
+(v1 or v2) on the balancer and set `INBOUND_TRUSTED_PROXY_CIDRS` to the balancer's addresses. With it
+set, a balancer connection without a valid header is closed, and a PROXY header from anywhere else is
+refused. Limits: `INBOUND_MAX_CONN_PER_IP`, `INBOUND_CONN_PER_MINUTE`, `INBOUND_MSG_PER_HOUR`,
+`INBOUND_MAX_CONNECTIONS`, and the IPv6 /56 and /48 factors (see the service README).
 
 ## Privacy and the data processing note
 
 - Message bodies, subjects, names, addresses and quoted sentences are purged after 90 days
   (`JOBOCATE_MAIL_RETENTION_DAYS`) by a nightly job; routing, dates and the decision stay for the
-  capture audit. The AI proposals, which hold the body, are deleted with them.
+  capture audit. The AI proposals, which hold the body, are deleted with them, with their outbox rows.
 - Erasing a candidate deletes their threads, every message and logged call on their submittals, and
-  the proposals read from them. Mail that never matched a submittal (forwarding or review inbox) is
-  not linked to a person; it is purged on the 90-day schedule.
+  the proposals read from them, with their outbox rows.
 - Attachments on replies are never stored: only their names, types and sizes.
+- A reply's text is never put in an event. The AI worker fetches it from a tenant-scoped internal
+  API while the proposal is pending (V40 cleared any older outbox rows). Kafka retention on
+  `jobocate.ai.artifact.events` should still be set to 7 days or less: events written before V40
+  carried the text, and purge and erasure delete outbox rows but cannot reach copies already on a
+  broker.
+- Erasure also removes unmatched mail (forwarding and review inboxes) that names the person: their
+  address in a header or the text, or their full name (folded as on initials-only shortlists) in the
+  text, subject, sender name or an attachment name. candidate-service sends only salted fingerprints
+  of the name and address in `candidate.erased`, never the values.
 - For the DPA: Insyght processes client contacts' email addresses and message text as processor for
   the agency, to deliver submittals and record decisions. Sub-processors are the SMTP relay and the AI
   model provider used for proposals (see the AI worker's model routing). Each proposal is reviewed by

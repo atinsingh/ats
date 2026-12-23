@@ -87,6 +87,8 @@ application-service:
 - `JOBOCATE_MAIL_KEY` — 32 or more random bytes, base64 (`openssl rand -base64 32`). Encrypts each
   agency's DKIM private key and the thread tokens, and signs send approvals. Changing it makes every
   stored DKIM key unreadable, so every agency must register again (secret).
+- `JOBOCATE_MAIL_KEY_PREVIOUS` — during a rotation only: the old key, to open values not yet resealed (secret).
+- `JOBOCATE_MAIL_RESEAL_ON_START` — `true` reseals every DKIM key and thread token with the current key at start-up.
 - `JOBOCATE_MAIL_INBOUND_HOST` — the MX host agencies point `reply.<domain>` at, e.g. `mx.insyght.app`.
 - `JOBOCATE_MAIL_SPF` — the SPF mechanism for the relay, e.g. `include:_spf.relay.example` or
   `ip4:203.0.113.10`. Shown to agencies and checked on verify.
@@ -113,6 +115,10 @@ inbound-mail-service (Go):
   `HTTP_ADDR` (`:8097`, health).
 - `APPLICATION_SERVICE_INTERNAL_URL`, `JOBOCATE_INTERNAL_TOKEN` — required; it refuses to start without them.
 - `INBOUND_MAX_BYTES` (15728640), `INBOUND_MAX_RECIPIENTS` (20), `INBOUND_LOOKUP_CACHE_TTL` (5m).
+- Limits: `INBOUND_MAX_CONN_PER_IP` (10), `INBOUND_CONN_PER_MINUTE` (60), `INBOUND_MSG_PER_HOUR` (200),
+  `INBOUND_MAX_CONNECTIONS` (1000), `INBOUND_IPV6_56_FACTOR` (4), `INBOUND_IPV6_48_FACTOR` (16).
+- `INBOUND_TRUSTED_PROXY_CIDRS` — load balancers allowed to send a PROXY header (empty = PROXY off);
+  `INBOUND_PROXY_HEADER_TIMEOUT` (5s).
 - `INBOUND_TLS_CERT_FILE`, `INBOUND_TLS_KEY_FILE` — optional STARTTLS (both or neither).
 - `LOG_LEVEL`.
 

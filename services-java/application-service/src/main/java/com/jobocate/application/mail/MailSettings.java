@@ -19,6 +19,7 @@ public class MailSettings {
     private static final Logger log = LoggerFactory.getLogger(MailSettings.class);
 
     private final byte[] key;
+    private final byte[] previousKey;
     private final String inboundHost;
     private final String spfMechanism;
     private final List<String> platformDomains;
@@ -31,7 +32,8 @@ public class MailSettings {
             @Value("${jobocate.mail.spf:}") String spfMechanism,
             @Value("${jobocate.mail.platform-domains:insyght.app,jobocate.com}") String platformDomains,
             @Value("${jobocate.mail.app-url:}") String appUrl,
-            @Value("${jobocate.mail.dkim-selector-prefix:insyght}") String selectorPrefix) {
+            @Value("${jobocate.mail.dkim-selector-prefix:insyght}") String selectorPrefix,
+            @Value("${jobocate.mail.key-previous:}") String previousKey) {
         byte[] k = null;
         if (key != null && !key.isBlank()) {
             try {
@@ -45,6 +47,19 @@ public class MailSettings {
             }
         }
         this.key = k;
+        byte[] prev = null;
+        if (previousKey != null && !previousKey.isBlank()) {
+            try {
+                prev = Base64.getDecoder().decode(previousKey.trim());
+            } catch (IllegalArgumentException e) {
+                prev = null;
+            }
+            if (prev == null || prev.length < 32) {
+                log.error("JOBOCATE_MAIL_KEY_PREVIOUS is not 32+ bytes of base64; values sealed with it cannot be opened.");
+                prev = null;
+            }
+        }
+        this.previousKey = prev;
         this.inboundHost = inboundHost == null ? "" : inboundHost.trim().toLowerCase();
         this.spfMechanism = spfMechanism == null ? "" : spfMechanism.trim();
         this.platformDomains = Arrays.stream(platformDomains.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
@@ -61,6 +76,11 @@ public class MailSettings {
 
     byte[] key() {
         return key.clone();
+    }
+
+    /** The envelope for one purpose: seals with the current key, opens with the current or previous one. */
+    SecretBox box(String purpose) {
+        return new SecretBox(key, previousKey, purpose);
     }
 
     public String inboundHost() {

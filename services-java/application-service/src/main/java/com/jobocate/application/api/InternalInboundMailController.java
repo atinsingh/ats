@@ -20,9 +20,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class InternalInboundMailController {
 
     private final InboundMailService inbound;
+    private final com.jobocate.application.mail.MailKeyRotation rotation;
 
-    public InternalInboundMailController(InboundMailService inbound) {
+    public InternalInboundMailController(InboundMailService inbound, com.jobocate.application.mail.MailKeyRotation rotation) {
         this.inbound = inbound;
+        this.rotation = rotation;
+    }
+
+    /** One-off after rotating JOBOCATE_MAIL_KEY: reseal every DKIM key and thread token (runbook). */
+    @PostMapping("/reseal")
+    public com.jobocate.application.mail.MailKeyRotation.Result reseal() {
+        return rotation.reseal();
     }
 
     public record RecipientRequest(String address) {}

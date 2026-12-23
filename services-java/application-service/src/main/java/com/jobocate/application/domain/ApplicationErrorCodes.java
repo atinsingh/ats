@@ -52,6 +52,8 @@ public final class ApplicationErrorCodes {
     public static final String AI_ARTIFACT_NOT_FOUND = "AI_ARTIFACT_NOT_FOUND";
     public static final String AI_ARTIFACT_INVALID_STATE = "AI_ARTIFACT_INVALID_STATE";
     public static final String AI_ARTIFACT_NOT_REVIEWABLE = "AI_ARTIFACT_NOT_REVIEWABLE";
+    /** IATS-273: the worker asked for inputs of an artifact that is no longer waiting for it. */
+    public static final String AI_ARTIFACT_NOT_PENDING = "AI_ARTIFACT_NOT_PENDING";
 
     public static final String BACKGROUND_CHECK_NOT_FOUND = "BACKGROUND_CHECK_NOT_FOUND";
     public static final String BACKGROUND_CHECK_DUPLICATE = "BACKGROUND_CHECK_DUPLICATE";

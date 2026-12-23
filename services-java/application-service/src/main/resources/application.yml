@@ -94,6 +94,9 @@ jobocate:
   # the secret store; it encrypts DKIM private keys and thread tokens and signs send approvals.
   mail:
     key: ${JOBOCATE_MAIL_KEY:}
+    # Rotation: the old key, only to open values not yet resealed (MailKeyRotation).
+    key-previous: ${JOBOCATE_MAIL_KEY_PREVIOUS:}
+    reseal-on-start: ${JOBOCATE_MAIL_RESEAL_ON_START:false}
     inbound-host: ${JOBOCATE_MAIL_INBOUND_HOST:}
     spf: ${JOBOCATE_MAIL_SPF:}
     platform-domains: ${JOBOCATE_MAIL_PLATFORM_DOMAINS:insyght.app,jobocate.com}

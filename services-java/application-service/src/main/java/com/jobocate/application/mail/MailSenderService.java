@@ -72,6 +72,9 @@ public class MailSenderService {
         }
         String copy = null;
         if (copyTo != null && !copyTo.isBlank()) {
+            if (!"VERIFIED".equals(domain.status())) {
+                throw MailErrors.invalid("Verify your sending domain before adding a copy address");
+            }
             copy = DomainNames.address(copyTo);
             if (copy == null) throw MailErrors.invalid("The copy address is not an email address");
             if (!DomainNames.onDomain(copy, domain.domain()) || DomainNames.onDomain(copy, domain.replyHost())) {

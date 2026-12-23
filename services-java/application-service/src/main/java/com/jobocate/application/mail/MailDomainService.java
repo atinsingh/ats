@@ -164,6 +164,9 @@ public class MailDomainService {
         Optional<Row> r = row(tenant);
         if (r.isEmpty()) return;
         jdbc.update("DELETE FROM agency_mail_domains WHERE tenant_id = :t", new MapSqlParameterSource("t", tenant));
+        // A copy address was checked against this domain; it is not valid for the next one.
+        jdbc.update("UPDATE agency_mail_senders SET copy_to = NULL, updated_at = now() WHERE tenant_id = :t",
+                new MapSqlParameterSource("t", tenant));
         audit.record(tenant, "mail_domain.removed", "mail_domain", r.get().id(), Map.of("domain", r.get().domain()));
     }
 
@@ -233,7 +236,7 @@ public class MailDomainService {
     }
 
     private SecretBox box() {
-        return new SecretBox(settings.key(), PURPOSE);
+        return settings.box(PURPOSE);
     }
 
     private static String bind(UUID tenant, UUID id) {

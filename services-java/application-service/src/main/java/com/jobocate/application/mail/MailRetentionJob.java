@@ -47,6 +47,12 @@ public class MailRetentionJob {
                 """, p);
         jdbc.update("UPDATE mail_threads SET subject = NULL, client_name = NULL WHERE last_outbound_at < :c AND subject IS NOT NULL", p);
         jdbc.update("UPDATE submittal_decisions SET note = NULL WHERE captured_at < :c AND note IS NOT NULL", p);
+        // Their outbox rows first (older ones may still hold the text from before V40), then the proposals.
+        jdbc.update(
+                """
+                DELETE FROM application_event_outbox WHERE aggregate_type = 'AiArtifact' AND aggregate_id IN
+                  (SELECT id FROM ai_artifacts WHERE kind = 'CLIENT_REPLY_DECISION' AND created_at < :c)
+                """, p);
         jdbc.update("DELETE FROM ai_artifacts WHERE kind = 'CLIENT_REPLY_DECISION' AND created_at < :c", p);
         if (messages > 0) log.info("mail retention purged {} message bodies older than {}", messages, cutoff);
         return messages;

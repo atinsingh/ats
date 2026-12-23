@@ -28,8 +28,18 @@ public class CandidateErasureService {
 
     public record Result(int applicationsDeleted, int applicationsKeptForPlacement) {}
 
+    /** IATS-273: salted fingerprints of the person's folded name and email from candidate.erased. */
+    public record Fingerprints(String name, int nameWords, String email) {
+        static final Fingerprints NONE = new Fingerprints(null, 0, null);
+    }
+
     @Transactional
     public Result erase(UUID tenantId, UUID candidateId) {
+        return erase(tenantId, candidateId, Fingerprints.NONE);
+    }
+
+    @Transactional
+    public Result erase(UUID tenantId, UUID candidateId, Fingerprints fingerprints) {
         MapSqlParameterSource p = new MapSqlParameterSource("t", tenantId).addValue("c", candidateId);
         List<UUID> all = jdbc.queryForList(
                 "SELECT id FROM applications WHERE tenant_id = :t AND candidate_profile_id = :c FOR UPDATE", p, UUID.class);
@@ -94,6 +104,12 @@ public class CandidateErasureService {
         String theirs = "SELECT id FROM submittals WHERE tenant_id = :t AND candidate_profile_id = :c";
         for (String sql : List.of(
                 """
+                DELETE FROM application_event_outbox WHERE tenant_id = :t AND aggregate_type = 'AiArtifact' AND aggregate_id IN
+                  (SELECT a.id FROM ai_artifacts a WHERE a.tenant_id = :t AND a.subject_entity_type = 'INBOUND_MAIL'
+                     AND a.subject_entity_id IN (SELECT m.id FROM mail_messages m WHERE m.tenant_id = :t AND (m.submittal_id IN (%1$s)
+                     OR m.thread_id IN (SELECT th.id FROM mail_threads th WHERE th.tenant_id = :t AND th.submittal_id IN (%1$s)))))
+                """.formatted(theirs),
+                """
                 DELETE FROM ai_artifacts WHERE tenant_id = :t AND subject_entity_type = 'INBOUND_MAIL' AND subject_entity_id IN
                   (SELECT m.id FROM mail_messages m WHERE m.tenant_id = :t AND (m.submittal_id IN (%1$s)
                      OR m.thread_id IN (SELECT th.id FROM mail_threads th WHERE th.tenant_id = :t AND th.submittal_id IN (%1$s))))
@@ -140,8 +156,65 @@ public class CandidateErasureService {
                     k);
         }
 
-        log.info("candidate erased tenant={} candidate={} applicationsDeleted={} keptForPlacement={}",
-                tenantId, candidateId, gone.size(), placed.size());
+        int unmatched = eraseUnmatchedMail(tenantId, fingerprints == null ? Fingerprints.NONE : fingerprints);
+
+        log.info("candidate erased tenant={} candidate={} applicationsDeleted={} keptForPlacement={} unmatchedMail={}",
+                tenantId, candidateId, gone.size(), placed.size(), unmatched);
         return new Result(gone.size(), placed.size());
+    }
+
+    private static final java.util.regex.Pattern ADDRESS = java.util.regex.Pattern.compile("[\\w.!#$%&'*+/=?^`{|}~-]+@[\\w-]+(?:\\.[\\w-]+)+");
+
+    /**
+     * IATS-273: mail no submittal claimed (forwarding and review inboxes) that names the person: their
+     * address in a header or the text, or their full name, folded the same way as the shortlist mask,
+     * in the text, subject, sender name or an attachment name. Matched only on fingerprints from the
+     * event, in this tenant; the proposals read from that mail and their outbox rows go too.
+     */
+    int eraseUnmatchedMail(UUID tenantId, Fingerprints fp) {
+        if (fp.name() == null && fp.email() == null) return 0;
+        List<java.util.Map<String, Object>> rows = jdbc.queryForList(
+                """
+                SELECT id, from_address, from_name, to_addresses, subject, body_text, attachments::text AS attachments
+                  FROM mail_messages WHERE tenant_id = :t AND submittal_id IS NULL AND thread_id IS NULL AND route <> 'CALL'
+                """, new MapSqlParameterSource("t", tenantId));
+        List<UUID> hit = new java.util.ArrayList<>();
+        for (java.util.Map<String, Object> r : rows) {
+            StringBuilder all = new StringBuilder();
+            for (String k : List.of("from_address", "from_name", "to_addresses", "subject", "body_text", "attachments")) {
+                Object v = r.get(k);
+                if (v != null) all.append(v).append('\n');
+            }
+            if (names(tenantId, all.toString(), fp)) hit.add((UUID) r.get("id"));
+        }
+        if (hit.isEmpty()) return 0;
+        MapSqlParameterSource m = new MapSqlParameterSource("t", tenantId).addValue("m", hit);
+        List<UUID> artifacts = jdbc.queryForList(
+                "SELECT id FROM ai_artifacts WHERE tenant_id = :t AND subject_entity_type = 'INBOUND_MAIL' AND subject_entity_id IN (:m)",
+                m, UUID.class);
+        if (!artifacts.isEmpty()) {
+            MapSqlParameterSource a = new MapSqlParameterSource("t", tenantId).addValue("a", artifacts);
+            jdbc.update("DELETE FROM application_event_outbox WHERE tenant_id = :t AND aggregate_type = 'AiArtifact' AND aggregate_id IN (:a)", a);
+            jdbc.update("DELETE FROM ai_artifacts WHERE tenant_id = :t AND id IN (:a)", a);
+        }
+        return jdbc.update("DELETE FROM mail_messages WHERE tenant_id = :t AND id IN (:m)", m);
+    }
+
+    static boolean names(UUID tenant, String text, Fingerprints fp) {
+        if (fp.email() != null) {
+            java.util.regex.Matcher a = ADDRESS.matcher(text);
+            while (a.find()) {
+                if (fp.email().equals(com.jobocate.platform.privacy.NameFold.emailFingerprint(tenant, a.group()))) return true;
+            }
+        }
+        if (fp.name() != null && fp.nameWords() > 0) {
+            List<String> words = com.jobocate.platform.privacy.NameFold.words(text);
+            for (int i = 0; i + fp.nameWords() <= words.size(); i++) {
+                if (fp.name().equals(com.jobocate.platform.privacy.NameFold.wordsFingerprint(tenant, words.subList(i, i + fp.nameWords())))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

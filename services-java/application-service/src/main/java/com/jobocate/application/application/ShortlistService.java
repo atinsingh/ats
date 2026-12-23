@@ -98,6 +98,7 @@ public class ShortlistService {
     private final CandidateNames candidateNames;
     private final FirmNames firmNames;
     private final SubmittalDecisions decisions;
+    private final ReplyHolds holds;
 
     public ShortlistService(
             NamedParameterJdbcTemplate jdbc,
@@ -108,7 +109,8 @@ public class ShortlistService {
             CandidateUpdateService candidateUpdates,
             CandidateNames candidateNames,
             FirmNames firmNames,
-            SubmittalDecisions decisions) {
+            SubmittalDecisions decisions,
+            ReplyHolds holds) {
         this.jdbc = jdbc;
         this.submittals = submittals;
         this.submittalRows = submittalRows;
@@ -118,6 +120,7 @@ public class ShortlistService {
         this.candidateNames = candidateNames;
         this.firmNames = firmNames;
         this.decisions = decisions;
+        this.holds = holds;
     }
 
     public record Item(UUID submittalId, String displayName, String summary) {}
@@ -143,7 +146,9 @@ public class ShortlistService {
             UUID id, UUID jobId, UUID clientId, String contactName, Instant createdAt, Instant expiresAt,
             boolean open, Instant firstViewedAt, Instant lastResponseAt, int people, int waiting, boolean quiet,
             Instant replyBy, String replyByZone, Instant lastRemindedAt, NameDisplay nameDisplay,
-            List<String> waitingNames, List<UUID> waitingSubmittalIds) {}
+            List<String> waitingNames, List<UUID> waitingSubmittalIds,
+            /** IATS-273: a reply, call or decision is waiting on someone on this link: no chase or reminder. */
+            boolean replyWaiting) {}
 
     public record ClientItem(UUID submittalId, String name, String summary, String status, boolean canAnswer) {}
 
@@ -270,7 +275,7 @@ public class ShortlistService {
     public List<LinkSummary> list(UUID jobId) {
         UUID tenant = TenantContext.requireTenant();
         Instant now = Instant.now();
-        return jdbc.query(
+        List<LinkSummary> rows = jdbc.query(
                 """
                 SELECT l.id, l.job_id, l.client_id, l.contact_name, l.created_at, l.expires_at, l.revoked_at,
                        l.first_viewed_at, l.last_response_at, l.reply_by, l.reply_by_zone, l.last_reminded_at, l.name_display,
@@ -303,8 +308,15 @@ public class ShortlistService {
                             open, instant(rs.getTimestamp("first_viewed_at")), instant(rs.getTimestamp("last_response_at")),
                             rs.getInt("people"), waiting, open && waiting > 0 && now.isAfter(replyBy),
                             replyBy, rs.getString("reply_by_zone"), instant(rs.getTimestamp("last_reminded_at")), display,
-                            names, ids);
+                            names, ids, false);
                 });
+        java.util.Set<UUID> held = holds.waiting(tenant, rows.stream().flatMap(l -> l.waitingSubmittalIds().stream()).toList());
+        return rows.stream().map(l -> {
+            boolean waiting = l.waitingSubmittalIds().stream().anyMatch(held::contains);
+            return new LinkSummary(l.id(), l.jobId(), l.clientId(), l.contactName(), l.createdAt(), l.expiresAt(), l.open(),
+                    l.firstViewedAt(), l.lastResponseAt(), l.people(), l.waiting(), l.quiet() && !waiting, l.replyBy(),
+                    l.replyByZone(), l.lastRemindedAt(), l.nameDisplay(), l.waitingNames(), l.waitingSubmittalIds(), waiting);
+        }).toList();
     }
 
     @Transactional

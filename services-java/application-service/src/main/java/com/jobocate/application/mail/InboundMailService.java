@@ -26,7 +26,6 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,6 +80,7 @@ public class InboundMailService {
     private final SubmittalDecisions decisions;
     private final SubmittalService submittals;
     private final ObjectMapper json;
+    private final com.jobocate.application.application.ReplyHolds holds;
 
     public InboundMailService(
             NamedParameterJdbcTemplate jdbc,
@@ -90,7 +90,9 @@ public class InboundMailService {
             AiArtifactJpaRepository artifacts,
             SubmittalDecisions decisions,
             SubmittalService submittals,
-            ObjectMapper json) {
+            ObjectMapper json,
+            com.jobocate.application.application.ReplyHolds holds) {
+        this.holds = holds;
         this.jdbc = jdbc;
         this.domains = domains;
         this.senders = senders;
@@ -311,7 +313,9 @@ public class InboundMailService {
     private static final String VIEW = """
             SELECT id, thread_id, submittal_id, route, from_address, from_name, subject, body_text, at, auto_submitted, bounce,
                    auth::text AS auth, proposal_status, proposal_decision, proposal_reason, proposal_confidence, proposal_span,
-                   resolution, resolved_at
+                   resolution, resolved_at,
+                   (SELECT th.client_email FROM mail_threads th
+                     WHERE th.id = mail_messages.thread_id AND th.tenant_id = mail_messages.tenant_id) AS thread_email
               FROM mail_messages WHERE tenant_id = :t AND direction = 'INBOUND'
             """;
 
@@ -488,29 +492,26 @@ public class InboundMailService {
      */
     @Transactional(readOnly = true)
     public Set<UUID> replyWaiting(Collection<UUID> submittalIds) {
-        if (submittalIds == null || submittalIds.isEmpty()) return Set.of();
+        return holds.waiting(TenantContext.requireTenant(), submittalIds);
+    }
+
+    public record Waiting(int repliesWaiting, List<UUID> submittalIds) {}
+
+    /** For Today and My desk: replies and calls still waiting on a person, and the open submittals they hold. */
+    @Transactional(readOnly = true)
+    public Waiting waiting() {
         UUID tenant = TenantContext.requireTenant();
-        return new HashSet<>(jdbc.queryForList(
+        Integer open = jdbc.queryForObject(
                 """
-                WITH last_out AS (
-                    SELECT s.id,
-                           greatest(s.submitted_at,
-                                    (SELECT max(t.last_outbound_at) FROM mail_threads t
-                                      WHERE t.tenant_id = :t AND t.submittal_id = s.id)) AS at
-                      FROM submittals s WHERE s.tenant_id = :t AND s.id IN (:ids))
-                SELECT l.id FROM last_out l
-                 WHERE EXISTS (
-                        SELECT 1 FROM mail_messages m
-                         WHERE m.tenant_id = :t AND m.direction = 'INBOUND' AND m.resolution IS NULL
-                           AND (m.submittal_id = l.id
-                                OR (m.submittal_id IS NULL AND m.from_address IN
-                                      (SELECT t.client_email FROM mail_threads t WHERE t.tenant_id = :t AND t.submittal_id = l.id)))
-                           AND (l.at IS NULL OR m.at > l.at))
-                    OR EXISTS (
-                        SELECT 1 FROM submittal_decisions d
-                         WHERE d.tenant_id = :t AND d.submittal_id = l.id AND NOT d.wrong_match
-                           AND (l.at IS NULL OR d.captured_at > l.at))
-                """, new MapSqlParameterSource("t", tenant).addValue("ids", submittalIds), UUID.class));
+                SELECT count(*) FROM mail_messages
+                 WHERE tenant_id = :t AND direction = 'INBOUND' AND resolution IS NULL AND NOT auto_submitted AND NOT bounce
+                """, new MapSqlParameterSource("t", tenant), Integer.class);
+        List<UUID> live = jdbc.queryForList(
+                """
+                SELECT id FROM submittals WHERE tenant_id = :t AND status IN ('CLIENT_REVIEWING', 'INTERVIEW', 'OFFER')
+                 ORDER BY updated_at DESC LIMIT 1000
+                """, new MapSqlParameterSource("t", tenant), UUID.class);
+        return new Waiting(open == null ? 0 : open, List.copyOf(holds.waiting(tenant, live)));
     }
 
     /**
@@ -529,6 +530,19 @@ public class InboundMailService {
         if ("pass".equals(dmarc) || aligned) return null;
         if (DKIM_BAD.contains(dkim) || SPF_BAD.contains(spf)) return "failed";
         return "unverified";
+    }
+
+    /**
+     * A reply matched to a thread (by token or by In-Reply-To) must come from the address the
+     * submittal went to; otherwise anyone holding the token could record a decision. A different or
+     * missing address is "different_sender": full review and an acknowledgement. "failed" and
+     * "unverified" take precedence.
+     */
+    static String senderWarning(String auth, boolean onThread, String threadEmail, String fromAddress) {
+        if (auth != null || !onThread) return auth;
+        String from = DomainNames.address(fromAddress);
+        String sent = DomainNames.address(threadEmail);
+        return from == null || sent == null || !from.equals(sent) ? "different_sender" : null;
     }
 
     private static String lower(Object s) {
@@ -557,7 +571,9 @@ public class InboundMailService {
         boolean auto = rs.getBoolean("auto_submitted");
         boolean bounce = rs.getBoolean("bounce");
         // A logged call is the recruiter's own record: there is no sender to authenticate.
-        String warning = "CALL".equals(route) ? null : authWarning(auth);
+        String warning = "CALL".equals(route) ? null
+                : senderWarning(authWarning(auth), rs.getObject("thread_id") != null, rs.getString("thread_email"),
+                        rs.getString("from_address"));
         String resolution = rs.getString("resolution");
         boolean oneClick = "THREAD".equals(route) && rs.getObject("submittal_id") != null && p != null
                 && Set.of("INTERVIEW", "PASS").contains(p.decision()) && p.confidence() >= ONE_CLICK_CONFIDENCE

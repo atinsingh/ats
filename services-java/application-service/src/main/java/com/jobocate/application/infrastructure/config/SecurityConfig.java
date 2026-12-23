@@ -100,6 +100,14 @@ public class SecurityConfig {
                                         Role.HIRING_MANAGER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
+                                // IATS-273: sending mail and recording decisions are the firm's recruiters' work,
+                                // the same roles as /api/v1/mail/**; hiring managers keep read-only submittals.
+                                .requestMatchers("/api/v1/submittals/*/mail/**", "/api/v1/submittals/*/decisions",
+                                        "/api/v1/submittals/*/calls")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/submittals", "/api/v1/submittals/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),

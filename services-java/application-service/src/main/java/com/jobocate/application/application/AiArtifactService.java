@@ -363,7 +363,10 @@ public class AiArtifactService {
         }
         // The worker writes the draft from these inputs (call notes, stage, names). Only the
         // request event carries them: later lifecycle events don't need the text.
+        // IATS-273: a client reply's text never goes into the outbox or Kafka; the worker fetches it
+        // through workerInputs, tenant-scoped and only while the artifact waits for it.
         if ("ai.artifact.requested".equals(eventType)
+                && !hiddenFromEvents(entity.getKind())
                 && entity.getInputs() != null
                 && !entity.getInputs().isEmpty()) {
             payload.put("inputs", new HashMap<>(entity.getInputs()));
@@ -377,6 +380,28 @@ public class AiArtifactService {
         row.setHeaders(headers);
 
         outbox.save(row);
+    }
+
+    /** Kinds whose inputs are personal mail text: never in an event payload. */
+    public static boolean hiddenFromEvents(AiArtifactKind kind) {
+        return kind == AiArtifactKind.CLIENT_REPLY_DECISION;
+    }
+
+    /**
+     * IATS-273: the inputs the worker needs for a kind kept out of events. Only for this tenant, only
+     * for that kind, and only while the artifact still waits for the worker (DRAFT).
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> workerInputs(UUID tenantId, UUID artifactId) {
+        AiArtifactEntity e = loadOrThrow(tenantId, artifactId);
+        if (!hiddenFromEvents(e.getKind())) {
+            throw new ApplicationException(ApplicationErrorCodes.AI_ARTIFACT_NOT_FOUND, HttpStatus.NOT_FOUND, "AI artifact not found");
+        }
+        if (e.getStatus() != AiArtifactStatus.DRAFT) {
+            throw new ApplicationException(ApplicationErrorCodes.AI_ARTIFACT_NOT_PENDING, HttpStatus.CONFLICT,
+                    "This artifact is no longer waiting for the worker");
+        }
+        return e.getInputs() == null ? Map.of() : new HashMap<>(e.getInputs());
     }
 
     /** Longest call notes accepted, in characters: about a half-hour call typed up. */

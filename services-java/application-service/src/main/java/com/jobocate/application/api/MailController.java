@@ -90,6 +90,12 @@ public class MailController {
         domains.delete();
     }
 
+    /** Replies and calls waiting on a person, and the open submittals they hold from any chase. */
+    @GetMapping("/waiting")
+    public InboundMailService.Waiting waiting() {
+        return inbound.waiting();
+    }
+
     @GetMapping("/sender")
     public MailSenderService.Sender sender(@RequestHeader(value = USER, required = false) UUID actor) {
         return senders.mine(actor).orElseThrow(() -> new ApplicationException(

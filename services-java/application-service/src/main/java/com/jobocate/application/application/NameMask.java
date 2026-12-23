@@ -30,16 +30,6 @@ final class NameMask {
             UnicodeScript.LAO, UnicodeScript.KHMER, UnicodeScript.MYANMAR, UnicodeScript.TIBETAN,
             UnicodeScript.HANGUL);
 
-    /** Latin letters NFD does not split into a base letter and a mark. Applied after lower-casing. */
-    private static final java.util.Map<Character, String> LATIN = java.util.Map.ofEntries(
-            java.util.Map.entry('ø', "o"), java.util.Map.entry('ł', "l"), java.util.Map.entry('đ', "d"),
-            java.util.Map.entry('ß', "ss"), java.util.Map.entry('æ', "ae"), java.util.Map.entry('œ', "oe"),
-            java.util.Map.entry('ı', "i"), java.util.Map.entry('þ', "th"), java.util.Map.entry('ð', "d"),
-            java.util.Map.entry('ħ', "h"), java.util.Map.entry('ŧ', "t"), java.util.Map.entry('ŀ', "l"));
-
-    private static final String APOSTROPHES = "\u2018\u2019\u201A\u201B\u02BC\u02BB\u2032\u0060\u00B4\uFF07";
-    private static final String HYPHENS = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D";
-
     private NameMask() {}
 
     /** A folded copy and, for each of its characters, the original range it came from. */
@@ -88,27 +78,9 @@ final class NameMask {
         return fold(s).text();
     }
 
-    /** One composed code point: Hangul kept as it is, anything else folded. */
+    /** One composed code point: the shared fold (platform NameFold), so erasure matches names the same way. */
     private static String foldCodePoint(int cp) {
-        if (UnicodeScript.of(cp) == UnicodeScript.HANGUL) return new String(Character.toChars(cp));
-        String k = new String(Character.toChars(cp));
-        StringBuilder b = new StringBuilder();
-        for (int i = 0; i < k.length(); i++) {
-            char c = k.charAt(i);
-            if (APOSTROPHES.indexOf(c) >= 0) b.append('\'');
-            else if (HYPHENS.indexOf(c) >= 0) b.append('-');
-            else if (c == '\u00AD' || Character.getType(c) == Character.FORMAT) continue;
-            else b.append(c);
-        }
-        String folded = Normalizer.normalize(b.toString(), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .toLowerCase(Locale.ROOT);
-        StringBuilder latin = new StringBuilder(folded.length());
-        for (int i = 0; i < folded.length(); i++) {
-            char c = folded.charAt(i);
-            latin.append(LATIN.getOrDefault(c, String.valueOf(c)));
-        }
-        return latin.toString();
+        return com.jobocate.platform.privacy.NameFold.foldCodePoint(cp);
     }
 
     /**
