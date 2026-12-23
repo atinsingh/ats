@@ -104,19 +104,20 @@ class ShortlistClientPackTest extends IntegrationTestBase {
         UUID t = UUID.randomUUID();
         UUID job = UUID.randomUUID();
         UUID client = UUID.randomUUID();
-        TestClientSettings.DISPLAY.put(client, NameDisplay.INITIALS);
+        TestClientSettings.display(t, client, NameDisplay.INITIALS);
         String sub = sentToClient(t, job, client);
 
         // The recruiter app asks for full names; the client's own setting wins.
         Map<String, Object> body = pack(job, client, sub, "Dana Carter", "Dana Carter has 8 years of Java. Dana starts Monday.");
-        body.put("firmName", "Harbour Staffing");
+        // A firm name in the request is ignored: the firm's own name is read for the tenant.
+        body.put("firmName", "Someone Else Staffing");
         body.put("nameDisplay", "FULL");
         JsonNode link = made(t, body);
         Instant replyBy = Instant.parse(link.get("replyBy").asText());
         assertThat(replyBy).isAfter(Instant.now().plus(1, ChronoUnit.DAYS)).isBefore(Instant.now().plus(5, ChronoUnit.DAYS));
 
         lookup(link.get("token").asText()).andExpect(status().isOk())
-                .andExpect(jsonPath("$.firmName").value("Harbour Staffing"))
+                .andExpect(jsonPath("$.firmName").value(TestClientSettings.FIRM))
                 .andExpect(jsonPath("$.replyBy").value(link.get("replyBy").asText()))
                 .andExpect(jsonPath("$.people[0].name").value("D. C."))
                 .andExpect(jsonPath("$.people[0].summary").value("D. C. has 8 years of Java. D. C. starts Monday."))
@@ -127,11 +128,11 @@ class ShortlistClientPackTest extends IntegrationTestBase {
                 String.class, link.get("id").asText())).isEqualTo("INITIALS");
 
         // A pack already sent keeps its names when the client changes its mind later.
-        TestClientSettings.DISPLAY.put(client, NameDisplay.FULL);
+        TestClientSettings.display(t, client, NameDisplay.FULL);
         lookup(link.get("token").asText()).andExpect(jsonPath("$.people[0].name").value("D. C."));
         String full = made(t, pack(job, client, sub, "Dana Carter")).get("token").asText();
         lookup(full).andExpect(jsonPath("$.people[0].name").value("Dana Carter"))
-                .andExpect(jsonPath("$.firmName").value(nullValue()));
+                .andExpect(jsonPath("$.firmName").value(TestClientSettings.FIRM));
         // The recruiter app may only make it stricter.
         Map<String, Object> stricter = pack(job, client, sub, "Dana Carter");
         stricter.put("nameDisplay", "INITIALS");
@@ -152,9 +153,9 @@ class ShortlistClientPackTest extends IntegrationTestBase {
         UUID t = UUID.randomUUID();
         UUID job = UUID.randomUUID();
         UUID client = UUID.randomUUID();
-        TestClientSettings.DISPLAY.put(client, NameDisplay.INITIALS);
+        TestClientSettings.display(t, client, NameDisplay.INITIALS);
         String sub = sentToClient(t, job, client);
-        TestClientSettings.NAMES.put(candidateOf(sub), "José O’Brien");
+        TestClientSettings.name(t, candidateOf(sub), "José O’Brien");
         // The browser sent a nickname; the summary uses the real name without its accent.
         String token = made(t, pack(job, client, sub, "Joe", "Jose OBrien, or Joe, is ready. O'Brien has 8 years."))
                 .get("token").asText();
@@ -181,10 +182,10 @@ class ShortlistClientPackTest extends IntegrationTestBase {
         UUID t = UUID.randomUUID();
         UUID job = UUID.randomUUID();
         UUID client = UUID.randomUUID();
-        TestClientSettings.DISPLAY.put(client, NameDisplay.INITIALS);
+        TestClientSettings.display(t, client, NameDisplay.INITIALS);
         String sub = sentToClient(t, job, client);
         UUID person = candidateOf(sub);
-        TestClientSettings.NAMES.put(person, "Dana Carter");
+        TestClientSettings.name(t, person, "Dana Carter");
         String token = made(t, pack(job, client, sub, "Danny", "Dana is great")).get("token").asText();
         respond(token, sub, "INTERVIEW", "Tue after 2pm").andExpect(status().isOk());
         // Placed, so the submittal itself is kept for the placement record.
@@ -211,9 +212,9 @@ class ShortlistClientPackTest extends IntegrationTestBase {
         UUID t = UUID.randomUUID();
         UUID job = UUID.randomUUID();
         UUID client = UUID.randomUUID();
-        TestClientSettings.DISPLAY.put(client, NameDisplay.INITIALS);
+        TestClientSettings.display(t, client, NameDisplay.INITIALS);
         String sub = sentToClient(t, job, client);
-        TestClientSettings.NAMES.put(candidateOf(sub), "J.");
+        TestClientSettings.name(t, candidateOf(sub), "J.");
         create(t, pack(job, client, sub, "J.")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.message").value(containsString("initials only")));
         assertThat(db.queryForObject("SELECT count(*) FROM client_shortlist_links WHERE tenant_id = ?::uuid",
@@ -271,7 +272,13 @@ class ShortlistClientPackTest extends IntegrationTestBase {
         Map<String, Object> chosen = pack(job, client, sub, "Sam L.");
         Instant when = Instant.now().plus(4, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
         chosen.put("replyBy", when.toString());
-        assertThat(Instant.parse(made(t, chosen).get("replyBy").asText())).isEqualTo(when);
+        chosen.put("replyByZone", "America/Toronto");
+        JsonNode withZone = made(t, chosen);
+        assertThat(Instant.parse(withZone.get("replyBy").asText())).isEqualTo(when);
+        lookup(withZone.get("token").asText()).andExpect(jsonPath("$.replyByZone").value("America/Toronto"));
+        Map<String, Object> badZone = pack(job, client, sub, "Sam L.");
+        badZone.put("replyByZone", "Mars/Olympus");
+        create(t, badZone).andExpect(status().isBadRequest());
 
         // A link open for one day never asks for an answer after it closes.
         Map<String, Object> shortOne = pack(job, client, sub, "Sam L.");
@@ -384,6 +391,58 @@ class ShortlistClientPackTest extends IntegrationTestBase {
     }
 
     @Test
+    void onceTheBookingStepIsDoneTheClientCanNoLongerChangeTheirAnswer() throws Exception {
+        UUID t = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String sub = sentToClient(t, job, client);
+        String token = made(t, pack(job, client, sub, "Sam L.")).get("token").asText();
+        respond(token, sub, "INTERVIEW", null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.people[0].canAnswer").value(true));
+        String step = db.queryForObject("SELECT id::text FROM next_steps WHERE tenant_id = ?::uuid", String.class, t.toString());
+        mvc.perform(as(post("/api/v1/next-steps/{id}/done", step), t).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"done\":true}"))
+                .andExpect(status().isOk());
+        lookup(token).andExpect(jsonPath("$.people[0].canAnswer").value(false));
+        respond(token, sub, "PASS", null).andExpect(status().isConflict());
+        mvc.perform(as(get("/api/v1/submittals/{id}", sub), t)).andExpect(jsonPath("$.status").value("INTERVIEW"));
+    }
+
+    @Test
+    void twoAnswersAtTheSameMomentLeaveOneDraftAndStepThatMatchTheFinalStatus() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            UUID t = UUID.randomUUID();
+            UUID job = UUID.randomUUID();
+            UUID client = UUID.randomUUID();
+            String sub = sentToClient(t, job, client);
+            String token = made(t, pack(job, client, sub, "Sam L.")).get("token").asText();
+            java.util.concurrent.CyclicBarrier together = new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                List<java.util.concurrent.Future<Integer>> answers = new java.util.ArrayList<>();
+                for (String decision : List.of("INTERVIEW", "PASS")) {
+                    answers.add(pool.submit(() -> {
+                        together.await();
+                        return respond(token, sub, decision, null).andReturn().getResponse().getStatus();
+                    }));
+                }
+                // Under the lock the second answer waits, then counts as the same link changing its
+                // answer inside the window: both are taken, one after the other, never half and half.
+                for (var a : answers) assertThat(a.get()).as("round %d", round).isEqualTo(200);
+            } finally {
+                pool.shutdownNow();
+            }
+            String status = db.queryForObject("SELECT status FROM submittals WHERE id = ?::uuid", String.class, sub);
+            List<Map<String, Object>> rows = drafts(t, sub);
+            List<Map<String, Object>> waiting = rows.stream()
+                    .filter(r -> List.of("DRAFT", "READY_FOR_REVIEW").contains(r.get("status"))).toList();
+            assertThat(waiting).as("round %d", round).hasSize(1);
+            assertThat(waiting.get(0).get("stage")).isEqualTo("INTERVIEW".equals(status) ? "interviewing" : "not_progressing");
+            assertThat(steps(t, sub, true)).isEqualTo("INTERVIEW".equals(status) ? 1 : 0);
+        }
+    }
+
+    @Test
     void aQuestionDraftsNothingForTheCandidate() throws Exception {
         UUID t = UUID.randomUUID();
         UUID job = UUID.randomUUID();
@@ -420,6 +479,21 @@ class ShortlistClientPackTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.medianHoursToFirstAnswer").value(48.0))
                 .andExpect(jsonPath("$.answeredLate").value(1))
                 .andExpect(jsonPath("$.unansweredLate").value(1));
+        // A question is not an answer: it does not count towards how quickly the client decides.
+        UUID asker = UUID.randomUUID();
+        UUID askJob = UUID.randomUUID();
+        String asked = sentToClient(t, askJob, asker);
+        String askToken = made(t, pack(askJob, asker, asked, "Sam L.")).get("token").asText();
+        mvc.perform(post("/internal/v1/shortlists/respond").header("Authorization", INTERNAL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + askToken + "\",\"submittalId\":\"" + asked + "\",\"decision\":\"MORE_INFO\",\"note\":\"Rate?\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/clients/{id}/responsiveness", asker), t))
+                .andExpect(jsonPath("$.links").value(1))
+                .andExpect(jsonPath("$.answered").value(0))
+                .andExpect(jsonPath("$.medianHoursToFirstAnswer").value(nullValue()));
+        respond(askToken, asked, "INTERVIEW", null).andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/clients/{id}/responsiveness", asker), t)).andExpect(jsonPath("$.answered").value(1));
         mvc.perform(as(get("/api/v1/clients/{id}/responsiveness", UUID.randomUUID()), t))
                 .andExpect(jsonPath("$.links").value(0))
                 .andExpect(jsonPath("$.medianHoursToFirstAnswer").value(nullValue()));

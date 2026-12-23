@@ -47,6 +47,9 @@ jobocate:
   # IATS-271: initials-only shortlist links mask the name on record in candidate-service.
   candidate-service:
     internal-url: ${CANDIDATE_SERVICE_INTERNAL_URL:}
+  # IATS-271: shortlist links show the firm's display name from ats-core-service (internal API).
+  ats-core-service:
+    internal-url: ${ATS_CORE_INTERNAL_URL:}
   kafka:
     application-events-topic: ${KAFKA_TOPIC_APPLICATION_EVENTS:jobocate.application.events}
     ai-artifact-events-topic: ${KAFKA_TOPIC_AI_ARTIFACT_EVENTS:jobocate.ai.artifact.events}

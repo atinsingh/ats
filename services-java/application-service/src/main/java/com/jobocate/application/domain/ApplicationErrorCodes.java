@@ -28,6 +28,8 @@ public final class ApplicationErrorCodes {
     public static final String SHORTLIST_CLOSED = "SHORTLIST_CLOSED";
     /** IATS-271: job-service could not say how a client wants names shown; no link is made. */
     public static final String CLIENT_SETTINGS_UNAVAILABLE = "CLIENT_SETTINGS_UNAVAILABLE";
+    /** IATS-271: the client is not one of this firm's clients (job-service said 404). */
+    public static final String CLIENT_NOT_FOUND = "CLIENT_NOT_FOUND";
     public static final String PLACEMENT_NOT_FOUND = "PLACEMENT_NOT_FOUND";
     public static final String PLACEMENT_DUPLICATE = "PLACEMENT_DUPLICATE";
     public static final String PLACEMENT_NOT_HIRED = "PLACEMENT_NOT_HIRED";

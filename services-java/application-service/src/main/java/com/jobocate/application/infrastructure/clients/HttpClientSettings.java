@@ -56,7 +56,7 @@ public class HttpClientSettings implements ClientSettings {
                     .build();
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
             if (res.statusCode() == 404) {
-                throw new ApplicationException(ApplicationErrorCodes.VALIDATION_FAILED, HttpStatus.BAD_REQUEST,
+                throw new ApplicationException(ApplicationErrorCodes.CLIENT_NOT_FOUND, HttpStatus.NOT_FOUND,
                         "This client was not found");
             }
             if (res.statusCode() == 200) {

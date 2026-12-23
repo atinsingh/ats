@@ -90,6 +90,14 @@ class NameMaskTest {
     }
 
     @Test
+    void oneCharacterNamePartsDoNotGarbleTheSummary() {
+        // 明 alone is "bright" (明天 is "tomorrow"); only the whole name 李明 is masked.
+        assertThat(mask("明天李明来面试，李明很有经验", "李 明")).isEqualTo("明天李. 明.来面试，李. 明.很有经验");
+        // A one-letter Latin part is never matched: "A" stays in "A strong Java developer".
+        assertThat(mask("A strong Java developer; Smith leads teams", "A Smith")).isEqualTo("A strong Java developer; A. S. leads teams");
+    }
+
+    @Test
     void aNameThatCannotBeMaskedReliablyIsRefused() {
         assertThatThrownBy(() -> NameMask.check(List.of("")))
                 .isInstanceOf(ApplicationException.class);
@@ -97,7 +105,9 @@ class NameMaskTest {
                 .isInstanceOf(ApplicationException.class)
                 .hasMessageContaining("initials only");
         NameMask.check(List.of("J. Smith"));
-        NameMask.check(List.of("王"));
+        // A one-character name in an unspaced script would mask that character everywhere: refused.
+        assertThatThrownBy(() -> NameMask.check(List.of("王"))).isInstanceOf(ApplicationException.class);
+        NameMask.check(List.of("王 明"));
     }
 
     /** The recruiter app's weekly update uses the same rules; both read this fixture. */

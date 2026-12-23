@@ -118,6 +118,7 @@ services:
       # IATS-271: shortlist links check a client's name settings in job-service first.
       JOB_SERVICE_INTERNAL_URL: http://job-service:8082
       CANDIDATE_SERVICE_INTERNAL_URL: http://candidate-service:8083
+      ATS_CORE_INTERNAL_URL: http://ats-core-service:8081
     ports: ["127.0.0.1:8084:8084"]
   admin-service:
     <<: *java

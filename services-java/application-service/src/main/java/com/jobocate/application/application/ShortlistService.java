@@ -50,7 +50,6 @@ public class ShortlistService {
     static final int MAX_DAYS = 30;
     /** Weekdays a client is given to answer, unless the recruiter picks a date. */
     static final int REPLY_BUSINESS_DAYS = 2;
-    static final int MAX_FIRM_NAME = 120;
     /** The client's interview times, as many characters as a submittal note. */
     static final int MAX_AVAILABILITY = 280;
     static final int RESPONSIVENESS_DAYS = 90;
@@ -69,7 +68,8 @@ public class ShortlistService {
 
     /**
      * An answer can be changed for 30 minutes, so a mis-tap is not final, unless someone at the firm
-     * or a sync has acted on it: touched the submittal, moved the application on, or submitted them again.
+     * or a sync has acted on it: touched the submittal, moved the application on, submitted them again,
+     * or finished the "Book the interview" step the answer made (IATS-271).
      */
     private static final String CAN_ANSWER =
             """
@@ -83,7 +83,10 @@ public class ShortlistService {
                  AND NOT EXISTS (SELECT 1 FROM submittals o
                                   WHERE o.tenant_id = s.tenant_id AND o.application_id = s.application_id
                                     AND o.id <> s.id
-                                    AND o.status IN ('AWAITING_APPROVAL', 'CLIENT_REVIEWING', 'INTERVIEW', 'OFFER'))))
+                                    AND o.status IN ('AWAITING_APPROVAL', 'CLIENT_REVIEWING', 'INTERVIEW', 'OFFER'))
+                 AND NOT EXISTS (SELECT 1 FROM next_steps n
+                                  WHERE n.tenant_id = s.tenant_id AND n.source_key = 'shortlist-interview:' || s.id
+                                    AND n.done_at IS NOT NULL)))
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -93,6 +96,7 @@ public class ShortlistService {
     private final NextStepService steps;
     private final CandidateUpdateService candidateUpdates;
     private final CandidateNames candidateNames;
+    private final FirmNames firmNames;
 
     public ShortlistService(
             NamedParameterJdbcTemplate jdbc,
@@ -101,7 +105,8 @@ public class ShortlistService {
             ClientSettings clientSettings,
             NextStepService steps,
             CandidateUpdateService candidateUpdates,
-            CandidateNames candidateNames) {
+            CandidateNames candidateNames,
+            FirmNames firmNames) {
         this.jdbc = jdbc;
         this.submittals = submittals;
         this.submittalRows = submittalRows;
@@ -109,17 +114,19 @@ public class ShortlistService {
         this.steps = steps;
         this.candidateUpdates = candidateUpdates;
         this.candidateNames = candidateNames;
+        this.firmNames = firmNames;
     }
 
     public record Item(UUID submittalId, String displayName, String summary) {}
 
     /**
-     * {@code firmName} comes from the recruiter app's own session or settings and is shown as given.
      * {@code nameDisplay} can only make names stricter than the client's own setting in job-service.
+     * {@code replyByZone} is the IANA time zone the recruiter chose the date in, for showing it. The
+     * firm's name is never taken from the request: it is read for the tenant (see {@link FirmNames}).
      */
     public record CreateCommand(
             UUID jobId, UUID clientId, String contactName, List<Item> items, Integer days,
-            Instant replyBy, String firmName, NameDisplay nameDisplay) {
+            Instant replyBy, String replyByZone, NameDisplay nameDisplay) {
 
         public CreateCommand(UUID jobId, UUID clientId, String contactName, List<Item> items, Integer days) {
             this(jobId, clientId, contactName, items, days, null, null, null);
@@ -132,14 +139,14 @@ public class ShortlistService {
     public record LinkSummary(
             UUID id, UUID jobId, UUID clientId, String contactName, Instant createdAt, Instant expiresAt,
             boolean open, Instant firstViewedAt, Instant lastResponseAt, int people, int waiting, boolean quiet,
-            Instant replyBy, Instant lastRemindedAt, NameDisplay nameDisplay, List<String> waitingNames,
-            List<UUID> waitingSubmittalIds) {}
+            Instant replyBy, String replyByZone, Instant lastRemindedAt, NameDisplay nameDisplay,
+            List<String> waitingNames, List<UUID> waitingSubmittalIds) {}
 
     public record ClientItem(UUID submittalId, String name, String summary, String status, boolean canAnswer) {}
 
     public record ClientView(
             String contactName, UUID jobId, Instant expiresAt, boolean open, List<ClientItem> people,
-            String firmName, Instant replyBy) {}
+            String firmName, Instant replyBy, String replyByZone) {}
 
     /** Over the last {@code windowDays}; the median is null until a link has been answered. */
     public record Responsiveness(
@@ -158,9 +165,14 @@ public class ShortlistService {
         if (items.isEmpty() || items.size() > MAX_ITEMS) throw invalid("Share between 1 and " + MAX_ITEMS + " people");
         int days = cmd.days() == null ? DEFAULT_DAYS : cmd.days();
         if (days < 1 || days > MAX_DAYS) throw invalid("A link can stay open between 1 and " + MAX_DAYS + " days");
-        String firm = trim(cmd.firmName());
-        if (firm != null && firm.length() > MAX_FIRM_NAME) {
-            throw invalid("The firm name can be at most " + MAX_FIRM_NAME + " characters");
+        String zone = trim(cmd.replyByZone());
+        if (zone != null) {
+            try {
+                zone = java.time.ZoneId.of(zone).getId();
+            } catch (java.time.DateTimeException e) {
+                throw invalid("The reply-by time zone is not one we know");
+            }
+            if (zone.length() > 64) throw invalid("The reply-by time zone is not one we know");
         }
         Instant now = Instant.now();
         Instant expires = now.plus(Duration.ofDays(days));
@@ -196,6 +208,8 @@ public class ShortlistService {
                 throw invalid("Only people already sent to the client and still open can be shared");
             }
         }
+        // The firm's own name for this tenant, from ats-core-service. Fails closed, as below.
+        String firm = firmNames.displayName(tenant);
         // The client's own choice, from job-service for this tenant. Fails closed: no answer, no link.
         NameDisplay display = clientSettings.candidateNameDisplay(tenant, cmd.clientId());
         if (cmd.nameDisplay() == NameDisplay.INITIALS) display = NameDisplay.INITIALS;
@@ -229,13 +243,13 @@ public class ShortlistService {
         jdbc.update(
                 """
                 INSERT INTO client_shortlist_links (id, tenant_id, job_id, client_id, contact_name, token_hash, expires_at,
-                                                    created_by_user_id, reply_by, firm_name, name_display)
-                VALUES (:id, :t, :j, :c, :n, :h, :e, :u, :r, :f, :d)
+                                                    created_by_user_id, reply_by, reply_by_zone, firm_name, name_display)
+                VALUES (:id, :t, :j, :c, :n, :h, :e, :u, :r, :z, :f, :d)
                 """,
                 new MapSqlParameterSource("id", id).addValue("t", tenant).addValue("j", cmd.jobId())
                         .addValue("c", cmd.clientId()).addValue("n", contact)
                         .addValue("h", InterviewBookingService.hash(token)).addValue("e", Timestamp.from(expires))
-                        .addValue("u", actorUserId).addValue("r", Timestamp.from(replyBy)).addValue("f", firm)
+                        .addValue("u", actorUserId).addValue("r", Timestamp.from(replyBy)).addValue("z", zone).addValue("f", firm)
                         .addValue("d", display.name()));
         int pos = 0;
         for (Item it : items) {
@@ -259,7 +273,7 @@ public class ShortlistService {
         return jdbc.query(
                 """
                 SELECT l.id, l.job_id, l.client_id, l.contact_name, l.created_at, l.expires_at, l.revoked_at,
-                       l.first_viewed_at, l.last_response_at, l.reply_by, l.last_reminded_at, l.name_display,
+                       l.first_viewed_at, l.last_response_at, l.reply_by, l.reply_by_zone, l.last_reminded_at, l.name_display,
                        count(i.submittal_id) AS people,
                        count(i.submittal_id) FILTER (WHERE s.status = 'CLIENT_REVIEWING') AS waiting,
                        array_agg(i.display_name ORDER BY i.position) FILTER (WHERE s.status = 'CLIENT_REVIEWING') AS waiting_names,
@@ -288,7 +302,8 @@ public class ShortlistService {
                             rs.getObject("client_id", UUID.class), rs.getString("contact_name"), created, expires,
                             open, instant(rs.getTimestamp("first_viewed_at")), instant(rs.getTimestamp("last_response_at")),
                             rs.getInt("people"), waiting, open && waiting > 0 && now.isAfter(replyBy),
-                            replyBy, instant(rs.getTimestamp("last_reminded_at")), display, names, ids);
+                            replyBy, rs.getString("reply_by_zone"), instant(rs.getTimestamp("last_reminded_at")), display,
+                            names, ids);
                 });
     }
 
@@ -395,8 +410,9 @@ public class ShortlistService {
     public ClientView lookup(String token) {
         Link link = link(token);
         jdbc.update(
-                "UPDATE client_shortlist_links SET first_viewed_at = coalesce(first_viewed_at, now()), last_viewed_at = now() WHERE id = :id",
-                new MapSqlParameterSource("id", link.id()));
+                "UPDATE client_shortlist_links SET first_viewed_at = coalesce(first_viewed_at, now()), last_viewed_at = now()"
+                        + " WHERE id = :id AND tenant_id = :t",
+                new MapSqlParameterSource("id", link.id()).addValue("t", link.tenantId()));
         return view(link);
     }
 
@@ -430,6 +446,12 @@ public class ShortlistService {
                 new MapSqlParameterSource("l", link.id()).addValue("s", submittalId).addValue("t", link.tenantId()),
                 Integer.class);
         if (shared == null || shared == 0) throw notFound();
+        // One answer at a time per submittal: the check, the status, the step and the draft all happen
+        // under this lock, so two answers at once cannot leave a draft that disagrees with the status.
+        List<UUID> locked = jdbc.queryForList(
+                "SELECT s.id FROM submittals s WHERE s.tenant_id = :t AND s.id = :s FOR UPDATE OF s",
+                new MapSqlParameterSource("t", link.tenantId()).addValue("s", submittalId), UUID.class);
+        if (locked.isEmpty()) throw notFound();
         // Without this a client holding an old link could move an offer back to interview, or pass
         // after an offer. See CAN_ANSWER. A submittal of another firm is simply not found.
         List<Boolean> canAnswer = jdbc.queryForList(
@@ -483,20 +505,25 @@ public class ShortlistService {
             if (previous == null) TenantContext.clear();
             else TenantContext.setCurrentTenant(previous);
         }
+        // Only a decision counts as the client's first answer: a question does not (responsiveness).
         jdbc.update(
-                "UPDATE client_shortlist_links SET last_response_at = now(), first_response_at = coalesce(first_response_at, now()) WHERE id = :id",
-                new MapSqlParameterSource("id", link.id()));
+                decision == Decision.MORE_INFO
+                        ? "UPDATE client_shortlist_links SET last_response_at = now() WHERE id = :id AND tenant_id = :t"
+                        : "UPDATE client_shortlist_links SET last_response_at = now(), first_response_at = coalesce(first_response_at, now())"
+                                + " WHERE id = :id AND tenant_id = :t",
+                new MapSqlParameterSource("id", link.id()).addValue("t", link.tenantId()));
         return view(link);
     }
 
     private record Link(
             UUID id, UUID tenantId, UUID jobId, String contactName, Instant expiresAt, boolean open,
-            UUID createdBy, Instant replyBy, String firmName, NameDisplay nameDisplay) {}
+            UUID createdBy, Instant replyBy, String replyByZone, String firmName, NameDisplay nameDisplay) {}
 
     private Link link(String token) {
         if (token == null || token.isBlank() || token.length() > 100) throw notFound();
         List<Link> found = jdbc.query(
-                "SELECT id, tenant_id, job_id, contact_name, expires_at, revoked_at, created_by_user_id, reply_by, firm_name, name_display"
+                "SELECT id, tenant_id, job_id, contact_name, expires_at, revoked_at, created_by_user_id, reply_by, reply_by_zone,"
+                        + " firm_name, name_display"
                         + " FROM client_shortlist_links WHERE token_hash = :h",
                 new MapSqlParameterSource("h", InterviewBookingService.hash(token.trim())),
                 (rs, n) -> {
@@ -505,6 +532,7 @@ public class ShortlistService {
                             rs.getObject("job_id", UUID.class), rs.getString("contact_name"), expires,
                             rs.getTimestamp("revoked_at") == null && expires.isAfter(Instant.now()),
                             rs.getObject("created_by_user_id", UUID.class), rs.getTimestamp("reply_by").toInstant(),
+                            rs.getString("reply_by_zone"),
                             rs.getString("firm_name"), NameDisplay.valueOf(rs.getString("name_display")));
                 });
         if (found.isEmpty()) throw notFound();
@@ -532,7 +560,7 @@ public class ShortlistService {
                             clientStatus(st, rs.getString("latest_note")), link.open() && rs.getBoolean("can_answer"));
                 }));
         return new ClientView(link.contactName(), link.jobId(), link.expiresAt(), link.open(), people,
-                link.firmName(), link.replyBy());
+                link.firmName(), link.replyBy(), link.replyByZone());
     }
 
     /** What the client may see of a submittal's state: never the firm's internal notes. */

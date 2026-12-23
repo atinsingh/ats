@@ -111,6 +111,25 @@ class ShortlistCrossTenantTest extends IntegrationTestBase {
     }
 
     @Test
+    void aLinkCannotBeMadeForAnotherFirmsClient() throws Exception {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        com.jobocate.application.TestClientSettings.display(a, client,
+                com.jobocate.application.application.ClientSettings.NameDisplay.INITIALS);
+        // Firm B submits its own person against A's client id and tries to share them.
+        String theirs = sentToClient(b, job, client);
+        mvc.perform(as(post("/api/v1/submittals/shortlists"), b)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jobId\":\"" + job + "\",\"clientId\":\"" + client + "\",\"contactName\":\"Dana\","
+                                + "\"items\":[{\"submittalId\":\"" + theirs + "\",\"displayName\":\"Sam L.\"}]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CLIENT_NOT_FOUND"));
+        assertThat(db.queryForObject("SELECT count(*) FROM client_shortlist_links WHERE tenant_id = ?", Long.class, b)).isZero();
+    }
+
+    @Test
     void anotherFirmCannotRecordAReminderOrReadHowQuicklyTheClientAnswers() throws Exception {
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();

@@ -134,13 +134,19 @@ final class NameMask {
      * What to look for: each name word folded, its parts split at hyphens and apostrophes (and the
      * word written without them, or with a space instead), and for
      * an unspaced script every run of two or more characters (a given name is not split off by a space).
-     * A single letter in a spaced script is an initial already and is skipped.
+     * A single letter is never a term on its own: in a spaced script it is an initial already, and in
+     * an unspaced one it is too common (it is caught only inside the whole name written together).
      */
     static List<String> terms(List<String> names) {
         Set<String> out = new LinkedHashSet<>();
         for (String name : names) {
             if (name == null) continue;
-            for (String w : tokens(foldText(name))) {
+            List<String> words = tokens(foldText(name));
+            // In unspaced scripts a one-character word ("王 明") is too common to mask on its own; it
+            // is caught only as part of the whole name written together ("王明").
+            List<String> unspacedWords = words.stream().filter(NameMask::unspaced).toList();
+            if (unspacedWords.size() > 1) out.add(String.join("", unspacedWords));
+            for (String w : words) {
                 List<String> candidates = new ArrayList<>();
                 candidates.add(w);
                 for (String part : w.split("['-]")) candidates.add(part);
@@ -151,7 +157,8 @@ final class NameMask {
                 }
                 for (String c : candidates) {
                     if (unspaced(c)) {
-                        for (int len = Math.min(2, c.length()); len <= c.length(); len++) {
+                        // Runs of two or more characters only: a single character is never a term.
+                        for (int len = 2; len <= c.length(); len++) {
                             for (int at = 0; at + len <= c.length(); at++) out.add(c.substring(at, at + len));
                         }
                     } else if (c.replaceAll("['\\s-]", "").length() >= 2) {
