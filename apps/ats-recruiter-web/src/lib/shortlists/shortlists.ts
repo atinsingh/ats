@@ -5,6 +5,7 @@
 
 import type { CandidateNameDisplay, ShortlistLink } from '@jobocate/api-sdk';
 
+import { safeZone } from '../dates/zone.ts';
 import { zonedToIso } from '../interviews/interviews.ts';
 
 export type ShortlistRecord = {
@@ -97,13 +98,13 @@ export const replyDay = (iso: string, zone?: string | null) =>
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-    timeZone: zone || 'UTC',
+    timeZone: safeZone(zone),
   });
 
 /** "end of Wednesday 23 December (EST)", as the client reads it on their link. */
 export function replyDayWithZone(iso: string, zone?: string | null): string {
   const name =
-    new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', timeZoneName: 'short' })
+    new Intl.DateTimeFormat('en-US', { timeZone: safeZone(zone), timeZoneName: 'short' })
       .formatToParts(new Date(iso))
       .find((p) => p.type === 'timeZoneName')?.value ?? 'UTC';
   return `end of ${replyDay(iso, zone)} (${name})`;
@@ -125,7 +126,7 @@ export function defaultReplyBy(now: Date): string {
 /** A chosen day runs to its end where the recruiter is (their browser's time zone). */
 export function replyByInstant(date: string, zone: string): string | undefined {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date))
-    ? zonedToIso(date, '23:59', zone)
+    ? zonedToIso(date, '23:59', safeZone(zone))
     : undefined;
 }
 

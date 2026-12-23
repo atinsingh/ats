@@ -3,6 +3,8 @@
  * stays thin. A flag here only suggests a follow-up; nothing is sent from this screen.
  */
 
+import { safeZone } from '../dates/zone.ts';
+
 export type SubmittalStatus =
   | 'awaiting-approval'
   | 'blocked'
@@ -125,7 +127,7 @@ export function followUpText(s: Submittal): string {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-    timeZone: s.replyByZone || 'UTC',
+    timeZone: safeZone(s.replyByZone),
   });
   return `no answer by ${day}, the date they were given`;
 }

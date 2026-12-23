@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { safeZone } from '../src/lib/dates/zone.ts';
 import {
   defaultReplyBy,
   linkState,
@@ -13,7 +14,10 @@ import {
 } from '../src/lib/shortlists/shortlists.ts';
 
 const names = {
-  candidates: new Map([['p1', 'Priya S.'], ['p2', 'Sam L.']]),
+  candidates: new Map([
+    ['p1', 'Priya S.'],
+    ['p2', 'Sam L.'],
+  ]),
   jobs: new Map([['j1', 'Java developer']]),
   clients: new Map([['c1', 'Harbourline']]),
 };
@@ -21,29 +25,72 @@ const names = {
 test('people with the client are grouped by order and client; others are left out', () => {
   const groups = shortlistGroups(
     [
-      { id: 's1', candidateProfileId: 'p1', jobId: 'j1', clientId: 'c1', status: 'CLIENT_REVIEWING' },
+      {
+        id: 's1',
+        candidateProfileId: 'p1',
+        jobId: 'j1',
+        clientId: 'c1',
+        status: 'CLIENT_REVIEWING',
+      },
       { id: 's2', candidateProfileId: 'p2', jobId: 'j1', clientId: 'c1', status: 'INTERVIEW' },
-      { id: 's3', candidateProfileId: 'p2', jobId: 'j1', clientId: 'c1', status: 'AWAITING_APPROVAL' },
-      { id: 's4', candidateProfileId: 'gone', jobId: 'j1', clientId: 'c1', status: 'CLIENT_REVIEWING' },
-      { id: 's5', candidateProfileId: 'p1', jobId: 'j1', clientId: null, status: 'CLIENT_REVIEWING' },
+      {
+        id: 's3',
+        candidateProfileId: 'p2',
+        jobId: 'j1',
+        clientId: 'c1',
+        status: 'AWAITING_APPROVAL',
+      },
+      {
+        id: 's4',
+        candidateProfileId: 'gone',
+        jobId: 'j1',
+        clientId: 'c1',
+        status: 'CLIENT_REVIEWING',
+      },
+      {
+        id: 's5',
+        candidateProfileId: 'p1',
+        jobId: 'j1',
+        clientId: null,
+        status: 'CLIENT_REVIEWING',
+      },
     ],
     names,
   );
   assert.equal(groups.length, 1);
   assert.equal(groups[0]!.clientName, 'Harbourline');
-  assert.deepEqual(groups[0]!.people.map((p) => p.submittalId), ['s1', 's2']);
+  assert.deepEqual(
+    groups[0]!.people.map((p) => p.submittalId),
+    ['s1', 's2'],
+  );
 });
 
 test('the link points at the portal', () => {
-  assert.equal(shortlistUrl('https://jobs.example.test/', 'abc'), 'https://jobs.example.test/shortlist/abc');
+  assert.equal(
+    shortlistUrl('https://jobs.example.test/', 'abc'),
+    'https://jobs.example.test/shortlist/abc',
+  );
 });
 
 const base: LinkSummary = {
-  id: 'l', jobId: 'j', clientId: 'c', contactName: 'Dana Carter', createdAt: '2026-12-21T15:00:00Z',
-  expiresAt: '2027-01-04T15:00:00Z', open: true, firstViewedAt: null, lastResponseAt: null, people: 3,
-  waiting: 2, quiet: false, replyBy: '2026-12-24T04:59:59Z', replyByZone: 'America/Toronto',
-  lastRemindedAt: null, nameDisplay: 'FULL',
-  waitingNames: ['Priya S.', 'Sam L.'], waitingSubmittalIds: ['s1', 's2'],
+  id: 'l',
+  jobId: 'j',
+  clientId: 'c',
+  contactName: 'Dana Carter',
+  createdAt: '2026-12-21T15:00:00Z',
+  expiresAt: '2027-01-04T15:00:00Z',
+  open: true,
+  firstViewedAt: null,
+  lastResponseAt: null,
+  people: 3,
+  waiting: 2,
+  quiet: false,
+  replyBy: '2026-12-24T04:59:59Z',
+  replyByZone: 'America/Toronto',
+  lastRemindedAt: null,
+  nameDisplay: 'FULL',
+  waitingNames: ['Priya S.', 'Sam L.'],
+  waitingSubmittalIds: ['s1', 's2'],
 };
 
 test('a quiet client is called out by the reply-by date, with who to chase', () => {
@@ -80,8 +127,30 @@ test('the reminder names who is still waiting and the date, and needs no link', 
 test('the reply-by day reads in the zone it was chosen in, with the zone named', () => {
   // 23:59 in Toronto is already the next day in UTC.
   assert.equal(replyDay('2026-12-24T04:59:59Z', 'America/Toronto'), 'Wednesday 23 December');
-  assert.equal(replyDayWithZone('2026-12-24T04:59:59Z', 'America/Toronto'), 'end of Wednesday 23 December (EST)');
-  assert.equal(replyDayWithZone('2026-12-23T23:59:59Z', null), 'end of Wednesday 23 December (UTC)');
+  assert.equal(
+    replyDayWithZone('2026-12-24T04:59:59Z', 'America/Toronto'),
+    'end of Wednesday 23 December (EST)',
+  );
+  assert.equal(
+    replyDayWithZone('2026-12-23T23:59:59Z', null),
+    'end of Wednesday 23 December (UTC)',
+  );
+});
+
+test('a time zone this browser cannot read falls back to UTC instead of breaking the page', () => {
+  assert.equal(safeZone('UTC+05:00'), 'UTC');
+  assert.equal(safeZone('Mars/Olympus'), 'UTC');
+  assert.equal(safeZone(null), 'UTC');
+  assert.equal(safeZone('America/Toronto'), 'America/Toronto');
+  assert.equal(
+    replyDayWithZone('2026-12-23T23:59:59Z', 'Not/AZone'),
+    'end of Wednesday 23 December (UTC)',
+  );
+  assert.equal(linkState({ ...base, replyByZone: 'Mars/Olympus' }).tone, 'muted');
+  assert.equal(
+    reminderMail({ ...base, replyByZone: 'Mars/Olympus' }, 'Java developer').subject,
+    'Reminder: Java developer shortlist',
+  );
 });
 
 test('the default reply-by is two weekdays out, and a chosen day runs to its end', () => {

@@ -93,7 +93,7 @@ export function waitingCount(view: ShortlistView): number {
  */
 export function replyByText(view: ShortlistView): string | null {
   if (!view.open || !view.replyBy || waitingCount(view) === 0) return null;
-  const timeZone = view.replyByZone || 'UTC';
+  const timeZone = safeZone(view.replyByZone);
   const at = new Date(view.replyBy);
   const day = at.toLocaleDateString('en-GB', {
     weekday: 'long',
@@ -106,4 +106,18 @@ export function replyByText(view: ShortlistView): string | null {
       .formatToParts(at)
       .find((p) => p.type === 'timeZoneName')?.value ?? 'UTC';
   return `Please reply by end of ${day} (${zone})`;
+}
+
+/**
+ * A time zone this browser or server can read, else UTC. A stored zone it cannot read must never
+ * break the page that shows the date (IATS-271).
+ */
+export function safeZone(zone: string | null | undefined): string {
+  if (!zone) return 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return 'UTC';
+  }
 }

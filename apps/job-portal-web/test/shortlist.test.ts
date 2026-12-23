@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   cleanResponse,
   replyByText,
+  safeZone,
   waitingCount,
   type ShortlistView,
 } from '../src/lib/shortlist/shortlist.ts';
@@ -81,6 +82,12 @@ test('the reply-by line is shown only while someone is still waiting', () => {
     replyByText({ ...view, replyBy: '2026-12-25T04:59:00Z', replyByZone: 'America/Toronto' }),
     'Please reply by end of Thursday 24 December (EST)',
   );
+  // A zone the portal cannot read falls back to UTC instead of breaking the page.
+  assert.equal(
+    replyByText({ ...view, replyByZone: 'Not/AZone' }),
+    'Please reply by end of Thursday 24 December (UTC)',
+  );
+  assert.equal(safeZone('Mars/Olympus'), 'UTC');
   assert.equal(replyByText({ ...view, people: [] }), null);
   assert.equal(replyByText({ ...view, open: false }), null);
   assert.equal(replyByText({ ...view, replyBy: undefined }), null);
