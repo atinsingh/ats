@@ -250,7 +250,7 @@ func TestQuotedLocalPartGetsDMARCPermerror(t *testing.T) {
 	if err := send(t, addr, "x@evil.example", []string{"s-abc@reply.agency.example"}, spoof); err != nil {
 		t.Fatal(err)
 	}
-	if len(app.stored) != 1 || app.stored[0].Auth.DMARC != "permerror" {
+	if len(app.stored) != 1 || app.stored[0].Auth.DMARC != "permerror" || app.stored[0].Auth.Aligned {
 		t.Fatalf("%+v", app.stored)
 	}
 }

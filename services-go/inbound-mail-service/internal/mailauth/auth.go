@@ -12,6 +12,7 @@ import (
 	"blitiri.com.ar/go/spf"
 	"github.com/emersion/go-msgauth/dkim"
 	"github.com/emersion/go-msgauth/dmarc"
+	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -29,6 +30,11 @@ type Results struct {
 	DKIM       string `json:"dkim"`
 	DKIMDomain string `json:"dkimDomain,omitempty"`
 	DMARC      string `json:"dmarc"`
+	// SPFDomain is the domain SPF checked: the MAIL FROM domain, or the HELO name for a null sender.
+	SPFDomain string `json:"spfDomain,omitempty"`
+	// Aligned is true only when an authenticated identity (SPF pass or a verified DKIM signature)
+	// shares the From domain's organizational domain (relaxed alignment), whatever the DMARC record.
+	Aligned bool `json:"aligned"`
 }
 
 // Input is what the SMTP session knows about one message.
@@ -58,7 +64,8 @@ func Check(ctx context.Context, r Resolver, in Input) Results {
 			sender = "postmaster@" + in.Helo
 		}
 		_, d, _ := strings.Cut(sender, "@")
-		spfDomain = strings.ToLower(d)
+		spfDomain = normDomain(d)
+		res.SPFDomain = spfDomain
 		got, _ := spf.CheckHostWithSender(in.RemoteIP, in.Helo, sender, spf.WithResolver(r), spf.WithContext(ctx))
 		res.SPF = string(got)
 	}
@@ -71,7 +78,7 @@ func Check(ctx context.Context, r Resolver, in Input) Results {
 	for _, v := range verifs {
 		switch {
 		case v.Err == nil:
-			dkimPassDomains = append(dkimPassDomains, strings.ToLower(v.Domain))
+			dkimPassDomains = append(dkimPassDomains, normDomain(v.Domain))
 		case dkim.IsTempFail(v.Err) && res.DKIM != "fail":
 			res.DKIM = "temperror"
 		default:
@@ -83,12 +90,23 @@ func Check(ctx context.Context, r Resolver, in Input) Results {
 		res.DKIMDomain = dkimPassDomains[0]
 	}
 
+	from := normDomain(in.FromDomain)
+	if !in.FromInvalid && from != "" {
+		if res.SPF == "pass" && alignedDomains(from, spfDomain, dmarc.AlignmentRelaxed) {
+			res.Aligned = true
+		}
+		for _, d := range dkimPassDomains {
+			if alignedDomains(from, d, dmarc.AlignmentRelaxed) {
+				res.Aligned = true
+			}
+		}
+	}
+
 	if in.FromInvalid {
 		// A quoted or multi-'@' local part could point DMARC at a domain the sender controls.
 		res.DMARC = "permerror"
 		return res
 	}
-	from := strings.ToLower(strings.TrimSuffix(in.FromDomain, "."))
 	if from == "" {
 		res.DMARC = "permerror"
 		return res
@@ -138,6 +156,19 @@ func lookupDMARC(from string, lookupTXT func(string) ([]string, error)) (*dmarc.
 	return rec, org, err
 }
 
+// normDomain lowercases, drops a trailing dot and converts to the IDNA ASCII form ("" if invalid).
+func normDomain(d string) string {
+	d = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
+	if d == "" {
+		return ""
+	}
+	ascii, err := idna.Lookup.ToASCII(d)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(ascii)
+}
+
 func orgDomain(d string) string {
 	if org, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil {
 		return org
@@ -146,8 +177,7 @@ func orgDomain(d string) string {
 }
 
 func alignedDomains(from, other string, mode dmarc.AlignmentMode) bool {
-	other = strings.ToLower(strings.TrimSuffix(other, "."))
-	if other == "" {
+	if other == "" || from == "" {
 		return false
 	}
 	if mode == dmarc.AlignmentStrict {

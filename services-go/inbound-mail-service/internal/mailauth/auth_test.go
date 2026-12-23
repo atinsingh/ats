@@ -77,7 +77,7 @@ func TestSignedAlignedMessagePassesAll(t *testing.T) {
 		"client.example":               {"v=spf1 ip4:192.0.2.10 -all"},
 	}}
 	got := Check(context.Background(), dns, Input{Raw: raw, RemoteIP: net.ParseIP("192.0.2.10"), Helo: "mx.client.example", EnvelopeFrom: "dana@client.example", FromDomain: "client.example"})
-	if got != (Results{SPF: "pass", DKIM: "pass", DKIMDomain: "client.example", DMARC: "pass"}) {
+	if got != (Results{SPF: "pass", DKIM: "pass", DKIMDomain: "client.example", DMARC: "pass", SPFDomain: "client.example", Aligned: true}) {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -110,7 +110,7 @@ func TestSubdomainUsesOrganizationalDMARCAndRelaxedAlignment(t *testing.T) {
 
 func TestUnsignedNoPolicy(t *testing.T) {
 	got := Check(context.Background(), FakeDNS{}, Input{Raw: []byte(sample), FromDomain: "client.example"})
-	if got != (Results{SPF: "none", DKIM: "none", DMARC: "none"}) {
+	if got != (Results{SPF: "none", DKIM: "none", DMARC: "none"}) || got.Aligned {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -129,5 +129,45 @@ func TestInvalidOrMissingFromIsPermerrorNotNone(t *testing.T) {
 	}
 	if got := Check(context.Background(), FakeDNS{}, Input{Raw: []byte(sample)}); got.DMARC != "permerror" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAlignment(t *testing.T) {
+	spfOK := map[string][]string{
+		"client.example":      {"v=spf1 ip4:192.0.2.10 -all"},
+		"mail.client.example": {"v=spf1 ip4:192.0.2.10 -all"},
+		"bulk.example":        {"v=spf1 ip4:192.0.2.10 -all"},
+	}
+	ip := net.ParseIP("192.0.2.10")
+
+	got := Check(context.Background(), FakeDNS{TXT: spfOK}, Input{Raw: []byte(sample), RemoteIP: ip, Helo: "mx", EnvelopeFrom: "bounce@mail.client.example", FromDomain: "client.example"})
+	if got.SPF != "pass" || !got.Aligned || got.SPFDomain != "mail.client.example" {
+		t.Fatalf("SPF pass aligned: %+v", got)
+	}
+	got = Check(context.Background(), FakeDNS{TXT: spfOK}, Input{Raw: []byte(sample), RemoteIP: ip, Helo: "mx", EnvelopeFrom: "bounce@bulk.example", FromDomain: "client.example"})
+	if got.SPF != "pass" || got.Aligned || got.SPFDomain != "bulk.example" {
+		t.Fatalf("SPF pass unaligned: %+v", got)
+	}
+	got = Check(context.Background(), FakeDNS{TXT: spfOK}, Input{Raw: []byte(sample), RemoteIP: ip, Helo: "mail.client.example", EnvelopeFrom: "", FromDomain: "client.example"})
+	if got.SPF != "pass" || !got.Aligned || got.SPFDomain != "mail.client.example" {
+		t.Fatalf("null sender uses HELO: %+v", got)
+	}
+
+	raw, rec := signed(t, "eu.client.example")
+	got = Check(context.Background(), FakeDNS{TXT: map[string][]string{"s1._domainkey.eu.client.example": {rec}}}, Input{Raw: raw, FromDomain: "client.example"})
+	if got.DKIM != "pass" || !got.Aligned {
+		t.Fatalf("DKIM subdomain of From org: %+v", got)
+	}
+	raw, rec = signed(t, "esp.example")
+	got = Check(context.Background(), FakeDNS{TXT: map[string][]string{"s1._domainkey.esp.example": {rec}}}, Input{Raw: raw, FromDomain: "client.example"})
+	if got.DKIM != "pass" || got.Aligned {
+		t.Fatalf("DKIM unrelated d=: %+v", got)
+	}
+
+	raw, rec = signed(t, "client.example")
+	got = Check(context.Background(), FakeDNS{TXT: map[string][]string{"s1._domainkey.client.example": {rec}, "client.example": spfOK["client.example"]}},
+		Input{Raw: raw, RemoteIP: ip, Helo: "mx", EnvelopeFrom: "dana@client.example", FromDomain: "", FromInvalid: true})
+	if got.Aligned {
+		t.Fatalf("quoted local part / invalid From aligned: %+v", got)
 	}
 }

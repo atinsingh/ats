@@ -83,6 +83,9 @@ type Auth struct {
 	DKIM       string  `json:"dkim"`
 	DKIMDomain *string `json:"dkimDomain"`
 	DMARC      string  `json:"dmarc"`
+	SPFDomain  *string `json:"spfDomain"`
+	// Aligned: SPF pass or verified DKIM on the From domain's organizational domain (relaxed).
+	Aligned bool `json:"aligned"`
 }
 
 // InboundMail is the POST /internal/v1/inbound-mail body.

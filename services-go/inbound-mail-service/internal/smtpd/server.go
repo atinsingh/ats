@@ -244,8 +244,9 @@ func buildPayload(m *mailparse.Message, auth mailauth.Results, envFrom string, r
 		Attachments:   []appclient.Attachment{},
 		AutoSubmitted: m.AutoSubmitted,
 		Bounce:        m.Report || mailparse.IsBounceSender(envFrom, m.FromAddress),
-		Auth:          appclient.Auth{SPF: auth.SPF, DKIM: auth.DKIM, DKIMDomain: opt(auth.DKIMDomain), DMARC: auth.DMARC},
-		Helo:          opt(helo),
+		Auth: appclient.Auth{SPF: auth.SPF, DKIM: auth.DKIM, DKIMDomain: opt(auth.DKIMDomain), DMARC: auth.DMARC,
+			SPFDomain: opt(auth.SPFDomain), Aligned: auth.Aligned},
+		Helo: opt(helo),
 	}
 	if m.Date != nil {
 		d := m.Date.Format(time.RFC3339)
