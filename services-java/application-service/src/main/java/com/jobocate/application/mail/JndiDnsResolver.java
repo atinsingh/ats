@@ -60,9 +60,14 @@ public class JndiDnsResolver implements DnsResolver {
     }
 
     /** JNDI gives a TXT record as its quoted strings; DKIM keys are often split over several. */
+    /**
+     * Joins a TXT record's character-strings. The JDK returns them separated by single spaces and
+     * quotes only the strings that contain a space or a quote, so a split DKIM key arrives as
+     * {@code "v=DKIM1; k=rsa; p=AAAA" BBBB}. Every string, quoted or bare, is kept; the separators are
+     * dropped.
+     */
     static String joinTxt(String record) {
         String r = record.trim();
-        if (!r.startsWith("\"")) return r;
         StringBuilder sb = new StringBuilder();
         boolean in = false;
         for (int i = 0; i < r.length(); i++) {
@@ -71,7 +76,7 @@ public class JndiDnsResolver implements DnsResolver {
                 in = !in;
             } else if (c == '\\' && in && i + 1 < r.length()) {
                 sb.append(r.charAt(++i));
-            } else if (in) {
+            } else if (in || !Character.isWhitespace(c)) {
                 sb.append(c);
             }
         }
