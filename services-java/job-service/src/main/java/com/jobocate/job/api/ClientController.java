@@ -3,6 +3,7 @@ package com.jobocate.job.api;
 import com.jobocate.job.application.ClientService;
 import com.jobocate.job.application.ClientService.ClientInput;
 import com.jobocate.job.application.ClientService.ClientView;
+import com.jobocate.job.infrastructure.persistence.ClientEntity.CandidateNameDisplay;
 import com.jobocate.job.infrastructure.persistence.ClientEntity.ClientStatus;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -65,9 +66,11 @@ public class ClientController {
             String channel,
             UUID ownerUserId,
             Instant lastContactAt,
-            LocalDate msaEndsOn) {
+            LocalDate msaEndsOn,
+            CandidateNameDisplay candidateNameDisplay) {
         ClientInput toInput() {
-            return new ClientInput(name, status, channel, ownerUserId, lastContactAt, msaEndsOn);
+            return new ClientInput(
+                    name, status, channel, ownerUserId, lastContactAt, msaEndsOn, candidateNameDisplay);
         }
     }
 
@@ -80,7 +83,9 @@ public class ClientController {
             Instant lastContactAt,
             LocalDate msaEndsOn,
             long openJobs,
-            Instant createdAt) {
+            Instant createdAt,
+            /** IATS-271: FULL, or INITIALS on the shortlist links made from now on. */
+            CandidateNameDisplay candidateNameDisplay) {
         static ClientResponse from(ClientView v) {
             var c = v.client();
             return new ClientResponse(
@@ -92,7 +97,8 @@ public class ClientController {
                     c.getLastContactAt(),
                     c.getMsaEndsOn(),
                     v.openJobs(),
-                    c.getCreatedAt());
+                    c.getCreatedAt(),
+                    c.getCandidateNameDisplay());
         }
     }
 }

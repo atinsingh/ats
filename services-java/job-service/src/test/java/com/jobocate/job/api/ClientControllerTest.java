@@ -129,6 +129,45 @@ class ClientControllerTest extends IntegrationTestBase {
     }
 
     @Test
+    void aClientCanAskToSeeCandidatesByInitialsOnly() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String id = createClient(tenant, "{\"name\":\"Initials Co\"}");
+        mvc.perform(get("/api/v1/clients/{id}", id).header(TENANT, tenant.toString()))
+                .andExpect(jsonPath("$.candidateNameDisplay").value("FULL"));
+
+        mvc.perform(
+                        patch("/api/v1/clients/{id}", id)
+                                .header(TENANT, tenant.toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"candidateNameDisplay\":\"INITIALS\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.candidateNameDisplay").value("INITIALS"))
+                .andExpect(jsonPath("$.name").value("Initials Co"));
+        // A change of anything else leaves it as it is.
+        mvc.perform(
+                        patch("/api/v1/clients/{id}", id)
+                                .header(TENANT, tenant.toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(jsonPath("$.candidateNameDisplay").value("INITIALS"));
+        mvc.perform(
+                        patch("/api/v1/clients/{id}", id)
+                                .header(TENANT, tenant.toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"candidateNameDisplay\":\"NICKNAME\"}"))
+                .andExpect(status().isBadRequest());
+        // Another firm can neither read nor change it.
+        mvc.perform(
+                        patch("/api/v1/clients/{id}", id)
+                                .header(TENANT, UUID.randomUUID().toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"candidateNameDisplay\":\"FULL\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/clients/{id}", id).header(TENANT, tenant.toString()))
+                .andExpect(jsonPath("$.candidateNameDisplay").value("INITIALS"));
+    }
+
+    @Test
     void duplicateNameIsAConflictIgnoringCase() throws Exception {
         UUID tenant = UUID.randomUUID();
         createClient(tenant, "{\"name\":\"Globex\"}");

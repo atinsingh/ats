@@ -4,6 +4,7 @@ import com.jobocate.job.domain.JobErrorCodes;
 import com.jobocate.job.domain.JobException;
 import com.jobocate.job.domain.model.JobStatus;
 import com.jobocate.job.infrastructure.persistence.ClientEntity;
+import com.jobocate.job.infrastructure.persistence.ClientEntity.CandidateNameDisplay;
 import com.jobocate.job.infrastructure.persistence.ClientEntity.ClientStatus;
 import com.jobocate.job.infrastructure.persistence.ClientJpaRepository;
 import com.jobocate.platform.tenant.TenantContext;
@@ -37,7 +38,19 @@ public class ClientService {
             String channel,
             UUID ownerUserId,
             Instant lastContactAt,
-            LocalDate msaEndsOn) {}
+            LocalDate msaEndsOn,
+            CandidateNameDisplay candidateNameDisplay) {
+
+        public ClientInput(
+                String name,
+                ClientStatus status,
+                String channel,
+                UUID ownerUserId,
+                Instant lastContactAt,
+                LocalDate msaEndsOn) {
+            this(name, status, channel, ownerUserId, lastContactAt, msaEndsOn, null);
+        }
+    }
 
     public record ClientView(ClientEntity client, long openJobs) {}
 
@@ -99,6 +112,7 @@ public class ClientService {
         if (in.ownerUserId() != null) c.setOwnerUserId(in.ownerUserId());
         if (in.lastContactAt() != null) c.setLastContactAt(in.lastContactAt());
         if (in.msaEndsOn() != null) c.setMsaEndsOn(in.msaEndsOn());
+        if (in.candidateNameDisplay() != null) c.setCandidateNameDisplay(in.candidateNameDisplay());
     }
 
     private Map<UUID, Long> openJobs(UUID tenant, List<ClientEntity> rows) {

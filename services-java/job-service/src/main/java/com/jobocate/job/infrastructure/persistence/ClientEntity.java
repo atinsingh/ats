@@ -25,6 +25,12 @@ public class ClientEntity extends AuditableEntity {
         PROSPECT
     }
 
+    /** How a client sees the people put forward on a shortlist link (IATS-271). */
+    public enum CandidateNameDisplay {
+        FULL,
+        INITIALS
+    }
+
     @Id private UUID id;
 
     @Column(name = "tenant_id", nullable = false, updatable = false)
@@ -48,6 +54,10 @@ public class ClientEntity extends AuditableEntity {
 
     @Column(name = "msa_ends_on")
     private LocalDate msaEndsOn;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "candidate_name_display", nullable = false)
+    private CandidateNameDisplay candidateNameDisplay = CandidateNameDisplay.FULL;
 
     protected ClientEntity() {}
 
@@ -111,5 +121,13 @@ public class ClientEntity extends AuditableEntity {
 
     public void setMsaEndsOn(LocalDate msaEndsOn) {
         this.msaEndsOn = msaEndsOn;
+    }
+
+    public CandidateNameDisplay getCandidateNameDisplay() {
+        return candidateNameDisplay;
+    }
+
+    public void setCandidateNameDisplay(CandidateNameDisplay candidateNameDisplay) {
+        this.candidateNameDisplay = candidateNameDisplay;
     }
 }
