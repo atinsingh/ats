@@ -47,6 +47,7 @@ import {
   type Submittal,
   type SubmittalStatus,
 } from '../../lib/submittals/submittals';
+import { deliveryNote, statusLabelFor } from '../../lib/mail/mail';
 import { Stat, StatStrip } from '../StatStrip';
 import { AddPassReason } from './AddPassReason';
 import { AnswerClient } from './AnswerClient';
@@ -287,10 +288,10 @@ export function SubmittalsBoard({
                           <span
                             className={cn(
                               'whitespace-nowrap rounded-full px-2.5 py-0.5 text-caption font-semibold',
-                              STATUS_TONE[s.status],
+                              s.sendFailed ? 'bg-danger-soft text-danger' : STATUS_TONE[s.status],
                             )}
                           >
-                            {STATUS_LABEL[s.status]}
+                            {statusLabelFor(s, STATUS_LABEL[s.status])}
                           </span>
                           {answered ? (
                             <Badge
@@ -299,6 +300,18 @@ export function SubmittalsBoard({
                             >
                               Reply needs you
                             </Badge>
+                          ) : null}
+                          {deliveryNote(s.mailDelivery) ? (
+                            <span
+                              className={cn(
+                                'block text-caption',
+                                deliveryNote(s.mailDelivery)!.tone === 'danger'
+                                  ? 'font-medium text-danger'
+                                  : 'text-muted-foreground',
+                              )}
+                            >
+                              {deliveryNote(s.mailDelivery)!.text}
+                            </span>
                           ) : null}
                           {s.replyWaiting ? (
                             <span className="block text-caption font-medium text-foreground">

@@ -83,6 +83,10 @@ export interface Submittal {
    * decision was recorded since. No chase or pause is suggested while this is set.
    */
   replyWaiting?: boolean;
+  /** IATS-273: delivery of the latest email sent from Insyght, if any. */
+  mailDelivery?: 'SENDING' | 'SENT' | 'FAILED' | 'BOUNCED';
+  /** The latest email failed or bounced: never treated as sent, never chased. */
+  sendFailed?: boolean;
   /** Why it cannot go out. Set when status is "blocked". */
   block?: { kind: 'duplicate' | 'margin'; detail: string };
 }

@@ -27,6 +27,7 @@ import {
   mailErrorText,
   mailRequestOf,
   sendPayload,
+  SENT_QUEUED,
   type ApprovedPreview,
   type SubmittalMailDraft,
 } from '../../lib/mail/mail';
@@ -148,7 +149,7 @@ export function SendFromInsyght({
         </DialogHeader>
         {sent ? (
           <p role="status" className="text-sm text-success">
-            Sent. Replies to it will appear under Replies.
+            {SENT_QUEUED}
           </p>
         ) : preview ? (
           <section aria-label="Preview" className="flex flex-col gap-2 text-sm">

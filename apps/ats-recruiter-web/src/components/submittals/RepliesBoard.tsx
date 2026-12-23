@@ -14,6 +14,7 @@ import {
   reviewMode,
   WARNING_TEXT,
   oneClickAllowed,
+  proposalNote,
   choiceFrom,
   confidenceLabel,
   confirmProblem,
@@ -174,8 +175,16 @@ function ReplyCard({
       )}
       {auto ? (
         <p className="text-sm">{auto}</p>
-      ) : mail.proposalStatus === 'PENDING' ? (
-        <p className="text-sm text-muted-foreground">Insyght is reading this reply…</p>
+      ) : proposalNote(mail) ? (
+        <p
+          className={
+            mail.proposalStatus === 'FAILED'
+              ? 'text-sm font-medium text-foreground'
+              : 'text-sm text-muted-foreground'
+          }
+        >
+          {proposalNote(mail)}
+        </p>
       ) : proposal ? (
         <div className="rounded-md border border-border p-3 text-sm">
           <p>

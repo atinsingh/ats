@@ -68,6 +68,10 @@ export function toSubmittalRows(
     applicationId: r.applicationId,
     ...(r.clientAvailability ? { clientAvailability: r.clientAvailability } : {}),
     ...(r.replyWaiting ? { replyWaiting: true } : {}),
+    ...(r.mailDelivery ? { mailDelivery: r.mailDelivery } : {}),
+    ...(r.sendFailed || r.mailDelivery === 'FAILED' || r.mailDelivery === 'BOUNCED'
+      ? { sendFailed: true }
+      : {}),
     ...(replyBy.has(r.id)
       ? {
           replyBy: replyBy.get(r.id)!.replyBy,

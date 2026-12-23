@@ -345,7 +345,14 @@ export type SubmittalRecord = {
    * was recorded since. Never suggest a chase or pause while this is true.
    */
   replyWaiting?: boolean;
+  /** IATS-273: delivery of the latest email sent from Insyght for this submittal, if any. */
+  mailDelivery?: MailDeliveryStatus | null;
+  /** The latest email failed or bounced: nothing reached the client, so nothing is chased. */
+  sendFailed?: boolean;
 };
+
+/** IATS-273: where an email sent from Insyght stands with the relay and the client's server. */
+export type MailDeliveryStatus = 'SENDING' | 'SENT' | 'FAILED' | 'BOUNCED';
 
 /** IATS-273: the agency's own sending domain. Mail goes out from reply.<domain>. */
 export type MailDomainStatus = 'PENDING' | 'VERIFIED' | 'FAILED';
@@ -413,11 +420,24 @@ export type ErasureReviewItem = {
 };
 
 /** Replies and calls waiting on the firm, and the submittals they hold (no chase for those). */
-export type MailWaiting = { repliesWaiting: number; submittalIds: string[] };
-export type SubmittalMailSent = { threadId: string; messageId: string; sentAt: string };
+export type MailWaiting = {
+  repliesWaiting: number;
+  submittalIds: string[];
+  /** Submittals whose latest email failed or bounced. */
+  failedSends?: number;
+};
+/** `delivery` is QUEUED: the relay has not taken it yet; see the thread for SENT or FAILED. */
+export type SubmittalMailSent = {
+  threadId: string;
+  messageId: string;
+  sentAt: string;
+  delivery?: 'QUEUED';
+};
 export type MailMessage = {
   id: string;
   direction: 'OUTBOUND' | 'INBOUND';
+  /** Outbound only. */
+  deliveryStatus?: MailDeliveryStatus | null;
   fromAddress: string;
   subject: string | null;
   bodyText: string | null;
@@ -459,7 +479,8 @@ export type InboundMail = {
     confidence: number;
     span: string | null;
   } | null;
-  proposalStatus: 'PENDING' | 'READY' | 'NONE';
+  /** FAILED: no proposal could be made, or it timed out. A person reviews it. */
+  proposalStatus: 'PENDING' | 'READY' | 'NONE' | 'FAILED';
   oneClick: boolean;
   resolution: null | 'CONFIRMED' | 'DISMISSED' | 'NOT_A_DECISION';
   resolvedAt: string | null;

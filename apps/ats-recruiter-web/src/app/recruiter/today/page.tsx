@@ -61,7 +61,13 @@ import { representativeSubmittals } from '../../../lib/submittals/representative
 import { loadErasureCount } from '../../../lib/mail/erasure-live';
 import { erasureLine } from '../../../lib/mail/erasure-review';
 import { loadWaiting } from '../../../lib/mail/waiting-live';
-import { canChase, waitingCount, waitingLine, withWaiting } from '../../../lib/submittals/chase';
+import {
+  canChase,
+  failedSendsLine,
+  waitingCount,
+  waitingLine,
+  withWaiting,
+} from '../../../lib/submittals/chase';
 
 export const dynamic = 'force-dynamic';
 
@@ -201,7 +207,11 @@ export default async function CommandCenterPage() {
   const line = waitingLine(mailReplies);
   // Live only and administrators only: null on 403, 404 or errors shows nothing.
   const erasure = erasureLine(erasureCount);
+  const failedSends = failedSendsLine(liveWaiting);
   const mailAttention: Attention[] = [
+    ...(failedSends
+      ? [{ id: 'mail-failed', tone: 'danger' as const, ...failedSends, sample: false }]
+      : []),
     ...(line ? [{ id: 'mail-replies', tone: 'warning' as const, ...line, sample: false }] : []),
     ...(erasure
       ? [{ id: 'erasure-review', tone: 'warning' as const, ...erasure, sample: false }]

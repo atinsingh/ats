@@ -17,7 +17,7 @@ import {
   DialogTrigger,
 } from '@jobocate/ui';
 
-import { CHANNEL_LABEL, DECISION_LABEL, mailErrorText } from '../../lib/mail/mail';
+import { CHANNEL_LABEL, DECISION_LABEL, mailErrorText, messageLabel } from '../../lib/mail/mail';
 import type { ApiTarget } from './RecordReply';
 import { ThreadReply } from './ThreadReply';
 
@@ -138,8 +138,7 @@ export function SubmittalHistory({
               {t.messages.map((m) => (
                 <li key={m.id} className="rounded-md bg-muted p-2">
                   <p className="text-caption text-muted-foreground">
-                    {m.direction === 'OUTBOUND' ? 'Sent' : 'Received'} · {m.fromAddress} ·{' '}
-                    {new Date(m.at).toLocaleString('en-GB')}
+                    {messageLabel(m)} · {m.fromAddress} · {new Date(m.at).toLocaleString('en-GB')}
                   </p>
                   <p className="whitespace-pre-wrap">
                     {m.bodyText ?? 'Text deleted after 90 days.'}

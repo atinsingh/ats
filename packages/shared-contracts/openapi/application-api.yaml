@@ -404,8 +404,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [threadId, messageId, sentAt]
+                required: [threadId, messageId, sentAt, delivery]
                 properties:
+                  delivery: { type: string, enum: [QUEUED], description: 'Queued for the relay; the thread shows SENDING, SENT, FAILED or BOUNCED.' }
                   threadId: { type: string, format: uuid }
                   messageId: { type: string }
                   sentAt: { type: string, format: date-time }
@@ -492,6 +493,7 @@ paths:
                 properties:
                   repliesWaiting: { type: integer, minimum: 0 }
                   submittalIds: { type: array, items: { type: string, format: uuid } }
+                  failedSends: { type: integer, minimum: 0, description: Submittals whose latest email failed or bounced. }
         '404': { description: Mail is not set up for the firm. }
         '503': { description: Mail is not configured on this server. }
   /api/v1/mail/inbound:
@@ -749,6 +751,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         direction: { type: string, enum: [OUTBOUND, INBOUND] }
+        deliveryStatus: { type: ['string', 'null'], enum: [SENDING, SENT, FAILED, BOUNCED, null], description: Outbound only. }
         fromAddress: { type: string }
         subject: { type: ['string', 'null'] }
         bodyText: { type: ['string', 'null'], description: Null once purged after 90 days. }
@@ -801,7 +804,7 @@ components:
           type: ['string', 'null']
           enum: [failed, unverified, different_sender, null]
           description: 'Server-computed allowlist: null only for a DMARC pass or an aligned SPF or DKIM pass; known failures are failed, everything else unverified; different_sender when From is not the thread''s client contact. oneClick is always false when set, and confirming needs reviewed and warningAcknowledged.'
-        proposalStatus: { type: string, enum: [PENDING, READY, NONE] }
+        proposalStatus: { type: string, enum: [PENDING, READY, NONE, FAILED], description: 'FAILED: no proposal could be made or it timed out; a person reviews it.' }
         oneClick: { type: boolean }
         resolution: { type: ['string', 'null'], enum: [CONFIRMED, DISMISSED, NOT_A_DECISION, null] }
         resolvedAt: { type: ['string', 'null'], format: date-time }

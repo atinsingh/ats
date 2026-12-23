@@ -25,6 +25,61 @@ export const CHANNEL_LABEL: Record<SubmittalDecision['channel'], string> = {
   other: 'Other',
 };
 
+export type DeliveryStatus = 'SENDING' | 'SENT' | 'FAILED' | 'BOUNCED';
+
+export const DELIVERY_LABEL: Record<DeliveryStatus, string> = {
+  SENDING: 'Sending',
+  SENT: 'Sent',
+  FAILED: 'Failed',
+  BOUNCED: 'Bounced',
+};
+
+/**
+ * What the submittal row says about the email from Insyght. A failed or bounced email is never
+ * shown as sent and waiting for a reply.
+ */
+export function deliveryNote(
+  status: DeliveryStatus | null | undefined,
+): { text: string; tone: 'muted' | 'danger' } | null {
+  switch (status) {
+    case 'SENDING':
+      return { text: 'Email sending', tone: 'muted' };
+    case 'SENT':
+      return { text: 'Email sent', tone: 'muted' };
+    case 'FAILED':
+      return {
+        text: 'Send failed: the relay did not take it. Nothing reached the client.',
+        tone: 'danger',
+      };
+    case 'BOUNCED':
+      return { text: "Send failed: the client's mail server bounced it.", tone: 'danger' };
+    default:
+      return null;
+  }
+}
+
+/** The status chip: a failed or bounced email reads "Send failed", never "with the client". */
+export function statusLabelFor(
+  s: { sendFailed?: boolean; mailDelivery?: DeliveryStatus | null },
+  label: string,
+): string {
+  return s.sendFailed || s.mailDelivery === 'FAILED' || s.mailDelivery === 'BOUNCED'
+    ? 'Send failed'
+    : label;
+}
+
+/** Outbound history line: "Sent", "Sending", "Failed" or "Bounced"; inbound reads "Received". */
+export function messageLabel(m: {
+  direction: 'OUTBOUND' | 'INBOUND';
+  deliveryStatus?: DeliveryStatus | null;
+}): string {
+  if (m.direction === 'INBOUND') return 'Received';
+  return m.deliveryStatus ? DELIVERY_LABEL[m.deliveryStatus] : 'Sent';
+}
+
+export const SENT_QUEUED =
+  'Queued: Insyght is sending it now. Its delivery shows on the submittal.';
+
 export const ROUTE_LABEL: Record<InboundMail['route'], string> = {
   THREAD: 'Reply on the submittal thread',
   SENDER: 'Sent to your address',
@@ -289,7 +344,15 @@ export function authSummary(m: Pick<InboundMail, 'auth' | 'authWarning'>): {
 }
 
 /** One click only for a reply the server marked so and that carries no sender warning. */
-export const oneClickAllowed = (m: InboundMail) => m.oneClick && authWarning(m) === null;
+export const oneClickAllowed = (m: InboundMail) =>
+  m.oneClick && authWarning(m) === null && m.proposalStatus === 'READY';
+
+/** What the proposal area says, or null when there is a proposal to show. */
+export function proposalNote(m: InboundMail): string | null {
+  if (m.proposalStatus === 'PENDING') return 'Insyght is reading this reply…';
+  if (m.proposalStatus === 'FAILED') return "Couldn't read this reply. Review it.";
+  return null;
+}
 
 /** Auto-replies and bounces are never decisions. */
 export function notADecision(m: InboundMail): string | null {

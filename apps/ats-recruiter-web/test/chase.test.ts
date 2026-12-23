@@ -97,8 +97,13 @@ test('parseWaiting accepts only a well-formed answer', () => {
   assert.deepEqual(parseWaiting({ repliesWaiting: 2, submittalIds: ['a', 5, 'b'] }), {
     repliesWaiting: 2,
     submittalIds: ['a', 'b'],
+    failedSends: 0,
   });
-  assert.deepEqual(parseWaiting({ repliesWaiting: 0 }), { repliesWaiting: 0, submittalIds: [] });
+  assert.deepEqual(parseWaiting({ repliesWaiting: 0 }), {
+    repliesWaiting: 0,
+    submittalIds: [],
+    failedSends: 0,
+  });
   assert.equal(parseWaiting(null), null);
   assert.equal(parseWaiting({ repliesWaiting: '2' }), null);
   assert.equal(parseWaiting({ repliesWaiting: Number.NaN }), null);
