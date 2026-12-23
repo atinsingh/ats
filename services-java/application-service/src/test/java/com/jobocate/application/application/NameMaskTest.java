@@ -100,6 +100,19 @@ class NameMaskTest {
         NameMask.check(List.of("王"));
     }
 
+    /** The recruiter app's weekly update uses the same rules; both read this fixture. */
+    @Test
+    void initialsMatchTheSharedFixtureTheRecruiterAppAlsoUses() throws Exception {
+        var fixture = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                java.nio.file.Path.of("../../packages/shared-contracts/fixtures/name-initials.json").toFile());
+        assertThat(fixture.get("cases").size()).isGreaterThan(5);
+        for (var c : fixture.get("cases")) {
+            String name = c.get("name").asText();
+            if (c.path("nfd").asBoolean(false)) name = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD);
+            assertThat(NameMask.initials(name)).as(c.get("name").asText()).isEqualTo(c.get("initials").asText());
+        }
+    }
+
     @Test
     void initialsUseTheFirstAndLastName() {
         assertThat(NameMask.initials("Dana Carter")).isEqualTo("D. C.");

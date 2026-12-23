@@ -1,4 +1,6 @@
-import type { Job, SubmittalRecord } from '@jobocate/api-sdk';
+import type { CandidateNameDisplay, Job, SubmittalRecord } from '@jobocate/api-sdk';
+
+import { initials } from '../names/initials.ts';
 
 import { businessDaysBetween, FOLLOW_UP_BUSINESS_DAYS } from '../submittals/submittals.ts';
 
@@ -60,13 +62,26 @@ export function weeklyUpdate(input: {
   submittals: readonly WeeklySubmittal[];
   names: ReadonlyMap<string, string>;
   now: Date;
+  /**
+   * IATS-271: the client's own setting. Anything but FULL (missing, or not loaded) shows initials:
+   * a draft never falls back to full names.
+   */
+  nameDisplay?: CandidateNameDisplay | null;
 }): { subject: string; body: string } | null {
   const { clientId, contact, jobs, names, now } = input;
+  const full = input.nameDisplay === 'FULL';
+  // An initials-only client reads initials, except for people they asked to interview or made an
+  // offer to: they know who those are by then, so full names are expected there.
+  const named = (s: WeeklySubmittal) => {
+    const name = names.get(s.candidateProfileId);
+    if (!name) return [];
+    return full || s.status === 'INTERVIEW' || s.status === 'OFFER' ? [name] : [initials(name)];
+  };
   const sent = sentTo(clientId, jobs, input.submittals);
   const thisWeek = (iso?: string | null) =>
     Boolean(iso) && now.getTime() - Date.parse(iso!) < WEEK && Date.parse(iso!) <= now.getTime();
   const who = (rows: WeeklySubmittal[]) => {
-    const known = rows.flatMap((s) => names.get(s.candidateProfileId) ?? []);
+    const known = rows.flatMap(named);
     const other = rows.length - known.length;
     return list(
       other

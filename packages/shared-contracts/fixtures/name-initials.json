@@ -1,0 +1,17 @@
+{
+  "description": "IATS-271: initials a client sees on an initials-only shortlist and weekly update. application-service NameMask.initials and ats-recruiter-web lib/names/initials.ts must both give these. Made-up names.",
+  "cases": [
+    { "name": "Dana Carter", "initials": "D. C." },
+    { "name": "  mary ann van berg ", "initials": "M. B." },
+    { "name": "Madonna", "initials": "M." },
+    { "name": "Priya S.", "initials": "P. S." },
+    { "name": "Élodie Ørsted", "initials": "É. Ø." },
+    { "name": "Anne‑Marie Dupont", "initials": "A. D." },
+    { "name": "José O’Brien", "initials": "J. O." },
+    { "name": "Łukasz Nowak", "initials": "Ł. N." },
+    { "name": "김민수", "initials": "김." },
+    { "name": "김민수", "initials": "김.", "nfd": true },
+    { "name": "山田 太郎", "initials": "山. 太." },
+    { "name": "", "initials": "" }
+  ]
+}

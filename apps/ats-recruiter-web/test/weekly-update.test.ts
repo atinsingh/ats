@@ -25,7 +25,15 @@ const row = (person: string, over: Partial<WeeklySubmittal> = {}): WeeklySubmitt
 });
 const names = new Map(['ann', 'bob', 'cy', 'dee'].map((n) => [n, n.toUpperCase()]));
 const draft = (submittals: WeeklySubmittal[], jobs = [job('a')]) =>
-  weeklyUpdate({ clientId: 'c1', contact: 'Dana Whitfield', jobs, submittals, names, now });
+  weeklyUpdate({
+    clientId: 'c1',
+    contact: 'Dana Whitfield',
+    jobs,
+    submittals,
+    names,
+    now,
+    nameDisplay: 'FULL',
+  });
 
 test('says who was sent, who moves forward and who they passed on and why', () => {
   const { body, subject } = draft([
@@ -92,4 +100,42 @@ test('nothing open and nothing recent means no draft, and an unread name is not 
   assert.equal(draft([], []), null);
   assert.match(draft([row('ann'), row('ghost')])!.body, /ANN and 1 more\./);
   assert.match(draft([row('ghost')])!.body, /this week: 1 person\./);
+});
+
+test('an initials-only client reads initials for people still under review, full names once they interview', () => {
+  // IATS-271
+  const people = new Map([
+    ['ann', 'Ann Lee'],
+    ['bob', 'Bob Stone'],
+    ['cy', 'Cy Park'],
+  ]);
+  const rows = [
+    row('ann'),
+    row('bob', { status: 'INTERVIEW', submittedAt: '2026-12-01T10:00:00Z' }),
+    row('cy', {
+      status: 'CLIENT_PASSED',
+      submittedAt: '2026-12-01T10:00:00Z',
+      lastClientActivityAt: '2026-12-16T10:00:00Z',
+    }),
+  ];
+  const make = (nameDisplay: 'FULL' | 'INITIALS' | null | undefined) =>
+    weeklyUpdate({
+      clientId: 'c1',
+      contact: 'Dana',
+      jobs: [job('a')],
+      submittals: rows,
+      names: people,
+      now,
+      nameDisplay,
+    })!.body;
+  const body = make('INITIALS');
+  assert.doesNotMatch(body, /Ann Lee|Cy Park/);
+  assert.match(body, /Sent to you this week: A\. L\./);
+  assert.match(body, /You passed on C\. P\./);
+  // The client already knows the people they asked to interview.
+  assert.match(body, /Moving forward: Bob Stone/);
+  // Not known or not loaded: initials, never full names.
+  assert.doesNotMatch(make(undefined), /Ann Lee/);
+  assert.doesNotMatch(make(null), /Ann Lee/);
+  assert.match(make('FULL'), /Ann Lee/);
 });

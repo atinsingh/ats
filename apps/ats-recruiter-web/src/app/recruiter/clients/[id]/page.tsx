@@ -148,11 +148,13 @@ async function loadLive(id: string, now: Date): Promise<Loaded | null> {
                 submittals,
                 names,
                 now,
+                nameDisplay: rec.candidateNameDisplay ?? null,
               })
             : null,
         failed: !read || missed,
       },
-      nameDisplay: rec.candidateNameDisplay ?? 'FULL',
+      // Fail closed: a client whose setting did not come back is treated as initials only.
+      nameDisplay: rec.candidateNameDisplay ?? 'INITIALS',
       responsiveness,
       client: toClientRows([rec], cfg.recruiterUserId)[0]!,
       contacts: toAccountContacts(contacts),
@@ -250,6 +252,7 @@ export default async function ClientAccountPage({ params }: { params: Promise<{ 
           failed={weekly.failed}
           today={today}
           reminders={Array.isArray(steps) ? steps.filter((s) => !s.doneAt) : null}
+          initialsOnly={nameDisplay !== 'FULL'}
         />
 
         {live ? (

@@ -24,12 +24,15 @@ export function WeeklyUpdate({
   failed,
   today,
   reminders,
+  initialsOnly = false,
 }: ApiTarget & {
   clientId: string;
   to: string | null;
   draft: { subject: string; body: string } | null;
   failed: boolean;
   today: string;
+  /** IATS-271: the client sees people by initials until they ask to interview. */
+  initialsOnly?: boolean;
   /** Open next steps on this client, or null when this person cannot set one. */
   reminders: { body: string; dueOn: string }[] | null;
 }) {
@@ -65,8 +68,9 @@ export function WeeklyUpdate({
         ) : (
           <>
             <label htmlFor={`${id}-body`} className="text-sm text-muted-foreground">
-              Written from their orders. It uses people&apos;s full names and leaves out pay, rates
-              and your notes. Read it before you send it.
+              {initialsOnly
+                ? 'Written from their orders. People they have not asked to interview are shortened to initials, as this client asked. It leaves out pay, rates and your notes. Read it before you send it.'
+                : 'Written from their orders. It uses people’s full names and leaves out pay, rates and your notes. Read it before you send it.'}
             </label>
             <Textarea
               id={`${id}-body`}
