@@ -10,12 +10,20 @@ application-service and the AI worker.
 ## What it will and will not do
 
 - **Final destination only, never a relay.** Every `RCPT TO` is checked with application-service
-  (`GET /internal/v1/inbound-mail/recipients`), cached (accepted for `INBOUND_LOOKUP_CACHE_TTL`,
+  (`POST /internal/v1/inbound-mail/recipients` with `{"address": ...}`, so addresses never sit in a
+  URL or an error message), cached (accepted for `INBOUND_LOOKUP_CACHE_TTL`,
   unknown for a fifth of it, failures never cached). Unknown recipients get `550 5.1.1` at RCPT
   time. A lookup failure gets `451 4.4.3` so the sender retries (fail closed). No AUTH is offered.
 - **No backscatter.** The message is posted to application-service before the `250`; a refusal is
   given in the SMTP session (`550` for 404/4xx, `451` for 5xx or network errors, including a
   wrong internal token). The service never generates bounce mail.
+- **One agency per transaction.** Once a recipient is accepted, a recipient on another domain gets
+  `452 4.5.3` so the sender sends it separately; a payload never mixes two agencies' recipients.
+- **Strict headers.** Exactly one `From` field holding exactly one address, and at most one
+  `Subject`, `Date`, `Message-ID`, `In-Reply-To`, `References`, `To` and `Cc`; anything else is
+  refused with `550 5.6.0` (RFC 5322 3.6, RFC 7489 6.6.1). The DMARC From domain is taken after the
+  last `@` and IDNA-normalised; a quoted or multi-`@` local part or an invalid domain records DMARC
+  `permerror`, never `none`.
 - **Limits.** `INBOUND_MAX_BYTES` (15 MB default) at DATA (`552`), `INBOUND_MAX_RECIPIENTS`
   (`452` beyond it), 4096-byte lines, 60 s read/write timeouts. MIME walking stops at 100 parts or
   depth 10; each text part is read up to 2 MB and the body kept to 200,000 characters.
@@ -31,8 +39,9 @@ application-service and the AI worker.
   reverse path, `multipart/report` or delivery-status parts, or a MAILER-DAEMON/postmaster
   sender. application-service never classifies these as decisions. `List-Id` alone is not treated
   as automatic, so a reply sent through a client's group address is still read.
-- **Logs** carry counts, routes and auth results; addresses are masked (`d***@client.example`)
-  and bodies are never logged.
+- **Logs** carry counts, routes and auth results; addresses are masked (`d***@client.example`),
+  internal-API errors are reduced to a status or a fixed message (never the URL), and bodies are
+  never logged.
 
 Message ids (`messageId`, `inReplyTo`, `references`) are sent with angle brackets, e.g.
 `<abc@reply.agency.example>`. Recipients are lowercased, deduplicated and sent with `s-<token>@`

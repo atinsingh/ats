@@ -50,7 +50,12 @@ func (f *fakeApp) handler() http.Handler {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		if f.accept[r.URL.Query().Get("address")] {
+		var q struct{ Address string }
+		if r.Method != http.MethodPost || r.URL.RawQuery != "" || json.NewDecoder(r.Body).Decode(&q) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if f.accept[q.Address] {
 			_, _ = w.Write([]byte(`{"accept":true}`))
 			return
 		}
@@ -210,6 +215,43 @@ func TestOversizedMessageIsRefused(t *testing.T) {
 	}
 	if len(app.stored) != 0 {
 		t.Fatal("stored an oversized message")
+	}
+}
+
+func TestOneRecipientDomainPerTransaction(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true, "s-xyz@reply.other.example": true}}
+	addr := start(t, app, 1<<20)
+	err := send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example", "s-xyz@reply.other.example"}, reply)
+	var se *smtp.SMTPError
+	if !errors.As(err, &se) || se.Code != 452 || se.EnhancedCode != (smtp.EnhancedCode{4, 5, 3}) {
+		t.Fatalf("want 452 4.5.3, got %v", err)
+	}
+	if app.lookups != 1 {
+		t.Fatalf("second domain was looked up: %d", app.lookups)
+	}
+}
+
+func TestDuplicateFromIsRefused(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
+	addr := start(t, app, 1<<20)
+	two := "From: boss@client.example\r\nFrom: attacker@evil.example\r\nSubject: Re: x\r\n\r\nPass.\r\n"
+	if err := send(t, addr, "attacker@evil.example", []string{"s-abc@reply.agency.example"}, two); code(err) != 550 {
+		t.Fatalf("want 550, got %v", err)
+	}
+	if len(app.stored) != 0 {
+		t.Fatal("stored a message with two From fields")
+	}
+}
+
+func TestQuotedLocalPartGetsDMARCPermerror(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
+	addr := start(t, app, 1<<20)
+	spoof := "From: \"boss@client.example\"@evil.example\r\nSubject: Re: x\r\n\r\nInterview.\r\n"
+	if err := send(t, addr, "x@evil.example", []string{"s-abc@reply.agency.example"}, spoof); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.stored) != 1 || app.stored[0].Auth.DMARC != "permerror" {
+		t.Fatalf("%+v", app.stored)
 	}
 }
 

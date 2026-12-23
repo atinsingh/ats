@@ -1,6 +1,7 @@
 package mailparse
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -201,4 +202,46 @@ func TestMalformedHeader(t *testing.T) {
 
 func itoa(i int) string {
 	return strings.TrimSpace(strings.Repeat(" ", 0) + string(rune('a'+i)))
+}
+
+func TestRepeatedSingleFieldsAreMalformed(t *testing.T) {
+	for _, k := range []string{"From: b@client.example", "Subject: other", "Date: Wed, 23 Dec 2026 10:00:00 +0000",
+		"Message-ID: <x@y>", "In-Reply-To: <a@b>", "References: <a@b>", "To: z@client.example", "Cc: z@client.example"} {
+		head := "From: a@client.example\nTo: s-abc@reply.agency.example\nCc: c@client.example\nSubject: Re: x\n" +
+			"Date: Tue, 22 Dec 2026 10:00:00 +0000\nMessage-ID: <m@client.example>\nIn-Reply-To: <o@r>\nReferences: <o@r>\n"
+		if _, err := Parse(crlf(head+k+"\n\nbody\n"), DefaultLimits); !errors.Is(err, ErrMalformed) {
+			t.Fatalf("%q twice accepted: %v", k, err)
+		}
+	}
+	if _, err := Parse(crlf("From: a@client.example, b@evil.example\nSubject: x\n\nbody\n"), DefaultLimits); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("two From addresses accepted: %v", err)
+	}
+	if _, err := Parse(crlf("Subject: x\n\nbody\n"), DefaultLimits); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("missing From accepted: %v", err)
+	}
+}
+
+func TestFromDomain(t *testing.T) {
+	cases := map[string]struct {
+		domain  string
+		invalid bool
+	}{
+		"dana@client.example":              {"client.example", false},
+		"dana@Bücher.example":              {"xn--bcher-kva.example", false},
+		"boss@client.example@evil.example": {"", true},
+		"\"boss\"@evil.example":            {"", true},
+		"dana@localhost":                   {"", true},
+		"dana@bad_host!.example":           {"", true},
+		"nodomain":                         {"", true},
+	}
+	for in, want := range cases {
+		d, bad := FromDomain(in)
+		if d != want.domain || bad != want.invalid {
+			t.Fatalf("%q: got %q %v", in, d, bad)
+		}
+	}
+	m, err := Parse(crlf("From: \"boss@client.example\"@evil.example\nSubject: x\n\nbody\n"), DefaultLimits)
+	if err != nil || !m.FromInvalid || m.FromDomain != "" {
+		t.Fatalf("quoted local part: %+v %v", m, err)
+	}
 }

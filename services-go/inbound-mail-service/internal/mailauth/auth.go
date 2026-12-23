@@ -37,7 +37,8 @@ type Input struct {
 	RemoteIP     net.IP
 	Helo         string
 	EnvelopeFrom string
-	FromDomain   string // header From domain
+	FromDomain   string // header From domain, IDNA-normalised
+	FromInvalid  bool   // the From address could not be trusted for DMARC (see mailparse.FromDomain)
 }
 
 // MaxSignatures bounds DKIM work per message.
@@ -82,8 +83,14 @@ func Check(ctx context.Context, r Resolver, in Input) Results {
 		res.DKIMDomain = dkimPassDomains[0]
 	}
 
+	if in.FromInvalid {
+		// A quoted or multi-'@' local part could point DMARC at a domain the sender controls.
+		res.DMARC = "permerror"
+		return res
+	}
 	from := strings.ToLower(strings.TrimSuffix(in.FromDomain, "."))
 	if from == "" {
+		res.DMARC = "permerror"
 		return res
 	}
 	rec, policyDomain, derr := lookupDMARC(from, lookupTXT)

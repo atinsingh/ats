@@ -98,14 +98,15 @@ type session struct {
 }
 
 var (
-	errNoSuchUser = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 1, 1}, Message: "No such recipient here"}
-	errBadAddress = &smtp.SMTPError{Code: 501, EnhancedCode: smtp.EnhancedCode{5, 1, 3}, Message: "Bad recipient address"}
-	errTempLookup = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 4, 3}, Message: "Temporary lookup failure, try again later"}
-	errTempStore  = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 3, 0}, Message: "Temporary failure, try again later"}
-	errRejected   = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 7, 1}, Message: "Message refused"}
-	errMalformed  = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 6, 0}, Message: "Malformed message"}
-	errTooBig     = &smtp.SMTPError{Code: 552, EnhancedCode: smtp.EnhancedCode{5, 3, 4}, Message: "Message too big"}
-	errNoRcpt     = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 5, 1}, Message: "No valid recipients"}
+	errNoSuchUser  = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 1, 1}, Message: "No such recipient here"}
+	errBadAddress  = &smtp.SMTPError{Code: 501, EnhancedCode: smtp.EnhancedCode{5, 1, 3}, Message: "Bad recipient address"}
+	errTempLookup  = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 4, 3}, Message: "Temporary lookup failure, try again later"}
+	errTempStore   = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 3, 0}, Message: "Temporary failure, try again later"}
+	errRejected    = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 7, 1}, Message: "Message refused"}
+	errMalformed   = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 6, 0}, Message: "Malformed message"}
+	errTooBig      = &smtp.SMTPError{Code: 552, EnhancedCode: smtp.EnhancedCode{5, 3, 4}, Message: "Message too big"}
+	errOtherDomain = &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 5, 3}, Message: "Too many recipient domains, send separately"}
+	errNoRcpt      = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 5, 1}, Message: "No valid recipients"}
 )
 
 func (s *session) Mail(from string, _ *smtp.MailOptions) error {
@@ -136,6 +137,11 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 	addr, ok := normalize(to)
 	if !ok {
 		return errBadAddress
+	}
+	// One recipient domain (so one agency) per transaction: the sender retries the others
+	// separately, and a payload can never carry two tenants' recipients.
+	if len(s.rcpts) > 0 && domainOf(s.rcpts[0]) != domainOf(addr) {
+		return errOtherDomain
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -178,12 +184,9 @@ func (s *session) Data(r io.Reader) error {
 	if err != nil {
 		return errMalformed
 	}
-	fromDomain := ""
-	if _, d, ok := strings.Cut(msg.FromAddress, "@"); ok {
-		fromDomain = d
-	}
 	auth := mailauth.Check(context.Background(), s.b.deps.Resolver, mailauth.Input{
-		Raw: raw, RemoteIP: s.ip, Helo: s.conn.Hostname(), EnvelopeFrom: s.from, FromDomain: fromDomain,
+		Raw: raw, RemoteIP: s.ip, Helo: s.conn.Hostname(), EnvelopeFrom: s.from,
+		FromDomain: msg.FromDomain, FromInvalid: msg.FromInvalid,
 	})
 	payload := buildPayload(msg, auth, s.from, orderRecipients(s.rcpts), s.ip, s.conn.Hostname(), s.b.deps.Now())
 
@@ -270,6 +273,10 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+func domainOf(addr string) string {
+	return addr[strings.LastIndexByte(addr, '@')+1:]
 }
 
 // Mask keeps the first character and the domain: "dana@client.example" -> "d***@client.example".

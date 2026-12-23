@@ -19,6 +19,7 @@ import (
 	"github.com/emersion/go-message"
 	_ "github.com/emersion/go-message/charset" // non-UTF-8 text parts
 	"github.com/emersion/go-message/mail"
+	"golang.org/x/net/idna"
 )
 
 // Limits bound the work one message can cause.
@@ -46,6 +47,8 @@ type Message struct {
 	MessageID     string // with angle brackets, or ""
 	FromAddress   string
 	FromName      string
+	FromDomain    string // IDNA-normalised domain after the last '@', "" when invalid
+	FromInvalid   bool   // quoted or multi-'@' local part, or a domain that is not a hostname
 	To            []string
 	Cc            []string
 	Subject       string
@@ -70,14 +73,27 @@ func Parse(raw []byte, lim Limits) (*Message, error) {
 	if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
 		return nil, fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
+	// RFC 5322 3.6 allows each of these once. Two From fields (or two addresses in one) let a
+	// sender show one identity and authenticate another (RFC 7489 6.6.1), so such mail is refused.
+	for _, k := range singleFields {
+		if n := countFields(ent.Header, k); n > 1 {
+			return nil, fmt.Errorf("%w: %d %s fields", ErrMalformed, n, k)
+		}
+	}
+	if countFields(ent.Header, "From") != 1 {
+		return nil, fmt.Errorf("%w: need exactly one From field", ErrMalformed)
+	}
 	h := mail.Header{Header: ent.Header}
 	if id, err := h.MessageID(); err == nil && id != "" {
 		out.MessageID = "<" + id + ">"
 	}
-	if from, err := h.AddressList("From"); err == nil && len(from) > 0 {
-		out.FromAddress = strings.ToLower(from[0].Address)
-		out.FromName = from[0].Name
+	from, err := h.AddressList("From")
+	if err != nil || len(from) != 1 {
+		return nil, fmt.Errorf("%w: From must hold exactly one address", ErrMalformed)
 	}
+	out.FromAddress = strings.ToLower(from[0].Address)
+	out.FromName = from[0].Name
+	out.FromDomain, out.FromInvalid = FromDomain(out.FromAddress)
 	out.To = addresses(h, "To")
 	out.Cc = addresses(h, "Cc")
 	if s, err := h.Subject(); err == nil {
@@ -105,6 +121,36 @@ func Parse(raw []byte, lim Limits) (*Message, error) {
 	}
 	out.TextBody = capChars(strings.TrimSpace(text), lim.MaxTextChars, &out.Truncated)
 	return out, nil
+}
+
+// singleFields may appear at most once (From is checked separately: exactly once).
+var singleFields = []string{"Subject", "Date", "Message-Id", "In-Reply-To", "References", "To", "Cc"}
+
+func countFields(h message.Header, key string) int {
+	n := 0
+	for f := h.FieldsByKey(key); f.Next(); {
+		n++
+	}
+	return n
+}
+
+// FromDomain returns the header From domain used for DMARC. ok is false (invalid) for a local
+// part that still holds '@' or quotes after parsing, or a domain that is not a valid hostname;
+// DMARC must then fail rather than read as "no policy".
+func FromDomain(addr string) (domain string, invalid bool) {
+	at := strings.LastIndexByte(addr, '@')
+	if at < 1 || at == len(addr)-1 {
+		return "", true
+	}
+	local, d := addr[:at], strings.TrimSuffix(addr[at+1:], ".")
+	if strings.ContainsAny(local, "@\"") {
+		return "", true
+	}
+	ascii, err := idna.Lookup.ToASCII(d)
+	if err != nil || !strings.Contains(ascii, ".") || len(ascii) > 253 {
+		return "", true
+	}
+	return strings.ToLower(ascii), false
 }
 
 func addresses(h mail.Header, key string) []string {

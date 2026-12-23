@@ -511,11 +511,13 @@ paths:
           content: { text/csv: { schema: { type: string } } }
         '404': { $ref: './_common.yaml#/components/responses/NotFound' }
   /internal/v1/inbound-mail/recipients:
-    get:
-      summary: Whether inbound-mail-service may accept mail for this recipient (RCPT time)
+    post:
+      summary: Whether inbound-mail-service may accept mail for this recipient (RCPT time). The address is in the body so it never lands in access logs.
       operationId: internalCheckInboundRecipient
       security: [{ internalBearer: [] }]
-      parameters: [{ name: address, in: query, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [address], properties: { address: { type: string } } } } }
       responses:
         '200': { description: Accept., content: { application/json: { schema: { type: object, properties: { accept: { type: boolean } } } } } }
         '404': { description: Unknown recipient; reject at RCPT. }
@@ -535,6 +537,7 @@ paths:
               schema: { type: object, required: [id, route, duplicate], properties: { id: { type: string, format: uuid }, route: { type: string }, duplicate: { type: boolean } } }
         '400': { $ref: './_common.yaml#/components/responses/BadRequest' }
         '404': { description: Unknown recipient. }
+        '409': { description: The recipients belong to more than one firm; deliver them separately. }
 
 components:
   securitySchemes:

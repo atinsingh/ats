@@ -122,3 +122,12 @@ func TestDNSOutageIsTemperrorNotPanic(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestInvalidOrMissingFromIsPermerrorNotNone(t *testing.T) {
+	if got := Check(context.Background(), FakeDNS{}, Input{Raw: []byte(sample), FromInvalid: true}); got.DMARC != "permerror" {
+		t.Fatalf("%+v", got)
+	}
+	if got := Check(context.Background(), FakeDNS{}, Input{Raw: []byte(sample)}); got.DMARC != "permerror" {
+		t.Fatalf("%+v", got)
+	}
+}

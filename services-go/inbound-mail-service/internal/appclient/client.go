@@ -34,13 +34,21 @@ func New(baseURL, token string) *Client {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
+// ErrTransport replaces net/http's error, whose text carries the request URL.
+var ErrTransport = errors.New("internal API unreachable")
+
 // Accepts asks whether mail to address is accepted. A non-nil error means the answer is unknown.
+// The address travels in the POST body, so it never appears in a URL, a proxy log or an error.
 func (c *Client) Accepts(ctx context.Context, address string) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.BaseURL+"/internal/v1/inbound-mail/recipients?address="+url.QueryEscape(address), nil)
+	body, err := json.Marshal(map[string]string{"address": address})
 	if err != nil {
 		return false, err
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/inbound-mail/recipients", bytes.NewReader(body))
+	if err != nil {
+		return false, ErrTransport
+	}
+	req.Header.Set("Content-Type", "application/json")
 	res, err := c.do(req)
 	if err != nil {
 		return false, err
@@ -48,13 +56,13 @@ func (c *Client) Accepts(ctx context.Context, address string) (bool, error) {
 	defer drain(res)
 	switch {
 	case res.StatusCode == http.StatusOK:
-		var body struct {
+		var answer struct {
 			Accept bool `json:"accept"`
 		}
-		if err := json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&body); err != nil {
-			return false, fmt.Errorf("recipient lookup: bad body: %w", err)
+		if err := json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&answer); err != nil {
+			return false, errors.New("recipient lookup: bad body")
 		}
-		return body.Accept, nil
+		return answer.Accept, nil
 	case res.StatusCode == http.StatusNotFound:
 		return false, nil
 	default:
@@ -117,7 +125,7 @@ func (c *Client) Deliver(ctx context.Context, m InboundMail) (Stored, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/inbound-mail", bytes.NewReader(body))
 	if err != nil {
-		return Stored{}, err
+		return Stored{}, ErrTransport
 	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.do(req)
@@ -144,7 +152,18 @@ func (c *Client) Deliver(ctx context.Context, m InboundMail) (Stored, error) {
 func (c *Client) do(req *http.Request) (*http.Response, error) {
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Accept", "application/json")
-	return c.HTTP.Do(req)
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			if ue.Timeout() {
+				return nil, fmt.Errorf("%w: timeout", ErrTransport)
+			}
+			return nil, ErrTransport
+		}
+		return nil, ErrTransport
+	}
+	return res, nil
 }
 
 func drain(res *http.Response) {
