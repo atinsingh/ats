@@ -15,5 +15,7 @@ public enum AiArtifactSubjectType {
     /** A specific resume version (candidate-owned). */
     RESUME,
     /** An interview slot (recruiter / interviewer-owned). */
-    INTERVIEW
+    INTERVIEW,
+    /** A client's email reply received on the agency's reply subdomain (IATS-273). */
+    INBOUND_MAIL
 }

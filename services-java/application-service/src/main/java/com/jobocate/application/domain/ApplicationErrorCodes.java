@@ -60,5 +60,21 @@ public final class ApplicationErrorCodes {
     public static final String BACKGROUND_CHECK_NOT_CONFIGURED = "BACKGROUND_CHECK_NOT_CONFIGURED";
     public static final String BACKGROUND_CHECK_PROVIDER_ERROR = "BACKGROUND_CHECK_PROVIDER_ERROR";
 
+    // IATS-273: sending from the agency's own reply subdomain, and decisions captured from replies.
+    public static final String MAIL_DOMAIN_INVALID = "MAIL_DOMAIN_INVALID";
+    public static final String MAIL_DOMAIN_EXISTS = "MAIL_DOMAIN_EXISTS";
+    public static final String MAIL_DOMAIN_TAKEN = "MAIL_DOMAIN_TAKEN";
+    public static final String MAIL_DOMAIN_NOT_FOUND = "MAIL_DOMAIN_NOT_FOUND";
+    public static final String MAIL_DOMAIN_NOT_VERIFIED = "MAIL_DOMAIN_NOT_VERIFIED";
+    public static final String MAIL_SENDER_MISSING = "MAIL_SENDER_MISSING";
+    public static final String MAIL_SENDER_TAKEN = "MAIL_SENDER_TAKEN";
+    public static final String MAIL_NOT_CONFIGURED = "MAIL_NOT_CONFIGURED";
+    public static final String MAIL_SEND_FAILED = "MAIL_SEND_FAILED";
+    public static final String MAIL_NOT_FOUND = "MAIL_NOT_FOUND";
+    public static final String MAIL_ALREADY_RESOLVED = "MAIL_ALREADY_RESOLVED";
+    public static final String MAIL_PREVIEW_MISMATCH = "MAIL_PREVIEW_MISMATCH";
+    public static final String MAIL_REVIEW_REQUIRED = "MAIL_REVIEW_REQUIRED";
+    public static final String MAIL_RECIPIENTS_SPAN_TENANTS = "MAIL_RECIPIENTS_SPAN_TENANTS";
+
     private ApplicationErrorCodes() {}
 }

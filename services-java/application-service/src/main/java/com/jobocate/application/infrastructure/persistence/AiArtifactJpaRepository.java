@@ -25,6 +25,10 @@ public interface AiArtifactJpaRepository extends JpaRepository<AiArtifactEntity,
     List<AiArtifactEntity> findByTenantIdAndKindOrderByCreatedAtDesc(
             UUID tenantId, AiArtifactKind kind, Pageable page);
 
+    /** The review queue leaves out kinds a person reviews elsewhere (client reply proposals, IATS-273). */
+    List<AiArtifactEntity> findByTenantIdAndStatusAndKindNotOrderByCreatedAtAsc(
+            UUID tenantId, AiArtifactStatus status, AiArtifactKind kind, Pageable page);
+
     List<AiArtifactEntity> findByTenantIdAndStatusOrderByCreatedAtAsc(
             UUID tenantId, AiArtifactStatus status, Pageable page);
 }

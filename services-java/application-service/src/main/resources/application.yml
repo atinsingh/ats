@@ -89,6 +89,20 @@ jobocate:
     authority-url: ${JOBOCATE_M365_AUTHORITY_URL:https://login.microsoftonline.com}
     graph-url: ${JOBOCATE_M365_GRAPH_URL:https://graph.microsoft.com/v1.0}
     token-key: ${JOBOCATE_M365_TOKEN_KEY:}
+  # IATS-273: send from the agency's own reply subdomain and capture decisions from replies.
+  # Off (fails closed) until KEY, INBOUND_HOST and SPF are set. KEY is 32+ random bytes, base64, from
+  # the secret store; it encrypts DKIM private keys and thread tokens and signs send approvals.
+  mail:
+    key: ${JOBOCATE_MAIL_KEY:}
+    inbound-host: ${JOBOCATE_MAIL_INBOUND_HOST:}
+    spf: ${JOBOCATE_MAIL_SPF:}
+    platform-domains: ${JOBOCATE_MAIL_PLATFORM_DOMAINS:insyght.app,jobocate.com}
+    app-url: ${JOBOCATE_RECRUITER_APP_URL:}
+    dkim-selector-prefix: ${JOBOCATE_MAIL_DKIM_SELECTOR_PREFIX:insyght}
+    queue-hour: ${JOBOCATE_MAIL_QUEUE_HOUR:8}
+    retention-days: ${JOBOCATE_MAIL_RETENTION_DAYS:90}
+  notification-service:
+    internal-url: ${NOTIFICATION_SERVICE_INTERNAL_URL:}
   outbox:
     poll-delay-ms: ${JOBOCATE_OUTBOX_POLL_DELAY_MS:1000}
     batch-size: ${JOBOCATE_OUTBOX_BATCH:50}

@@ -25,5 +25,7 @@ public enum AiArtifactKind {
     /** Candidate-facing weekly status update while a submittal is with a client (IATS-238). */
     CANDIDATE_UPDATE,
     /** Recruiter-facing structured note from a call, approved before it is kept (IATS-245). */
-    CALL_NOTE
+    CALL_NOTE,
+    /** Recruiter-facing proposal of what a client's email reply decided; a person confirms it (IATS-273). */
+    CLIENT_REPLY_DECISION
 }

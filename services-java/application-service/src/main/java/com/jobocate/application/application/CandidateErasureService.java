@@ -89,12 +89,32 @@ public class CandidateErasureService {
                     (SELECT id FROM submittals WHERE tenant_id = :t AND candidate_profile_id = :c)
                 """, p);
 
+        // IATS-273: threads, every message sent or received about the person, logged calls, and the AI
+        // proposals read from those replies. Decision rows keep only ids and dates; their notes go.
+        String theirs = "SELECT id FROM submittals WHERE tenant_id = :t AND candidate_profile_id = :c";
+        for (String sql : List.of(
+                """
+                DELETE FROM ai_artifacts WHERE tenant_id = :t AND subject_entity_type = 'INBOUND_MAIL' AND subject_entity_id IN
+                  (SELECT m.id FROM mail_messages m WHERE m.tenant_id = :t AND (m.submittal_id IN (%1$s)
+                     OR m.thread_id IN (SELECT th.id FROM mail_threads th WHERE th.tenant_id = :t AND th.submittal_id IN (%1$s))))
+                """.formatted(theirs),
+                """
+                DELETE FROM mail_messages WHERE tenant_id = :t AND (submittal_id IN (%1$s)
+                   OR thread_id IN (SELECT th.id FROM mail_threads th WHERE th.tenant_id = :t AND th.submittal_id IN (%1$s)))
+                """.formatted(theirs),
+                "DELETE FROM mail_threads WHERE tenant_id = :t AND submittal_id IN (" + theirs + ")",
+                "UPDATE submittal_decisions SET note = NULL WHERE tenant_id = :t AND submittal_id IN (" + theirs + ")")) {
+            jdbc.update(sql, p);
+        }
+
         if (!gone.isEmpty()) {
             MapSqlParameterSource g = new MapSqlParameterSource(p.getValues()).addValue("a", gone);
             // Background check orders hold no personal text, but they hang off the application (IATS-230).
             // The firm-wide audit log keeps the record that checks were ordered and decided.
             jdbc.update("DELETE FROM background_check_orders WHERE tenant_id = :t AND application_id IN (:a)", g);
             jdbc.update("DELETE FROM offers WHERE tenant_id = :t AND application_id IN (:a)", g);
+            jdbc.update("DELETE FROM submittal_decisions WHERE tenant_id = :t AND submittal_id IN"
+                    + " (SELECT id FROM submittals WHERE tenant_id = :t AND application_id IN (:a))", g);
             jdbc.update("DELETE FROM submittals WHERE tenant_id = :t AND application_id IN (:a)", g);
             jdbc.update("DELETE FROM applications WHERE tenant_id = :t AND id IN (:a)", g);
         }

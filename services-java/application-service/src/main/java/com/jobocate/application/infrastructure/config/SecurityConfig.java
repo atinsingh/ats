@@ -83,6 +83,16 @@ public class SecurityConfig {
                                         Role.RECRUITER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
+                                // IATS-273: the firm's sending domain is the admins' to change; recruiters read it.
+                                .requestMatchers(HttpMethod.POST, "/api/v1/mail/domain", "/api/v1/mail/domain/verify")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
+                                .requestMatchers(HttpMethod.DELETE, "/api/v1/mail/domain")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
+                                .requestMatchers("/api/v1/mail", "/api/v1/mail/**")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
                                 // IATS-271: how quickly a client answers its shortlist links.
                                 .requestMatchers(HttpMethod.GET, "/api/v1/clients/*/responsiveness")
                                 .hasAnyRole(

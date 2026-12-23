@@ -29,11 +29,20 @@ public class SubmittalController {
 
     private final SubmittalService service;
     private final com.jobocate.application.application.CandidateUpdateService updates;
+    private final com.jobocate.application.mail.InboundMailService inbound;
 
     public SubmittalController(
-            SubmittalService service, com.jobocate.application.application.CandidateUpdateService updates) {
+            SubmittalService service, com.jobocate.application.application.CandidateUpdateService updates,
+            com.jobocate.application.mail.InboundMailService inbound) {
         this.service = service;
         this.updates = updates;
+        this.inbound = inbound;
+    }
+
+    /** IATS-273: a waiting reply, call or recorded decision holds every chase and pause suggestion. */
+    private List<SubmittalResponse> withReplies(List<SubmittalEntity> rows) {
+        java.util.Set<UUID> waiting = inbound.replyWaiting(rows.stream().map(SubmittalEntity::getId).toList());
+        return rows.stream().map(s -> SubmittalResponse.from(s, waiting.contains(s.getId()))).toList();
     }
 
     /**
@@ -68,12 +77,12 @@ public class SubmittalController {
     public List<SubmittalResponse> list(
             @RequestParam(name = "status", required = false) SubmittalStatus status,
             @RequestParam(name = "limit", defaultValue = "200") int limit) {
-        return service.list(status, limit).stream().map(SubmittalResponse::from).toList();
+        return withReplies(service.list(status, limit));
     }
 
     @GetMapping("/{id}")
     public SubmittalResponse get(@PathVariable("id") UUID id) {
-        return SubmittalResponse.from(service.get(id));
+        return withReplies(List.of(service.get(id))).get(0);
     }
 
     @PostMapping("/{id}/approve")
@@ -145,8 +154,14 @@ public class SubmittalController {
             PassReason passReason,
             Instant createdAt,
             /** IATS-271: the times the client offered with an interview answer on their link. */
-            String clientAvailability) {
+            String clientAvailability,
+            /** IATS-273: a reply, call or decision is waiting: never chase or suggest a pause. */
+            boolean replyWaiting) {
         static SubmittalResponse from(SubmittalEntity s) {
+            return from(s, false);
+        }
+
+        static SubmittalResponse from(SubmittalEntity s, boolean replyWaiting) {
             BigDecimal margin = SubmittalService.margin(s.getBillRate(), s.getPayRate());
             return new SubmittalResponse(
                     s.getId(),
@@ -167,7 +182,8 @@ public class SubmittalController {
                     s.getLatestNote(),
                     s.getPassReason(),
                     s.getCreatedAt(),
-                    s.getClientAvailability());
+                    s.getClientAvailability(),
+                    replyWaiting);
         }
     }
 }

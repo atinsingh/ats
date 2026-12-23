@@ -40,16 +40,22 @@ public class AiArtifactService {
     private final AiArtifactJpaRepository artifacts;
     private final EventOutboxJpaRepository outbox;
     private final String topic;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public AiArtifactService(
             AiArtifactJpaRepository artifacts,
             EventOutboxJpaRepository outbox,
             @Value("${jobocate.kafka.ai-artifact-events-topic:jobocate.ai.artifact.events}")
-                    String topic) {
+                    String topic,
+            org.springframework.context.ApplicationEventPublisher events) {
         this.artifacts = artifacts;
         this.outbox = outbox;
         this.topic = topic;
+        this.events = events;
     }
+
+    /** Published in the worker's callback transaction once a draft is ready (IATS-273). */
+    public record ArtifactReady(UUID tenantId, UUID artifactId, AiArtifactKind kind) {}
 
     /**
      * Create a {@code DRAFT} artifact and enqueue an {@code ai.artifact.requested}
@@ -158,6 +164,7 @@ public class AiArtifactService {
         Instant now = Instant.now();
         entity.markReady(now);
         artifacts.save(entity);
+        events.publishEvent(new ArtifactReady(entity.getTenantId(), entity.getId(), entity.getKind()));
 
         enqueueEvent(
                 entity,
@@ -290,9 +297,11 @@ public class AiArtifactService {
     /** Drafts waiting for a person to review, oldest first. */
     @Transactional(readOnly = true)
     public List<AiArtifactEntity> listReviewQueue(int limit) {
-        return artifacts.findByTenantIdAndStatusOrderByCreatedAtAsc(
+        // A client reply's proposed decision is confirmed on the Replies page, not here (IATS-273).
+        return artifacts.findByTenantIdAndStatusAndKindNotOrderByCreatedAtAsc(
                 TenantContext.requireTenant(),
                 AiArtifactStatus.READY_FOR_REVIEW,
+                AiArtifactKind.CLIENT_REPLY_DECISION,
                 PageRequest.of(0, Math.min(Math.max(limit, 1), 200)));
     }
 

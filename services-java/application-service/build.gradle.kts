@@ -27,9 +27,13 @@ dependencies {
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.postgresql:postgresql")
     implementation("io.micrometer:micrometer-registry-prometheus")
+    // IATS-273: builds the exact MIME bytes Insyght DKIM-signs and relays.
+    implementation("org.springframework.boot:spring-boot-starter-mail")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    // IATS-273: an independent DKIM verifier for the signatures Insyght makes.
+    testImplementation("org.apache.james.jdkim:apache-jdkim-library:0.6")
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
 }

@@ -20,9 +20,14 @@ import org.testcontainers.containers.PostgreSQLContainer;
             // Tests call the candidate.erased listener directly; don't start a consumer with no broker.
             "jobocate.kafka.candidate-erased-autostart=false",
             "jobocate.candidate-updates.schedule-enabled=false",
-            "jobocate.security.allow-dev-tenant-header=true"
+            "jobocate.security.allow-dev-tenant-header=true",
+            // IATS-273: a test-only key (never used outside tests) and the inbound host the fake DNS answers with.
+            "jobocate.mail.key=dGVzdC1vbmx5LW1haWwta2V5LTMyLWJ5dGVzLWxvbmchIQ==",
+            "jobocate.mail.inbound-host=mx.insyght-test.net",
+            "jobocate.mail.spf=include:_spf.relay-test.net",
+            "jobocate.mail.app-url=https://app.insyght-test.net"
         })
-@Import(TestClientSettings.class)
+@Import({TestClientSettings.class, TestMail.class})
 public abstract class IntegrationTestBase {
 
     // One container for the whole test run. Spring caches the context across test classes, so a

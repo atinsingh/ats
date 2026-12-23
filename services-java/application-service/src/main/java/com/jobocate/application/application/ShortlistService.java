@@ -97,6 +97,7 @@ public class ShortlistService {
     private final CandidateUpdateService candidateUpdates;
     private final CandidateNames candidateNames;
     private final FirmNames firmNames;
+    private final SubmittalDecisions decisions;
 
     public ShortlistService(
             NamedParameterJdbcTemplate jdbc,
@@ -106,7 +107,8 @@ public class ShortlistService {
             NextStepService steps,
             CandidateUpdateService candidateUpdates,
             CandidateNames candidateNames,
-            FirmNames firmNames) {
+            FirmNames firmNames,
+            SubmittalDecisions decisions) {
         this.jdbc = jdbc;
         this.submittals = submittals;
         this.submittalRows = submittalRows;
@@ -115,6 +117,7 @@ public class ShortlistService {
         this.candidateUpdates = candidateUpdates;
         this.candidateNames = candidateNames;
         this.firmNames = firmNames;
+        this.decisions = decisions;
     }
 
     public record Item(UUID submittalId, String displayName, String summary) {}
@@ -526,6 +529,13 @@ public class ShortlistService {
                 case PASS -> "not_progressing";
                 case MORE_INFO -> null;
             }, null);
+            // IATS-273: the capture audit counts link answers too.
+            decisions.log(link.tenantId(), s.getId(), switch (decision) {
+                case INTERVIEW -> SubmittalDecisions.Decision.INTERVIEW;
+                case PASS -> SubmittalDecisions.Decision.PASS;
+                case MORE_INFO -> SubmittalDecisions.Decision.QUESTION;
+            }, s.getPassReason(), SubmittalDecisions.Channel.link, Instant.now(), null, null,
+                    link.replyByZone() != null ? link.replyByZone() : "UTC", null);
         } finally {
             if (previous == null) TenantContext.clear();
             else TenantContext.setCurrentTenant(previous);
@@ -623,7 +633,7 @@ public class ShortlistService {
         return day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().minusSeconds(1);
     }
 
-    static boolean isRegionZone(String zone) {
+    public static boolean isRegionZone(String zone) {
         return zone.length() <= 64 && !zone.startsWith("SystemV/") && java.time.ZoneId.getAvailableZoneIds().contains(zone);
     }
 

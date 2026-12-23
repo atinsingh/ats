@@ -1,0 +1,146 @@
+package com.jobocate.application.application;
+
+import com.jobocate.application.domain.ApplicationErrorCodes;
+import com.jobocate.application.domain.ApplicationException;
+import com.jobocate.application.infrastructure.persistence.SubmittalEntity;
+import com.jobocate.application.infrastructure.persistence.SubmittalEntity.PassReason;
+import com.jobocate.application.infrastructure.persistence.SubmittalEntity.SubmittalStatus;
+import com.jobocate.application.infrastructure.persistence.SubmittalJpaRepository;
+import com.jobocate.platform.tenant.TenantContext;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * IATS-273: a client's decision on a submittal, recorded by a person however it arrived (an email
+ * reply they confirmed, a call, a forwarded note). It goes through the same code as a shortlist link
+ * answer: the submittal's status and note, the "Book the interview" step and the candidate update
+ * draft, so next steps, candidate updates and responsiveness keep working. Every decision also
+ * leaves one row in {@code submittal_decisions} for the capture audit.
+ */
+@Service
+public class SubmittalDecisions {
+
+    public enum Decision { INTERVIEW, PASS, QUESTION }
+
+    public enum Channel { thread_reply, from_reply, forwarded, phone, link, other }
+
+    private final NamedParameterJdbcTemplate jdbc;
+    private final SubmittalService submittals;
+    private final SubmittalJpaRepository rows;
+    private final NextStepService steps;
+    private final CandidateUpdateService candidateUpdates;
+
+    public SubmittalDecisions(
+            NamedParameterJdbcTemplate jdbc,
+            SubmittalService submittals,
+            SubmittalJpaRepository rows,
+            NextStepService steps,
+            CandidateUpdateService candidateUpdates) {
+        this.jdbc = jdbc;
+        this.submittals = submittals;
+        this.rows = rows;
+        this.steps = steps;
+        this.candidateUpdates = candidateUpdates;
+    }
+
+    /**
+     * Applies the decision under a row lock on the submittal, so two people (or two replies) cannot
+     * leave a step or a draft that disagrees with the status. Returns the audit row's id.
+     */
+    @Transactional
+    public UUID apply(UUID submittalId, Decision decision, PassReason reason, String note, Channel channel,
+                      Instant receivedAt, UUID mailMessageId, UUID actor, String queueZone) {
+        UUID tenant = TenantContext.requireTenant();
+        if (decision == null) throw invalid("Choose Interview, Pass or Question");
+        if (reason != null && decision != Decision.PASS) throw invalid("A reason goes only with a pass");
+        if (reason == PassReason.FIT && (note == null || note.isBlank())) throw invalid("Write what did not fit");
+        if (jdbc.queryForList("SELECT id FROM submittals WHERE tenant_id = :t AND id = :s FOR UPDATE",
+                new MapSqlParameterSource("t", tenant).addValue("s", submittalId), UUID.class).isEmpty()) {
+            throw new ApplicationException(ApplicationErrorCodes.SUBMITTAL_NOT_FOUND, HttpStatus.NOT_FOUND, "Submittal not found");
+        }
+        SubmittalEntity current = submittals.get(submittalId);
+        SubmittalStatus st = current.getStatus();
+        boolean open = st == SubmittalStatus.CLIENT_REVIEWING || st == SubmittalStatus.INTERVIEW || st == SubmittalStatus.OFFER;
+        if (!open || (decision == Decision.INTERVIEW && st == SubmittalStatus.OFFER)) {
+            throw new ApplicationException(ApplicationErrorCodes.SUBMITTAL_INVALID_STATE, HttpStatus.CONFLICT,
+                    "This submittal already has a decision (" + st + "). Record any change on the submittal itself.");
+        }
+        String said = switch (decision) {
+            case INTERVIEW -> "Wants to interview";
+            case PASS -> "Passed";
+            case QUESTION -> ShortlistService.ASKED;
+        } + " (" + words(channel) + ")";
+        String text = note == null || note.isBlank() ? said : said + ": " + note.strip();
+        if (text.length() > SubmittalService.MAX_NOTE) text = text.substring(0, SubmittalService.MAX_NOTE - 1) + "…";
+        SubmittalEntity s = submittals.recordClientUpdate(
+                submittalId,
+                switch (decision) {
+                    case INTERVIEW -> SubmittalStatus.INTERVIEW;
+                    case PASS -> SubmittalStatus.CLIENT_PASSED;
+                    case QUESTION -> null;
+                },
+                reason,
+                text,
+                actor);
+        rows.flush();
+        UUID owner = s.getOwnerUserId() != null ? s.getOwnerUserId() : actor;
+        if (decision == Decision.INTERVIEW && owner != null) {
+            steps.fromClientInterview(s.getId(), s.getCandidateProfileId(), owner,
+                    ShortlistService.bookingText("The client", null),
+                    ShortlistService.nextBusinessDay(LocalDate.now(ZoneOffset.UTC)));
+        } else if (decision == Decision.PASS) {
+            steps.dropClientInterview(s.getId());
+        }
+        candidateUpdates.afterClientAnswer(s, switch (decision) {
+            case INTERVIEW -> "interviewing";
+            case PASS -> "not_progressing";
+            case QUESTION -> null;
+        }, actor);
+        return log(tenant, submittalId, decision,
+                decision == Decision.PASS ? (reason == null ? PassReason.NOT_SAID : reason) : null,
+                channel, receivedAt, mailMessageId, actor, queueZone, note);
+    }
+
+    /** An audit row only, for a decision another path already applied (a shortlist link answer). */
+    public UUID log(UUID tenant, UUID submittalId, Decision decision, PassReason reason, Channel channel, Instant receivedAt,
+                    UUID mailMessageId, UUID actor, String queueZone, String note) {
+        UUID id = UUID.randomUUID();
+        String n = note == null || note.isBlank() ? null : note.strip();
+        if (n != null && n.length() > SubmittalService.MAX_NOTE) n = n.substring(0, SubmittalService.MAX_NOTE);
+        jdbc.update(
+                """
+                INSERT INTO submittal_decisions (id, tenant_id, submittal_id, decision, pass_reason, channel, received_at,
+                       queue_zone, mail_message_id, captured_by_user_id, note)
+                VALUES (:id, :t, :s, :d, :r, :c, :rec, :z, :m, :u, :n)
+                """,
+                new MapSqlParameterSource("id", id).addValue("t", tenant).addValue("s", submittalId)
+                        .addValue("d", decision.name()).addValue("r", reason == null ? null : reason.name())
+                        .addValue("c", channel.name())
+                        .addValue("rec", Timestamp.from(receivedAt == null ? Instant.now() : receivedAt))
+                        .addValue("z", queueZone == null ? "UTC" : queueZone).addValue("m", mailMessageId)
+                        .addValue("u", actor).addValue("n", n));
+        return id;
+    }
+
+    private static String words(Channel c) {
+        return switch (c) {
+            case thread_reply, from_reply -> "by email";
+            case forwarded -> "forwarded email";
+            case phone -> "by phone";
+            case link -> "via shortlist link";
+            case other -> "recorded by the recruiter";
+        };
+    }
+
+    private static ApplicationException invalid(String message) {
+        return new ApplicationException(ApplicationErrorCodes.VALIDATION_FAILED, HttpStatus.BAD_REQUEST, message);
+    }
+}
