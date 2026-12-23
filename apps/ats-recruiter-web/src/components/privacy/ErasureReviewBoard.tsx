@@ -51,7 +51,7 @@ export function ErasureReviewBoard({
     try {
       const res = await api.mail.erasureReview.act(item.id, action);
       setLeft((all) => all.filter((r) => r.id !== item.id));
-      setStatus(`Done. ${res.remaining} left to check.`);
+      setStatus(`Done. ${res.count} left to check.`);
       router.refresh();
     } catch (e) {
       const code = e instanceof JobocateHttpError ? e.status : 0;

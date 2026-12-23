@@ -1532,7 +1532,7 @@ export function createJobocateClient(options: JobocateClientOptions) {
         list: () => request<ErasureReviewItem[]>(`/api/v1/mail/erasure-review`),
         count: () => request<{ count: number }>(`/api/v1/mail/erasure-review/count`),
         act: (id: string, action: 'delete' | 'redact' | 'dismiss') =>
-          request<{ remaining: number }>(
+          request<{ count: number }>(
             `/api/v1/mail/erasure-review/${encodeURIComponent(id)}/${action}`,
             { method: 'POST' },
           ),

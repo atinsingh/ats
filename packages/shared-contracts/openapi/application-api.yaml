@@ -883,6 +883,6 @@ components:
           description: 'name_only: named by name only; weak_name: short or single-word name; excluded_address: an erased address on the firm''s own domain or a client contact; bulk_delete: many matched, redacted until confirmed.'
     ErasureReviewRemaining:
       type: object
-      required: [remaining]
+      required: [count]
       properties:
-        remaining: { type: integer, minimum: 0 }
+        count: { type: integer, minimum: 0 }
