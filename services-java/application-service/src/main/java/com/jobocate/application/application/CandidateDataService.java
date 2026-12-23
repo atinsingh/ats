@@ -66,7 +66,8 @@ public class CandidateDataService {
                                     'route', x.route, 'at', x.at, 'fromAddress', x.from_address, 'subject', x.subject,
                                     'deliveryStatus', x.delivery_status, 'bodyText', x.body_text) ORDER BY x.at), '[]')
                                     FROM mail_messages x
-                                   WHERE x.tenant_id = :t AND (x.submittal_id IN (SELECT id FROM s) OR x.thread_id IN (SELECT id FROM th))),
+                                   WHERE x.tenant_id = :t AND (x.submittal_id IN (SELECT id FROM s)
+                                          OR (x.submittal_id IS NULL AND x.thread_id IN (SELECT id FROM th)))),
                   'submittalDecisions', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                                           'id', x.id, 'submittalId', x.submittal_id, 'decision', x.decision,
                                           'passReason', x.pass_reason, 'channel', x.channel, 'receivedAt', x.received_at,

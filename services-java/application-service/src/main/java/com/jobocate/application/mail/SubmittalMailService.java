@@ -65,6 +65,7 @@ public class SubmittalMailService {
     private final ApplicationJpaRepository applications;
     private final ResumeFiles resumes;
     private final MailDelivery delivery;
+    private final Verp verp;
     private final AuditRecorder audit;
 
     public SubmittalMailService(
@@ -76,6 +77,7 @@ public class SubmittalMailService {
             ApplicationJpaRepository applications,
             ResumeFiles resumes,
             MailDelivery delivery,
+            Verp verp,
             AuditRecorder audit) {
         this.jdbc = jdbc;
         this.settings = settings;
@@ -85,6 +87,7 @@ public class SubmittalMailService {
         this.applications = applications;
         this.resumes = resumes;
         this.delivery = delivery;
+        this.verp = verp;
         this.audit = audit;
     }
 
@@ -345,7 +348,8 @@ public class SubmittalMailService {
     /** Signs now, sends after commit (MailDelivery): never mail out with no record, never twice. */
     private void queue(MailDomainService.Signing signing, UUID messageRow, byte[] raw, List<String> to, boolean copy) {
         byte[] signed = DkimSigner.sign(raw, signing.domain(), signing.selector(), signing.key(), Instant.now());
-        delivery.queue(signing.tenantId(), messageRow, BOUNCES + "@" + signing.replyHost(), to, signed, copy);
+        delivery.queue(signing.tenantId(), messageRow,
+                BOUNCES + "+" + verp.token(signing.tenantId(), messageRow) + "@" + signing.replyHost(), to, signed, copy);
     }
 
     private UUID record(UUID tenant, UUID threadId, UUID submittalId, String route, String messageId, String inReplyTo,

@@ -86,6 +86,7 @@ public class InboundMailService {
     private final SubmittalService submittals;
     private final ObjectMapper json;
     private final ReplyHolds holds;
+    private final Verp verp;
     private final int classifyPerHour;
 
     public InboundMailService(
@@ -98,8 +99,10 @@ public class InboundMailService {
             SubmittalService submittals,
             ObjectMapper json,
             ReplyHolds holds,
+            Verp verp,
             @Value("${jobocate.mail.classify-per-hour:200}") int classifyPerHour) {
         this.holds = holds;
+        this.verp = verp;
         this.classifyPerHour = Math.max(0, classifyPerHour);
         this.jdbc = jdbc;
         this.domains = domains;
@@ -122,12 +125,12 @@ public class InboundMailService {
             String rawSha256, String messageId, String envelopeFrom, List<String> recipients, String fromAddress,
             String fromName, List<String> to, List<String> cc, String subject, String inReplyTo, List<String> references,
             String date, String receivedAt, String textBody, List<AttachmentMeta> attachments, boolean autoSubmitted,
-            boolean bounce, Auth auth, String remoteIp, String helo, String originalMessageId) {}
+            boolean bounce, Auth auth, String remoteIp, String helo, String dsnAction) {}
 
     public record Received(UUID id, String route, boolean duplicate) {}
 
     /** Where one recipient address lands. */
-    record Target(UUID tenant, String route, UUID threadId, UUID submittalId, String address) {}
+    record Target(UUID tenant, String route, UUID threadId, UUID submittalId, String address, UUID bounceFor) {}
 
     @Transactional(readOnly = true)
     public boolean accepts(String address) {
@@ -145,15 +148,20 @@ public class InboundMailService {
         if (local.startsWith("s-") && local.length() > 2) {
             return jdbc.query("SELECT id, submittal_id FROM mail_threads WHERE tenant_id = :t AND token_hash = :h",
                     new MapSqlParameterSource("t", tenant).addValue("h", SubmittalMailService.hash(local.substring(2))),
-                    (rs, n) -> new Target(tenant, "THREAD", rs.getObject("id", UUID.class), rs.getObject("submittal_id", UUID.class), a))
+                    (rs, n) -> new Target(tenant, "THREAD", rs.getObject("id", UUID.class), rs.getObject("submittal_id", UUID.class), a, null))
                     .stream().findFirst();
         }
         // A demoted domain receives replies on its existing threads only.
         if (!sending) return Optional.empty();
-        if (DECISIONS.equals(local)) return Optional.of(new Target(tenant, "FORWARDING", null, null, a));
+        if (DECISIONS.equals(local)) return Optional.of(new Target(tenant, "FORWARDING", null, null, a, null));
         // Delivery reports for what Insyght sent: kept, never read as a decision.
-        if (SubmittalMailService.BOUNCES.equals(local)) return Optional.of(new Target(tenant, "REVIEW", null, null, a));
-        return senders.userByLocalPart(tenant, local).map(u -> new Target(tenant, "SENDER", null, null, a));
+        if (SubmittalMailService.BOUNCES.equals(local)) return Optional.of(new Target(tenant, "REVIEW", null, null, a, null));
+        // VERP: a delivery report names the exact message it is about, with a token only Insyght can make.
+        if (local.startsWith(SubmittalMailService.BOUNCES + "+")) {
+            UUID about = verp.verify(tenant, local.substring(SubmittalMailService.BOUNCES.length() + 1));
+            return about == null ? Optional.empty() : Optional.of(new Target(tenant, "REVIEW", null, null, a, about));
+        }
+        return senders.userByLocalPart(tenant, local).map(u -> new Target(tenant, "SENDER", null, null, a, null));
     }
 
     private static int rank(String route) {
@@ -253,13 +261,14 @@ public class InboundMailService {
         UUID stored = jdbc.queryForList("SELECT id FROM mail_messages WHERE tenant_id = :t AND dedup_key = :k", byKey, UUID.class).get(0);
         if (!stored.equals(id)) return new Received(stored, routeOf(tenant, stored), true);
         if (propose) classify(tenant, id, header(in.subject(), 998), body);
-        String original = header(in.originalMessageId(), 998);
-        if (in.bounce() && original != null) {
+        // Only a real "Action: failed" delivery report, sent to the VERP address of that very message,
+        // marks it bounced. A visible Message-ID alone is never trusted.
+        if (in.bounce() && "failed".equals(in.dsnAction()) && best.bounceFor() != null) {
             jdbc.update(
                     """
                     UPDATE mail_messages SET delivery_status = 'BOUNCED'
-                     WHERE tenant_id = :t AND direction = 'OUTBOUND' AND route = 'OUTBOUND' AND message_id = :m
-                    """, new MapSqlParameterSource("t", tenant).addValue("m", original));
+                     WHERE tenant_id = :t AND id = :m AND direction = 'OUTBOUND' AND route = 'OUTBOUND'
+                    """, new MapSqlParameterSource("t", tenant).addValue("m", best.bounceFor()));
         }
         log.info("inbound mail stored tenant={} route={} auto={} bounce={}", tenant, route, in.autoSubmitted(), in.bounce());
         return new Received(id, route, false);
@@ -435,10 +444,13 @@ public class InboundMailService {
         decisions.apply(target, decision, reason, note, channel, m.receivedAt(), id, actor, senders.zoneOf(tenant, actor));
         jdbc.update(
                 """
-                UPDATE mail_messages SET resolution = 'CONFIRMED', resolved_at = now(), resolved_by_user_id = :u, submittal_id = :s
+                UPDATE mail_messages SET resolution = 'CONFIRMED', resolved_at = now(), resolved_by_user_id = :u, submittal_id = :s,
+                       thread_id = CASE WHEN :moved THEN NULL ELSE thread_id END,
+                       reassigned = reassigned OR :moved
                  WHERE tenant_id = :t AND id = :id
                 """,
-                new MapSqlParameterSource("t", tenant).addValue("id", id).addValue("u", actor).addValue("s", target));
+                new MapSqlParameterSource("t", tenant).addValue("id", id).addValue("u", actor).addValue("s", target)
+                        .addValue("moved", moved));
         return one(tenant, id, false);
     }
 
@@ -670,6 +682,8 @@ public class InboundMailService {
         String warning = "CALL".equals(route) ? null
                 : senderWarning(authWarning(auth), rs.getObject("thread_id") != null, rs.getString("thread_email"),
                         rs.getString("from_address"));
+        // Taken off its thread by a wrong-match correction: the sender can no longer be checked against it.
+        if (warning == null && !"CALL".equals(route) && rs.getBoolean("reassigned")) warning = "different_sender";
         String resolution = rs.getString("resolution");
         Timestamp headerDate = rs.getTimestamp("header_date");
         Instant at = rs.getTimestamp("at").toInstant();

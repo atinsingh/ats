@@ -196,7 +196,7 @@ class MailFlowTest extends IntegrationTestBase {
         String replyTo = header(raw, "Reply-To");
         assertThat(replyTo).matches("s-[a-z2-7]{32}@reply\\." + java.util.regex.Pattern.quote(domain));
         assertThat(raw).contains("filename=cv.pdf");
-        assertThat(sent.envelopeFrom()).isEqualTo("bounces@reply." + domain);
+        assertThat(sent.envelopeFrom()).startsWith("bounces+").endsWith("@reply." + domain);
         // The recruiter's copy: no Reply-To, from an address Insyght refuses, with the link back.
         TestMail.Relayed copy = TestMail.RELAYED.stream().filter(r -> r.recipients().contains("sam@" + domain)).findFirst().orElseThrow();
         assertThat(header(copy.text(), "Reply-To")).isNull();
@@ -424,10 +424,25 @@ class MailFlowTest extends IntegrationTestBase {
         assertThat(replyWaiting(tenant, s[0])).isTrue();
         assertThat(db.queryForObject("SELECT count(*) FROM ai_artifacts WHERE kind = 'CLIENT_REPLY_DECISION' AND tenant_id = ?::uuid",
                 Integer.class, tenant.toString())).isZero();
-        // A delivery report for the submittal email marks it bounced, and is closed itself.
-        Map<String, Object> bounce = reply("bounces@reply." + domain, "Delivery failed", false);
+        // Spoofs change nothing: a report to the plain bounces address, a delayed report, a forged token.
+        String verp = TestMail.RELAYED.stream().filter(x -> x.recipients().contains("dana@client-firm.example"))
+                .findFirst().orElseThrow().envelopeFrom();
+        assertThat(verp).matches("bounces\\+[0-9a-f]{32}-[0-9a-f]{16}@reply\\." + java.util.regex.Pattern.quote(domain));
+        Map<String, Object> plain = reply("bounces@reply." + domain, "Delivery failed", false);
+        plain.put("bounce", true);
+        plain.put("dsnAction", "failed");
+        inbound(plain).andExpect(status().isOk());
+        Map<String, Object> delayed = reply(verp, "Still trying", false);
+        delayed.put("bounce", true);
+        delayed.put("dsnAction", "delayed");
+        inbound(delayed).andExpect(status().isOk());
+        assertThat(call(mvc.perform(as(get("/api/v1/submittals/{id}", s[0]), tenant))).get("mailDelivery").asText()).isEqualTo("SENT");
+        String forged = verp.replaceFirst("-[0-9a-f]{16}@", "-0000000000000000@");
+        assertThat(accepts(forged)).isFalse();
+        // The real failed report to the message's own VERP address marks it bounced, and is closed itself.
+        Map<String, Object> bounce = reply(verp, "Delivery failed", false);
         bounce.put("bounce", true);
-        bounce.put("originalMessageId", sentMessageId(s[0]));
+        bounce.put("dsnAction", "failed");
         String bounceId = call(inbound(bounce).andExpect(status().isOk()).andExpect(jsonPath("$.route").value("REVIEW"))).get("id").asText();
         assertThat(openFor(tenant, bounceId).get("resolution").asText()).isEqualTo("NOT_A_DECISION");
         JsonNode sub = call(mvc.perform(as(get("/api/v1/submittals/{id}", s[0]), tenant)));
@@ -777,7 +792,13 @@ class MailFlowTest extends IntegrationTestBase {
         postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant, Map.of("decision", "INTERVIEW", "reviewed", false))
                 .andExpect(status().isConflict());
         postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant,
-                Map.of("submittalId", right[0], "decision", "INTERVIEW", "reviewed", true)).andExpect(status().isOk());
+                Map.of("submittalId", right[0], "decision", "INTERVIEW", "reviewed", true))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("MAIL_REVIEW_REQUIRED"));
+        assertThat(openFor(tenant, mailId).get("authWarning").asText()).isEqualTo("different_sender");
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant,
+                Map.of("submittalId", right[0], "decision", "INTERVIEW", "reviewed", true, "warningAcknowledged", true))
+                .andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT thread_id FROM mail_messages WHERE id = ?::uuid", UUID.class, mailId)).isNull();
         assertThat(db.queryForObject("SELECT status FROM submittals WHERE id = ?::uuid", String.class, right[0])).isEqualTo("INTERVIEW");
     }
 
@@ -1006,6 +1027,38 @@ class MailFlowTest extends IntegrationTestBase {
         nul.put("fromName", "Dana\u0000 Client");
         String id = call(inbound(nul).andExpect(status().isOk())).get("id").asText();
         assertThat(db.queryForObject("SELECT body_text FROM mail_messages WHERE id = ?::uuid", String.class, id)).isEqualTo("Interview please");
+    }
+
+    @Autowired com.jobocate.application.application.CandidateDataService candidateData;
+
+    @Test
+    void mailFlaggedForErasureReviewIsHeldAndTheExportKeepsOtherPeoplesMailOut() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        TestMail.relayDown = true;
+        TestMail.cv(tenant, UUID.fromString(s[1]), new ResumeFiles.ResumeFile("cv.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.US_ASCII)));
+        JsonNode preview = call(postJson(post("/api/v1/submittals/{id}/mail/preview", s[0]), tenant, email("Hello")).andExpect(status().isOk()));
+        Map<String, Object> req = email("Hello");
+        req.put("approved", true);
+        req.put("approvalToken", preview.get("approvalToken").asText());
+        postJson(post("/api/v1/submittals/{id}/mail/send", s[0]), tenant, req).andExpect(status().isCreated());
+        db.update("UPDATE mail_messages SET erasure_review = true WHERE submittal_id = ?::uuid AND route = 'OUTBOUND'",
+                UUID.fromString(s[0]));
+        TestMail.relayDown = false;
+        db.update("UPDATE mail_outbox SET next_attempt_at = now() - interval '1 second' WHERE tenant_id = ?::uuid", tenant);
+        delivery.deliverDue();
+        assertThat(TestMail.RELAYED).isEmpty();
+        // A reply on this person's thread that was moved to another person's submittal is theirs, not this person's.
+        String[] other = submittal(tenant);
+        String thread = db.queryForObject("SELECT id::text FROM mail_threads WHERE submittal_id = ?::uuid", String.class,
+                UUID.fromString(s[0]));
+        db.update("""
+                INSERT INTO mail_messages (id, tenant_id, thread_id, submittal_id, direction, route, body_text, at, proposal_status)
+                VALUES (gen_random_uuid(), ?::uuid, ?::uuid, ?::uuid, 'INBOUND', 'THREAD', 'MOVED-ELSEWHERE-MARKER', now(), 'NONE')
+                """, tenant, UUID.fromString(thread), UUID.fromString(other[0]));
+        assertThat(candidateData.export(tenant, UUID.fromString(s[1]))).doesNotContain("MOVED-ELSEWHERE-MARKER");
+        assertThat(candidateData.export(tenant, UUID.fromString(other[1]))).contains("MOVED-ELSEWHERE-MARKER");
     }
 
     @Test

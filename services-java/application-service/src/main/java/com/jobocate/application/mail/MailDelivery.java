@@ -99,7 +99,8 @@ public class MailDelivery {
                     """
                     SELECT o.id, o.mail_message_id, o.envelope_from, o.recipients, o.raw, o.attempts, o.is_copy,
                            (SELECT d.reply_subdomain FROM agency_mail_domains d
-                             WHERE d.tenant_id = o.tenant_id AND d.status = 'VERIFIED') AS reply_host
+                             WHERE d.tenant_id = o.tenant_id AND d.status = 'VERIFIED') AS reply_host,
+                           (SELECT mm.erasure_review FROM mail_messages mm WHERE mm.id = o.mail_message_id) AS held
                       FROM mail_outbox o
                      WHERE o.id = :id AND o.sent_at IS NULL AND o.failed_at IS NULL FOR UPDATE OF o SKIP LOCKED
                     """, new MapSqlParameterSource("id", id));
@@ -108,6 +109,11 @@ public class MailDelivery {
             // Only the client's message drives the delivery state; the recruiter's copy is tracked on its row only.
             MapSqlParameterSource q = new MapSqlParameterSource("id", id)
                     .addValue("m", Boolean.TRUE.equals(r.get("is_copy")) ? null : r.get("mail_message_id"));
+            if (Boolean.TRUE.equals(r.get("held"))) {
+                // An erasure review is open on this message: wait for a person to resolve it.
+                jdbc.update("UPDATE mail_outbox SET next_attempt_at = now() + interval '1 hour' WHERE id = :id", q);
+                return false;
+            }
             String envelope = (String) r.get("envelope_from");
             String host = (String) r.get("reply_host");
             if (host == null || !envelope.endsWith("@" + host)) {
