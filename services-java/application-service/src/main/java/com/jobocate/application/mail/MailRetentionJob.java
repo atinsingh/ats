@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * IATS-273 privacy: message bodies, subjects, names, addresses and quoted sentences of sent and
- * received mail are purged after 90 days (JOBOCATE_MAIL_RETENTION_DAYS). Routing, timing and the
+ * IATS-273 privacy: message bodies, subjects, names, addresses (the thread's client address too), quoted
+ * sentences and undelivered signed copies of sent and received mail are purged after 90 days (JOBOCATE_MAIL_RETENTION_DAYS). Routing, timing and the
  * decision metadata stay for the capture audit. The AI proposals, which hold the body as input, go
  * with them. Runs for every tenant; it only ever clears data, never moves it between tenants.
  */
@@ -45,7 +45,10 @@ public class MailRetentionJob {
                        to_addresses = NULL, attachments = NULL, proposal_span = NULL, body_purged_at = now()
                  WHERE at < :c AND body_purged_at IS NULL
                 """, p);
-        jdbc.update("UPDATE mail_threads SET subject = NULL, client_name = NULL WHERE last_outbound_at < :c AND subject IS NOT NULL", p);
+        jdbc.update("UPDATE mail_threads SET subject = NULL, client_name = NULL, client_email = NULL"
+                + " WHERE last_outbound_at < :c AND (subject IS NOT NULL OR client_email IS NOT NULL)", p);
+        // Signed copies that never went out (failed deliveries) hold the body and CV too.
+        jdbc.update("UPDATE mail_outbox SET raw = NULL WHERE created_at < :c AND raw IS NOT NULL", p);
         jdbc.update("UPDATE submittal_decisions SET note = NULL WHERE captured_at < :c AND note IS NOT NULL", p);
         // Their outbox rows first (older ones may still hold the text from before V40), then the proposals.
         jdbc.update(

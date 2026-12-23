@@ -75,6 +75,7 @@ public final class ApplicationErrorCodes {
     public static final String MAIL_NOT_FOUND = "MAIL_NOT_FOUND";
     public static final String MAIL_ALREADY_RESOLVED = "MAIL_ALREADY_RESOLVED";
     public static final String MAIL_PREVIEW_MISMATCH = "MAIL_PREVIEW_MISMATCH";
+    public static final String MAIL_PREVIEW_USED = "MAIL_PREVIEW_USED";
     public static final String MAIL_REVIEW_REQUIRED = "MAIL_REVIEW_REQUIRED";
     public static final String MAIL_RECIPIENTS_SPAN_TENANTS = "MAIL_RECIPIENTS_SPAN_TENANTS";
 

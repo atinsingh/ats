@@ -152,6 +152,19 @@ public class SubmittalEntity extends AuditableEntity {
         if (note != null) this.latestNote = note;
     }
 
+    /**
+     * IATS-273: puts back what the submittal was before a decision a recruiter found matched to the
+     * wrong submittal.
+     */
+    public void restore(SubmittalStatus previous, PassReason previousReason, String previousNote, Instant at) {
+        this.status = previous;
+        this.passReason = previous == SubmittalStatus.CLIENT_PASSED ? previousReason : null;
+        if (previous != SubmittalStatus.INTERVIEW) this.clientAvailability = null;
+        this.latestNote = previousNote;
+        this.lastClientActivityAt = at;
+        this.answeredByLinkId = null;
+    }
+
     public void withdraw(String reason) {
         this.status = SubmittalStatus.WITHDRAWN;
         this.clientAvailability = null;

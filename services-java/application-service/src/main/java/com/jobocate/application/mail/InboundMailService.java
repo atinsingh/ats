@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobocate.application.application.AiArtifactService;
 import com.jobocate.application.application.AiArtifactService.ArtifactReady;
 import com.jobocate.application.application.AiArtifactService.RequestArtifactCommand;
+import com.jobocate.application.application.ReplyHolds;
 import com.jobocate.application.application.SubmittalDecisions;
 import com.jobocate.application.application.SubmittalDecisions.Channel;
 import com.jobocate.application.application.SubmittalDecisions.Decision;
@@ -36,6 +37,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -71,6 +73,7 @@ public class InboundMailService {
     static final Set<String> SPF_BAD = Set.of("fail", "softfail", "permerror");
     static final Set<String> DKIM_BAD = Set.of("fail", "permerror");
     static final Set<String> DMARC_BAD = Set.of("fail", "permerror");
+    static final Set<String> OPEN_SUBMITTAL = Set.of("CLIENT_REVIEWING", "INTERVIEW", "OFFER");
 
     private final NamedParameterJdbcTemplate jdbc;
     private final MailDomainService domains;
@@ -80,7 +83,8 @@ public class InboundMailService {
     private final SubmittalDecisions decisions;
     private final SubmittalService submittals;
     private final ObjectMapper json;
-    private final com.jobocate.application.application.ReplyHolds holds;
+    private final ReplyHolds holds;
+    private final int classifyPerHour;
 
     public InboundMailService(
             NamedParameterJdbcTemplate jdbc,
@@ -91,8 +95,10 @@ public class InboundMailService {
             SubmittalDecisions decisions,
             SubmittalService submittals,
             ObjectMapper json,
-            com.jobocate.application.application.ReplyHolds holds) {
+            ReplyHolds holds,
+            @Value("${jobocate.mail.classify-per-hour:200}") int classifyPerHour) {
         this.holds = holds;
+        this.classifyPerHour = Math.max(0, classifyPerHour);
         this.jdbc = jdbc;
         this.domains = domains;
         this.senders = senders;
@@ -119,7 +125,7 @@ public class InboundMailService {
     public record Received(UUID id, String route, boolean duplicate) {}
 
     /** Where one recipient address lands. */
-    record Target(UUID tenant, String route, UUID threadId, UUID submittalId) {}
+    record Target(UUID tenant, String route, UUID threadId, UUID submittalId, String address) {}
 
     @Transactional(readOnly = true)
     public boolean accepts(String address) {
@@ -136,13 +142,13 @@ public class InboundMailService {
         if (local.startsWith("s-") && local.length() > 2) {
             return jdbc.query("SELECT id, submittal_id FROM mail_threads WHERE tenant_id = :t AND token_hash = :h",
                     new MapSqlParameterSource("t", tenant).addValue("h", SubmittalMailService.hash(local.substring(2))),
-                    (rs, n) -> new Target(tenant, "THREAD", rs.getObject("id", UUID.class), rs.getObject("submittal_id", UUID.class)))
+                    (rs, n) -> new Target(tenant, "THREAD", rs.getObject("id", UUID.class), rs.getObject("submittal_id", UUID.class), a))
                     .stream().findFirst();
         }
-        if (DECISIONS.equals(local)) return Optional.of(new Target(tenant, "FORWARDING", null, null));
+        if (DECISIONS.equals(local)) return Optional.of(new Target(tenant, "FORWARDING", null, null, a));
         // Delivery reports for what Insyght sent: kept, never read as a decision.
-        if (SubmittalMailService.BOUNCES.equals(local)) return Optional.of(new Target(tenant, "REVIEW", null, null));
-        return senders.userByLocalPart(tenant, local).map(u -> new Target(tenant, "SENDER", null, null));
+        if (SubmittalMailService.BOUNCES.equals(local)) return Optional.of(new Target(tenant, "REVIEW", null, null, a));
+        return senders.userByLocalPart(tenant, local).map(u -> new Target(tenant, "SENDER", null, null, a));
     }
 
     private static int rank(String route) {
@@ -178,23 +184,24 @@ public class InboundMailService {
         String route = best.route();
         UUID thread = best.threadId();
         UUID submittal = best.submittalId();
+        // Addressed to two or more threads at once: no single submittal, so a person sorts it out.
+        if (targets.stream().map(Target::threadId).filter(x -> x != null).distinct().count() > 1) {
+            route = "REVIEW";
+            thread = null;
+            submittal = null;
+        }
         List<String> refs = new ArrayList<>();
         if (in.references() != null) {
             in.references().stream().limit(50).map(r -> header(r, 998)).filter(r -> r != null).forEach(refs::add);
         }
         String inReplyTo = header(in.inReplyTo(), 998);
         if ("SENDER".equals(route)) {
-            List<String> look = new ArrayList<>(refs);
-            if (inReplyTo != null) look.add(inReplyTo);
-            Optional<Map<String, Object>> match = look.isEmpty() ? Optional.empty() : jdbc.queryForList(
-                    """
-                    SELECT thread_id, submittal_id FROM mail_messages
-                     WHERE tenant_id = :t AND direction = 'OUTBOUND' AND route = 'OUTBOUND' AND message_id IN (:ids)
-                     ORDER BY at DESC LIMIT 1
-                    """, new MapSqlParameterSource("t", tenant).addValue("ids", look)).stream().findFirst();
-            if (match.isPresent()) {
-                thread = (UUID) match.get().get("thread_id");
-                submittal = (UUID) match.get().get("submittal_id");
+            // In-Reply-To first; References only when it names nothing of ours. Several threads: review.
+            List<Map<String, Object>> match = inReplyTo == null ? List.of() : sentAs(tenant, List.of(inReplyTo));
+            if (match.isEmpty() && !refs.isEmpty()) match = sentAs(tenant, refs);
+            if (match.size() == 1) {
+                thread = (UUID) match.get(0).get("thread_id");
+                submittal = (UUID) match.get(0).get("submittal_id");
             } else {
                 route = "REVIEW";
             }
@@ -202,23 +209,32 @@ public class InboundMailService {
         boolean auto = in.autoSubmitted() || in.bounce();
         String body = in.textBody() == null ? null
                 : in.textBody().length() > MAX_BODY ? in.textBody().substring(0, MAX_BODY) : in.textBody();
-        boolean propose = !auto && body != null && !body.isBlank();
+        boolean propose = !auto && body != null && !body.isBlank()
+                && !(("REVIEW".equals(route) || "FORWARDING".equals(route)) && dmarcFailed(in.auth()))
+                && underQuota(tenant);
+        List<String> headerTo = new ArrayList<>();
+        if (in.to() != null) in.to().stream().limit(50).forEach(headerTo::add);
+        if (in.cc() != null) in.cc().stream().limit(50).forEach(headerTo::add);
+        boolean addressed = headerTo.stream().map(DomainNames::asciiAddress).anyMatch(x -> x != null && x.equals(best.address()));
+        Instant headerDate = instant(in.date()).orElse(null);
         Instant at = instant(in.receivedAt()).orElse(Instant.now());
         UUID id = UUID.randomUUID();
         jdbc.update(
                 """
                 INSERT INTO mail_messages (id, tenant_id, thread_id, submittal_id, direction, route, message_id, dedup_key,
                        in_reply_to, references_ids, from_address, from_name, to_addresses, subject, body_text, attachments,
-                       auth, auto_submitted, bounce, at, proposal_status, resolution, resolved_at)
+                       auth, auto_submitted, bounce, at, proposal_status, resolution, resolved_at, addressed_in_header,
+                       header_date)
                 VALUES (:id, :t, :th, :s, 'INBOUND', :r, :m, :k, :irt, :refs, :f, :fn, :to, :subj, :b,
-                        CAST(:att AS jsonb), CAST(:auth AS jsonb), :auto, :bounce, :at, :ps, :res, :resAt)
+                        CAST(:att AS jsonb), CAST(:auth AS jsonb), :auto, :bounce, :at, :ps, :res, :resAt, :addr, :hd)
                 ON CONFLICT (tenant_id, dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
                 """,
                 new MapSqlParameterSource("id", id).addValue("t", tenant).addValue("th", thread).addValue("s", submittal)
                         .addValue("r", route).addValue("m", messageId).addValue("k", key).addValue("irt", inReplyTo)
                         .addValue("refs", refs.isEmpty() ? null : String.join(" ", refs))
-                        .addValue("f", DomainNames.address(in.fromAddress())).addValue("fn", header(in.fromName(), 200))
-                        .addValue("to", in.to() == null ? null : String.join(", ", in.to().stream().limit(50).toList()))
+                        .addValue("f", DomainNames.asciiAddress(in.fromAddress())).addValue("fn", header(in.fromName(), 200))
+                        .addValue("to", headerTo.isEmpty() ? null : String.join(", ", headerTo))
+                        .addValue("addr", addressed).addValue("hd", headerDate == null ? null : Timestamp.from(headerDate))
                         .addValue("subj", header(in.subject(), 998)).addValue("b", body)
                         .addValue("att", toJson(in.attachments() == null ? List.of() : in.attachments().stream().limit(100).toList()))
                         .addValue("auth", toJson(in.auth())).addValue("auto", in.autoSubmitted()).addValue("bounce", in.bounce())
@@ -231,6 +247,26 @@ public class InboundMailService {
         if (propose) classify(tenant, id, header(in.subject(), 998), body);
         log.info("inbound mail stored tenant={} route={} auto={} bounce={}", tenant, route, in.autoSubmitted(), in.bounce());
         return new Received(id, route, false);
+    }
+
+    private List<Map<String, Object>> sentAs(UUID tenant, List<String> ids) {
+        return jdbc.queryForList(
+                """
+                SELECT DISTINCT thread_id, submittal_id FROM mail_messages
+                 WHERE tenant_id = :t AND direction = 'OUTBOUND' AND route = 'OUTBOUND' AND message_id IN (:ids)
+                """, new MapSqlParameterSource("t", tenant).addValue("ids", ids));
+    }
+
+    private static boolean dmarcFailed(Auth auth) {
+        return auth != null && DMARC_BAD.contains(lower(auth.dmarc()));
+    }
+
+    /** M2: at most JOBOCATE_MAIL_CLASSIFY_PER_HOUR proposals per firm per hour; the rest wait for a person. */
+    private boolean underQuota(UUID tenant) {
+        Integer n = jdbc.queryForObject(
+                "SELECT count(*) FROM ai_artifacts WHERE tenant_id = :t AND kind = 'CLIENT_REPLY_DECISION' AND created_at > now() - interval '1 hour'",
+                new MapSqlParameterSource("t", tenant), Integer.class);
+        return n == null || n < classifyPerHour;
     }
 
     private void classify(UUID tenant, UUID mailId, String subject, String body) {
@@ -315,7 +351,10 @@ public class InboundMailService {
                    auth::text AS auth, proposal_status, proposal_decision, proposal_reason, proposal_confidence, proposal_span,
                    resolution, resolved_at,
                    (SELECT th.client_email FROM mail_threads th
-                     WHERE th.id = mail_messages.thread_id AND th.tenant_id = mail_messages.tenant_id) AS thread_email
+                     WHERE th.id = mail_messages.thread_id AND th.tenant_id = mail_messages.tenant_id) AS thread_email,
+                   (SELECT su.status FROM submittals su
+                     WHERE su.id = mail_messages.submittal_id AND su.tenant_id = mail_messages.tenant_id) AS submittal_status,
+                   reassigned, addressed_in_header, header_date
               FROM mail_messages WHERE tenant_id = :t AND direction = 'INBOUND'
             """;
 
@@ -346,6 +385,13 @@ public class InboundMailService {
         UUID tenant = TenantContext.requireTenant();
         if (actor == null) throw MailErrors.invalid("A person must confirm a decision");
         if (decision == null) throw MailErrors.invalid("Choose the decision");
+        InboundView seen = one(tenant, id, false);
+        UUID lockFirst = seen.submittalId() != null && submittalId == null ? seen.submittalId()
+                : submittalId != null ? submittalId : null;
+        if (lockFirst != null) {
+            jdbc.queryForList("SELECT id FROM submittals WHERE tenant_id = :t AND id = :s FOR UPDATE",
+                    new MapSqlParameterSource("t", tenant).addValue("s", lockFirst), UUID.class);
+        }
         InboundView m = one(tenant, id, true);
         if (m.resolution() != null) {
             throw MailErrors.conflict(ApplicationErrorCodes.MAIL_ALREADY_RESOLVED, "This reply was already dealt with");
@@ -381,6 +427,7 @@ public class InboundMailService {
     @Transactional
     public InboundView dismiss(UUID id, UUID actor) {
         UUID tenant = TenantContext.requireTenant();
+        if (actor == null) throw MailErrors.invalid("A person must dismiss a reply");
         InboundView m = one(tenant, id, true);
         if (m.resolution() != null) {
             throw MailErrors.conflict(ApplicationErrorCodes.MAIL_ALREADY_RESOLVED, "This reply was already dealt with");
@@ -416,7 +463,7 @@ public class InboundMailService {
             UUID id, UUID submittalId, String decision, String passReason, String channel, Instant receivedAt,
             Instant capturedAt, boolean wrongMatch, UUID mailMessageId) {}
 
-    /** One click for a decision heard by phone or off-thread. Open logged calls on the submittal are resolved by it. */
+    /** One click for a decision heard by phone or off-thread. Every open reply and call on the submittal is resolved by it. */
     @Transactional
     public DecisionView logDecision(UUID submittalId, Decision decision, PassReason reason, String note, Channel channel,
                                     Instant receivedAt, UUID actor) {
@@ -432,7 +479,7 @@ public class InboundMailService {
         jdbc.update(
                 """
                 UPDATE mail_messages SET resolution = 'CONFIRMED', resolved_at = now(), resolved_by_user_id = :u
-                 WHERE tenant_id = :t AND submittal_id = :s AND route = 'CALL' AND resolution IS NULL
+                 WHERE tenant_id = :t AND submittal_id = :s AND direction = 'INBOUND' AND resolution IS NULL
                 """, new MapSqlParameterSource("t", tenant).addValue("s", submittalId).addValue("u", actor));
         return decision(tenant, id);
     }
@@ -448,6 +495,10 @@ public class InboundMailService {
     @Transactional
     public DecisionView wrongMatch(UUID decisionId, String note, UUID actor) {
         UUID tenant = TenantContext.requireTenant();
+        if (actor == null) throw MailErrors.invalid("A person must correct a decision");
+        decision(tenant, decisionId);
+        // Locks the submittal, then the decision; restores the submittal, drops the step, archives the draft.
+        UUID mailId = decisions.revert(decisionId, actor);
         DecisionView d = decision(tenant, decisionId);
         String n = note == null || note.isBlank() ? null : note.strip();
         if (n != null && n.length() > SubmittalService.MAX_NOTE) n = n.substring(0, SubmittalService.MAX_NOTE);
@@ -458,10 +509,15 @@ public class InboundMailService {
                  WHERE tenant_id = :t AND id = :id
                 """,
                 new MapSqlParameterSource("t", tenant).addValue("id", decisionId).addValue("u", actor).addValue("n", n));
-        if (d.mailMessageId() != null) {
-            jdbc.update("UPDATE mail_messages SET resolution = NULL, resolved_at = NULL, resolved_by_user_id = NULL"
-                            + " WHERE tenant_id = :t AND id = :id",
-                    new MapSqlParameterSource("t", tenant).addValue("id", d.mailMessageId()));
+        if (mailId != null) {
+            MapSqlParameterSource q = new MapSqlParameterSource("t", tenant).addValue("id", mailId);
+            jdbc.queryForList("SELECT id FROM mail_messages WHERE tenant_id = :t AND id = :id FOR UPDATE", q, UUID.class);
+            jdbc.update(
+                    """
+                    UPDATE mail_messages SET resolution = NULL, resolved_at = NULL, resolved_by_user_id = NULL,
+                           submittal_id = NULL, reassigned = true
+                     WHERE tenant_id = :t AND id = :id
+                    """, q);
         }
         return decision(tenant, decisionId);
     }
@@ -575,13 +631,19 @@ public class InboundMailService {
                 : senderWarning(authWarning(auth), rs.getObject("thread_id") != null, rs.getString("thread_email"),
                         rs.getString("from_address"));
         String resolution = rs.getString("resolution");
+        Timestamp headerDate = rs.getTimestamp("header_date");
+        Instant at = rs.getTimestamp("at").toInstant();
+        // Replay guard: a signed reply copied from elsewhere does not name this thread in To/Cc, or is old.
+        boolean fresh = rs.getBoolean("addressed_in_header") && headerDate != null
+                && Duration.between(headerDate.toInstant(), at).abs().compareTo(Duration.ofDays(14)) <= 0;
         boolean oneClick = "THREAD".equals(route) && rs.getObject("submittal_id") != null && p != null
+                && OPEN_SUBMITTAL.contains(String.valueOf(rs.getString("submittal_status")))
                 && Set.of("INTERVIEW", "PASS").contains(p.decision()) && p.confidence() >= ONE_CLICK_CONFIDENCE
-                && warning == null && resolution == null && !auto && !bounce;
+                && warning == null && resolution == null && !auto && !bounce && !rs.getBoolean("reassigned") && fresh;
         Timestamp resolved = rs.getTimestamp("resolved_at");
         return new InboundView(rs.getObject("id", UUID.class), rs.getObject("thread_id", UUID.class),
                 rs.getObject("submittal_id", UUID.class), route, rs.getString("from_address"), rs.getString("from_name"),
-                rs.getString("subject"), rs.getString("body_text"), rs.getTimestamp("at").toInstant(), auto, bounce,
+                rs.getString("subject"), rs.getString("body_text"), at, auto, bounce,
                 "CALL".equals(route) ? null : auth, p, ps == null ? "NONE" : ps, oneClick, warning, resolution,
                 resolved == null ? null : resolved.toInstant());
     }

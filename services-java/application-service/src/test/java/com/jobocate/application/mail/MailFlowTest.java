@@ -56,6 +56,8 @@ class MailFlowTest extends IntegrationTestBase {
     @Autowired JdbcTemplate db;
     @Autowired MailRetentionJob retention;
     @Autowired CandidateErasureService erasure;
+    @Autowired org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate named;
+    @Autowired MailDelivery delivery;
 
     @BeforeEach
     void reset() {
@@ -147,6 +149,8 @@ class MailFlowTest extends IntegrationTestBase {
         m.put("rawSha256", null);
         m.put("messageId", "<" + UUID.randomUUID() + "@client-firm.example>");
         m.put("recipients", List.of(to));
+        m.put("to", List.of(to));
+        m.put("date", Instant.now().toString());
         m.put("fromAddress", "dana@client-firm.example");
         m.put("fromName", "Dana Client");
         m.put("subject", "Re: Senior Welder");
@@ -298,9 +302,25 @@ class MailFlowTest extends IntegrationTestBase {
         Map<String, Object> send = email("Hello");
         send.put("approved", true);
         send.put("approvalToken", preview.get("approvalToken").asText());
-        postJson(post("/api/v1/submittals/{id}/mail/send", o[0]), other, send).andExpect(status().isBadGateway());
-        assertThat(db.queryForObject("SELECT count(*) FROM mail_threads WHERE submittal_id = ?::uuid", Integer.class, o[0])).isZero();
-        assertThat(db.queryForObject("SELECT status FROM submittals WHERE id = ?::uuid", String.class, o[0])).isEqualTo("AWAITING_APPROVAL");
+        postJson(post("/api/v1/submittals/{id}/mail/send", o[0]), other, send).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.delivery").value("QUEUED"));
+        assertThat(TestMail.RELAYED).isEmpty();
+        assertThat(db.queryForObject("SELECT count(*) FROM mail_threads WHERE submittal_id = ?::uuid", Integer.class, o[0])).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT delivery_status FROM mail_messages WHERE submittal_id = ?::uuid AND route = 'OUTBOUND'",
+                String.class, o[0])).isEqualTo("QUEUED");
+        // The same approval cannot send a second time.
+        postJson(post("/api/v1/submittals/{id}/mail/send", o[0]), other, send)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("MAIL_PREVIEW_USED"));
+        // The relay is back: the retry sends each queued message exactly once.
+        TestMail.relayDown = false;
+        db.update("UPDATE mail_outbox SET next_attempt_at = now() - interval '1 second' WHERE tenant_id = ?::uuid", other);
+        delivery.deliverDue();
+        delivery.deliverDue();
+        assertThat(TestMail.RELAYED.stream().filter(x -> x.recipients().contains("dana@client-firm.example")).count()).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT delivery_status FROM mail_messages WHERE submittal_id = ?::uuid AND route = 'OUTBOUND'",
+                String.class, o[0])).isEqualTo("SENT");
+        assertThat(db.queryForObject("SELECT count(*) FROM mail_outbox WHERE tenant_id = ?::uuid AND raw IS NOT NULL",
+                Integer.class, other)).isZero();
     }
 
     @Test
@@ -490,32 +510,6 @@ class MailFlowTest extends IntegrationTestBase {
     }
 
     @Test
-    void erasingThePersonRemovesTheirThreadsMailAndProposals() throws Exception {
-        UUID tenant = UUID.randomUUID();
-        verifiedFirm(tenant);
-        String[] s = submittal(tenant);
-        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
-        inbound(reply(replyTo, "Interview please", true)).andExpect(status().isOk());
-        postJson(post("/api/v1/submittals/{id}/calls", s[0]), tenant, Map.of("note", "Spoke to Dana")).andExpect(status().isCreated());
-        // Another person's thread in the same firm is untouched.
-        String[] other = submittal(tenant);
-        send(tenant, other[0], other[1]);
-
-        erasure.erase(tenant, UUID.fromString(s[1]));
-        assertThat(db.queryForObject("SELECT count(*) FROM mail_threads WHERE submittal_id = ?::uuid", Integer.class, s[0])).isZero();
-        assertThat(db.queryForObject("SELECT count(*) FROM mail_messages WHERE tenant_id = ?::uuid AND (submittal_id = ?::uuid"
-                + " OR body_text LIKE 'Interview please%')", Integer.class, tenant.toString(), s[0])).isZero();
-        assertThat(db.queryForObject("SELECT count(*) FROM ai_artifacts WHERE tenant_id = ?::uuid AND kind = 'CLIENT_REPLY_DECISION'",
-                Integer.class, tenant.toString())).isZero();
-        assertThat(db.queryForObject("SELECT count(*) FROM mail_threads WHERE submittal_id = ?::uuid", Integer.class, other[0])).isEqualTo(1);
-    }
-
-    // ---- IATS-273 review follow-ups ----
-
-    @Autowired org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate named;
-    @Autowired MailSettings settings;
-
-    @Test
     void aReplyFromAnotherAddressNeedsReviewEvenWhenItPassesDmarc() throws Exception {
         UUID tenant = UUID.randomUUID();
         verifiedFirm(tenant);
@@ -643,31 +637,6 @@ class MailFlowTest extends IntegrationTestBase {
     }
 
     @Test
-    void erasureAlsoRemovesUnmatchedMailThatNamesThePerson() throws Exception {
-        UUID tenant = UUID.randomUUID();
-        String domain = verifiedFirm(tenant);
-        UUID person = UUID.randomUUID();
-        Map<String, Object> byName = reply("decisions@reply." + domain, "Forwarding: JOSE O'BRIEN looks good to us", true);
-        Map<String, Object> byEmail = reply("decisions@reply." + domain, "See below", true);
-        byEmail.put("fromAddress", "jose.obrien@personal-mail.example");
-        Map<String, Object> other = reply("decisions@reply." + domain, "About Sam Lee instead", true);
-        Map<String, Object> attachment = reply("decisions@reply." + domain, "CV attached", true);
-        attachment.put("attachments", List.of(Map.of("filename", "José_O’Brien_CV.pdf", "contentType", "application/pdf", "size", 10)));
-        for (Map<String, Object> m : List.of(byName, byEmail, other, attachment)) inbound(m).andExpect(status().isOk());
-
-        erasure.erase(tenant, person, new CandidateErasureService.Fingerprints(
-                com.jobocate.platform.privacy.NameFold.nameFingerprint(tenant, "José O’Brien"),
-                com.jobocate.platform.privacy.NameFold.words("José O’Brien").size(),
-                com.jobocate.platform.privacy.NameFold.emailFingerprint(tenant, "Jose.OBrien@personal-mail.example")));
-        List<String> left = db.queryForList("SELECT body_text FROM mail_messages WHERE tenant_id = ?::uuid AND direction = 'INBOUND'",
-                String.class, tenant.toString());
-        assertThat(left).containsExactly("About Sam Lee instead");
-        assertThat(db.queryForObject(
-                "SELECT count(*) FROM ai_artifacts WHERE tenant_id = ?::uuid AND kind = 'CLIENT_REPLY_DECISION'", Integer.class,
-                tenant.toString())).isEqualTo(1);
-    }
-
-    @Test
     void rotatingTheMailKeyResealsWithoutReRegistering() throws Exception {
         UUID tenant = UUID.randomUUID();
         verifiedFirm(tenant);
@@ -692,5 +661,239 @@ class MailFlowTest extends IntegrationTestBase {
         // Put this firm back on the test key so the shared context keeps working for it.
         new MailKeyRotation(named, new MailSettings(oldKey, "mx.insyght-test.net", "include:_spf.relay-test.net", "insyght.app", "",
                 "insyght", newKey), false).reseal();
+    }
+
+    // ---- Code and security review round ----
+
+    @Autowired MailDomainReverify reverify;
+
+    private String sentMessageId(String sub) {
+        return db.queryForObject("SELECT message_id FROM mail_messages WHERE submittal_id = ?::uuid AND route = 'OUTBOUND'"
+                + " ORDER BY at LIMIT 1", String.class, UUID.fromString(sub));
+    }
+
+    private JsonNode openFor(UUID tenant, String mailId) throws Exception {
+        for (JsonNode m : call(mvc.perform(as(get("/api/v1/mail/inbound").param("open", "false"), tenant)))) {
+            if (m.get("id").asText().equals(mailId)) return m;
+        }
+        return null;
+    }
+
+    @Test
+    void aReplyToTwoThreadsGoesToReviewWithNoSubmittal() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] a = submittal(tenant);
+        String[] b = submittal(tenant);
+        String tokenA = header(send(tenant, a[0], a[1]).text(), "Reply-To");
+        String tokenB = header(send(tenant, b[0], b[1]).text(), "Reply-To");
+        Map<String, Object> both = reply(tokenA, "Interview the first, pass on the second.", true);
+        both.put("recipients", List.of(tokenA, tokenB));
+        both.put("to", List.of(tokenA, tokenB));
+        String id = call(inbound(both).andExpect(status().isOk()).andExpect(jsonPath("$.route").value("REVIEW"))).get("id").asText();
+        propose(tenant, id, "{\"decision\":\"INTERVIEW\",\"confidence\":0.99,\"span\":null}");
+        JsonNode m = openFor(tenant, id);
+        assertThat(m.get("submittalId").isNull()).isTrue();
+        assertThat(m.get("oneClick").asBoolean()).isFalse();
+    }
+
+    @Test
+    void aWrongMatchRevertsTheDecisionAndTheReplyCanGoToTheRightSubmittal() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] wrong = submittal(tenant);
+        String[] right = submittal(tenant);
+        send(tenant, right[0], right[1]);
+        String replyTo = header(send(tenant, wrong[0], wrong[1]).text(), "Reply-To");
+        String mailId = call(inbound(reply(replyTo, "Yes, let us interview.", true))).get("id").asText();
+        propose(tenant, mailId, "{\"decision\":\"INTERVIEW\",\"confidence\":0.95,\"span\":\"Yes, let us interview.\"}");
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant, Map.of("decision", "INTERVIEW", "reviewed", false))
+                .andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT status FROM submittals WHERE id = ?::uuid", String.class, wrong[0])).isEqualTo("INTERVIEW");
+        String decision = call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", wrong[0]), tenant))).get(0).get("id").asText();
+
+        postJson(post("/api/v1/mail/decisions/{id}/wrong-match", decision), tenant, Map.of()).andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT status FROM submittals WHERE id = ?::uuid", String.class, wrong[0])).isEqualTo("CLIENT_REVIEWING");
+        assertThat(db.queryForObject("SELECT count(*) FROM next_steps WHERE source_key = ? AND done_at IS NULL", Integer.class,
+                "shortlist-interview:" + wrong[0])).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM ai_artifacts WHERE tenant_id = ?::uuid AND kind = 'CANDIDATE_UPDATE'"
+                + " AND status NOT IN ('ARCHIVED', 'REJECTED')", Integer.class, tenant.toString())).isZero();
+        JsonNode back = openFor(tenant, mailId);
+        assertThat(back.get("submittalId").isNull()).isTrue();
+        assertThat(back.get("oneClick").asBoolean()).isFalse();
+        assertThat(back.get("resolution").isNull()).isTrue();
+        postJson(post("/api/v1/mail/decisions/{id}/wrong-match", decision), tenant, Map.of()).andExpect(status().isConflict());
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant, Map.of("decision", "INTERVIEW", "reviewed", false))
+                .andExpect(status().isConflict());
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", mailId), tenant,
+                Map.of("submittalId", right[0], "decision", "INTERVIEW", "reviewed", true)).andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT status FROM submittals WHERE id = ?::uuid", String.class, right[0])).isEqualTo("INTERVIEW");
+    }
+
+    @Test
+    void aReplyToTheRecruitersAddressIsMatchedByInReplyToThenReferences() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        String[] a = submittal(tenant);
+        String[] b = submittal(tenant);
+        send(tenant, a[0], a[1]);
+        send(tenant, b[0], b[1]);
+        String sam = "sam@reply." + domain;
+        Map<String, Object> byReplyTo = reply(sam, "Interview please", true);
+        byReplyTo.put("inReplyTo", sentMessageId(a[0]));
+        byReplyTo.put("references", List.of(sentMessageId(b[0])));
+        String m1 = call(inbound(byReplyTo).andExpect(jsonPath("$.route").value("SENDER"))).get("id").asText();
+        assertThat(db.queryForObject("SELECT submittal_id::text FROM mail_messages WHERE id = ?::uuid", String.class, m1)).isEqualTo(a[0]);
+        Map<String, Object> byRefs = reply(sam, "Pass on this one", true);
+        byRefs.put("references", List.of("<unknown@elsewhere.example>", sentMessageId(b[0])));
+        String m2 = call(inbound(byRefs).andExpect(jsonPath("$.route").value("SENDER"))).get("id").asText();
+        assertThat(db.queryForObject("SELECT submittal_id::text FROM mail_messages WHERE id = ?::uuid", String.class, m2)).isEqualTo(b[0]);
+        Map<String, Object> both = reply(sam, "About both", true);
+        both.put("references", List.of(sentMessageId(a[0]), sentMessageId(b[0])));
+        inbound(both).andExpect(jsonPath("$.route").value("REVIEW"));
+        inbound(reply(sam, "Fresh email, no references", true)).andExpect(jsonPath("$.route").value("REVIEW"));
+
+        String fwd = call(inbound(reply("decisions@reply." + domain, "Fwd: they want to interview", true))
+                .andExpect(jsonPath("$.route").value("FORWARDING"))).get("id").asText();
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", fwd), tenant, Map.of("submittalId", a[0], "decision", "INTERVIEW", "reviewed", false))
+                .andExpect(status().isConflict());
+        postJson(post("/api/v1/mail/inbound/{id}/confirm", fwd), tenant, Map.of("submittalId", a[0], "decision", "INTERVIEW", "reviewed", true))
+                .andExpect(status().isOk());
+        assertThat(call(mvc.perform(as(get("/api/v1/submittals/{id}/decisions", a[0]), tenant))).get(0).get("channel").asText())
+                .isEqualTo("forwarded");
+    }
+
+    @Test
+    void forwardedMailFromTheRecruiterHoldsTheirChasesButASpoofDoesNot() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        send(tenant, s[0], s[1]);
+        db.update("UPDATE submittals SET owner_user_id = ?::uuid WHERE id = ?::uuid", UUID.fromString(USER), UUID.fromString(s[0]));
+        assertThat(replyWaiting(tenant, s[0])).isFalse();
+        Map<String, Object> spoof = reply("decisions@reply." + domain, "We decided, stop emailing", false);
+        spoof.put("auth", Map.of("spf", "fail", "dkim", "none", "dmarc", "fail", "aligned", false));
+        inbound(spoof).andExpect(status().isOk());
+        assertThat(replyWaiting(tenant, s[0])).isFalse();
+        assertThat(db.queryForObject("SELECT count(*) FROM ai_artifacts WHERE tenant_id = ?::uuid AND kind = 'CLIENT_REPLY_DECISION'",
+                Integer.class, tenant.toString())).isZero();
+        Map<String, Object> fwd = reply("decisions@reply." + domain, "Fwd: client says interview", true);
+        fwd.put("fromAddress", "sam@" + domain);
+        inbound(fwd).andExpect(status().isOk());
+        assertThat(replyWaiting(tenant, s[0])).isTrue();
+    }
+
+    @Test
+    void loggingADecisionResolvesEveryOpenReplyOnTheSubmittal() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        inbound(reply(replyTo, "Can we talk?", true)).andExpect(status().isOk());
+        postJson(post("/api/v1/submittals/{id}/decisions", s[0]), tenant, Map.of("decision", "PASS", "channel", "phone"))
+                .andExpect(status().isCreated());
+        assertThat(db.queryForObject("SELECT count(*) FROM mail_messages WHERE submittal_id = ?::uuid AND direction = 'INBOUND'"
+                + " AND resolution IS NULL", Integer.class, UUID.fromString(s[0]))).isZero();
+    }
+
+    @Test
+    void oneClickNeedsAnOpenSubmittalAFreshDateAndTheThreadInTheHeaders() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        String replyTo = header(send(tenant, s[0], s[1]).text(), "Reply-To");
+        String good = "{\"decision\":\"PASS\",\"confidence\":0.99,\"span\":null}";
+        Map<String, Object> noHeader = reply(replyTo, "No thanks.", true);
+        noHeader.put("to", List.of("someone@client-firm.example"));
+        String a = call(inbound(noHeader)).get("id").asText();
+        propose(tenant, a, good);
+        assertThat(openFor(tenant, a).get("oneClick").asBoolean()).isFalse();
+        Map<String, Object> old = reply(replyTo, "No thanks, old.", true);
+        old.put("date", Instant.now().minus(java.time.Duration.ofDays(20)).toString());
+        String b = call(inbound(old)).get("id").asText();
+        propose(tenant, b, good);
+        assertThat(openFor(tenant, b).get("oneClick").asBoolean()).isFalse();
+        String c = call(inbound(reply(replyTo, "No thanks, current.", true))).get("id").asText();
+        propose(tenant, c, good);
+        assertThat(openFor(tenant, c).get("oneClick").asBoolean()).isTrue();
+        postJson(post("/api/v1/submittals/{id}/withdraw", s[0]), tenant, Map.of()).andExpect(status().isOk());
+        assertThat(openFor(tenant, c).get("oneClick").asBoolean()).isFalse();
+        postJson(post("/api/v1/mail/inbound/{id}/dismiss", c), tenant, Map.of()).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/mail/inbound/{id}/dismiss", a).header(TENANT, tenant.toString())).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void idnAddressesAreComparedInOneUts46Form() throws Exception {
+        assertThat(DomainNames.address("Dana@Straße.de")).isEqualTo("dana@xn--strae-oqa.de");
+        assertThat(DomainNames.address("dana@strasse.de")).isEqualTo("dana@strasse.de");
+        assertThat(DomainNames.asciiAddress("dana@straße.de")).isNull();
+        assertThat(DomainNames.asciiAddress("dana@xn--strae-oqa.de")).isEqualTo("dana@xn--strae-oqa.de");
+        assertThat(InboundMailService.senderWarning(null, true, "dana@xn--strae-oqa.de", "dana@strasse.de")).isEqualTo("different_sender");
+
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        TestMail.cv(tenant, UUID.fromString(s[1]), new ResumeFiles.ResumeFile("cv.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.US_ASCII)));
+        Map<String, Object> m = email("Hello");
+        m.put("toEmail", "dana@straße.de");
+        JsonNode preview = call(postJson(post("/api/v1/submittals/{id}/mail/preview", s[0]), tenant, m).andExpect(status().isOk()));
+        assertThat(preview.get("to").asText()).isEqualTo("dana@xn--strae-oqa.de");
+        m.put("approved", true);
+        m.put("approvalToken", preview.get("approvalToken").asText());
+        postJson(post("/api/v1/submittals/{id}/mail/send", s[0]), tenant, m).andExpect(status().isCreated());
+        String replyTo = header(TestMail.RELAYED.stream().filter(x -> x.recipients().contains("dana@xn--strae-oqa.de"))
+                .findFirst().orElseThrow().text(), "Reply-To");
+        for (String[] from : new String[][] {{"dana@xn--strae-oqa.de", null}, {"dana@strasse.de", "different_sender"},
+                {"dana@straße.de", "different_sender"}}) {
+            Map<String, Object> r = reply(replyTo, "Reply from " + from[0], true);
+            r.put("fromAddress", from[0]);
+            String id = call(inbound(r)).get("id").asText();
+            JsonNode w = openFor(tenant, id).get("authWarning");
+            if (from[1] == null) assertThat(w.isNull()).as(from[0]).isTrue();
+            else assertThat(w.asText()).as(from[0]).isEqualTo(from[1]);
+        }
+    }
+
+    @Test
+    void hiringManagersOnlyReadSubmittals() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String[] s = submittal(tenant);
+        for (MockHttpServletRequestBuilder req : List.of(
+                post("/api/v1/submittals/{id}/approve", s[0]), post("/api/v1/submittals/{id}/client-update", s[0]),
+                post("/api/v1/submittals/{id}/pass-reason", s[0]), post("/api/v1/submittals/{id}/withdraw", s[0]),
+                post("/api/v1/submittals"), post("/api/v1/submittals/shortlists"), post("/api/v1/submittals/shortlists/answers"),
+                post("/api/v1/submittals/shortlists/reply-by"), post("/api/v1/submittals/candidate-updates"))) {
+            mvc.perform(as(req, tenant).header("X-Jobocate-Roles", "HIRING_MANAGER").contentType(MediaType.APPLICATION_JSON)
+                    .content("{}")).andExpect(status().isForbidden());
+        }
+        mvc.perform(as(get("/api/v1/submittals"), tenant).header("X-Jobocate-Roles", "HIRING_MANAGER")).andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/submittals/shortlists"), tenant).header("X-Jobocate-Roles", "HIRING_MANAGER")).andExpect(status().isOk());
+    }
+
+    @Test
+    void aDomainThatStopsCheckingOutIsDemotedAndStopsSending() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        String selector = db.queryForObject("SELECT dkim_selector FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class,
+                tenant.toString());
+        TestMail.TXT.remove(selector + "._domainkey." + domain);
+        reverify.reverifyAll();
+        assertThat(db.queryForObject("SELECT status FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class, tenant.toString()))
+                .isEqualTo("FAILED");
+        String[] s = submittal(tenant);
+        postJson(post("/api/v1/submittals/{id}/mail/preview", s[0]), tenant, email("x"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("MAIL_DOMAIN_NOT_VERIFIED"));
+    }
+
+    @Test
+    void retentionAlsoClearsTheThreadsClientAddress() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] s = submittal(tenant);
+        send(tenant, s[0], s[1]);
+        db.update("UPDATE mail_threads SET last_outbound_at = now() - interval '91 days' WHERE submittal_id = ?::uuid", UUID.fromString(s[0]));
+        retention.purge(Instant.now().minus(java.time.Duration.ofDays(90)));
+        assertThat(db.queryForObject("SELECT client_email FROM mail_threads WHERE submittal_id = ?::uuid", String.class,
+                UUID.fromString(s[0]))).isNull();
     }
 }

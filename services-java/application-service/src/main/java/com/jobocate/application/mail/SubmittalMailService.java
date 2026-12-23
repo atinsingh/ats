@@ -28,6 +28,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -63,7 +64,7 @@ public class SubmittalMailService {
     private final SubmittalService submittals;
     private final ApplicationJpaRepository applications;
     private final ResumeFiles resumes;
-    private final MailRelay relay;
+    private final MailDelivery delivery;
     private final AuditRecorder audit;
 
     public SubmittalMailService(
@@ -74,7 +75,7 @@ public class SubmittalMailService {
             SubmittalService submittals,
             ApplicationJpaRepository applications,
             ResumeFiles resumes,
-            MailRelay relay,
+            MailDelivery delivery,
             AuditRecorder audit) {
         this.jdbc = jdbc;
         this.settings = settings;
@@ -83,7 +84,7 @@ public class SubmittalMailService {
         this.submittals = submittals;
         this.applications = applications;
         this.resumes = resumes;
-        this.relay = relay;
+        this.delivery = delivery;
         this.audit = audit;
     }
 
@@ -95,7 +96,8 @@ public class SubmittalMailService {
             String from, String to, String replyTo, String subject, String body, AttachmentInfo attachment, String copyTo,
             String approvalToken) {}
 
-    public record Sent(UUID threadId, String messageId, Instant sentAt) {}
+    /** {@code delivery}: QUEUED until the relay accepts it after the record is committed (MailDelivery). */
+    public record Sent(UUID threadId, String messageId, Instant sentAt, String delivery) {}
 
     public record MessageView(UUID id, String direction, String fromAddress, String subject, String bodyText, Instant at) {}
 
@@ -123,6 +125,13 @@ public class SubmittalMailService {
     public Sent send(UUID submittalId, MailRequest r, String approvalToken, UUID user) {
         Prepared p = prepare(submittalId, r, user);
         checkApproval(p, approvalToken);
+        // Each approval sends once: a second send of the same preview is refused.
+        try {
+            jdbc.update("INSERT INTO mail_send_approvals (mac_hash, tenant_id) VALUES (:h, :t)",
+                    new MapSqlParameterSource("h", hash(approvalToken)).addValue("t", p.tenant()));
+        } catch (DuplicateKeyException e) {
+            throw MailErrors.conflict(ApplicationErrorCodes.MAIL_PREVIEW_USED, "This preview was already sent. Preview it again to send another.");
+        }
         // One send at a time per submittal; approving the preview is the person's approval to submit.
         jdbc.queryForList("SELECT id FROM submittals WHERE tenant_id = :t AND id = :s FOR UPDATE",
                 new MapSqlParameterSource("t", p.tenant()).addValue("s", submittalId), UUID.class);
@@ -141,7 +150,8 @@ public class SubmittalMailService {
                 """,
                 new MapSqlParameterSource("id", threadId).addValue("t", p.tenant()).addValue("s", submittalId)
                         .addValue("h", hash(token))
-                        .addValue("k", box().seal(token.getBytes(StandardCharsets.UTF_8), p.tenant() + "|" + threadId)).addValue("u", user).addValue("e", p.to()).addValue("n", p.toName())
+                        .addValue("k", box().seal(token.getBytes(StandardCharsets.UTF_8), p.tenant() + "|" + threadId))
+                        .addValue("u", user).addValue("e", p.to()).addValue("n", p.toName())
                         .addValue("subj", p.subject()).addValue("at", Timestamp.from(now)));
         String messageId = messageId(p.signing());
         MailComposer.Attachment file = p.cv() == null ? null
@@ -149,13 +159,13 @@ public class SubmittalMailService {
         byte[] raw = MailComposer.compose(new MailComposer.Outgoing(
                 p.sender().address(), p.sender().displayName(), p.to(), p.toName(), replyTo, p.subject(), p.body(),
                 messageId, null, List.of(), Map.of(), file));
-        deliver(p.signing(), raw, List.of(p.to()), threadId);
-        record(p.tenant(), threadId, submittalId, "OUTBOUND", messageId, null, null, p.sender().address(), p.to(),
+        UUID row = record(p.tenant(), threadId, submittalId, "OUTBOUND", messageId, null, null, p.sender().address(), p.to(),
                 p.subject(), p.body(), now, user);
-        copy(p, messageId);
+        queue(p.signing(), row, raw, List.of(p.to()));
+        copy(p, row);
         audit.record(p.tenant(), "submittal.sent_from_insyght", "submittal", submittalId,
                 Map.of("thread", threadId.toString(), "cv", p.cv() != null));
-        return new Sent(threadId, messageId, now);
+        return new Sent(threadId, messageId, now, "QUEUED");
     }
 
     /** A recruiter's reply on a live thread, from Insyght, on the same Reply-To token. */
@@ -182,6 +192,10 @@ public class SubmittalMailService {
         String subject = (String) t.get("subject");
         subject = subject == null ? "Re: your candidate" : subject.regionMatches(true, 0, "re:", 0, 3) ? subject : "Re: " + subject;
         String to = (String) t.get("client_email");
+        if (to == null) {
+            throw MailErrors.conflict(ApplicationErrorCodes.SUBMITTAL_INVALID_STATE,
+                    "This thread is past retention. Send a new email from the submittal.");
+        }
         String replyTo;
         try {
             replyTo = "s-" + new String(box().open((String) t.get("token_enc"), tenant + "|" + threadId), StandardCharsets.UTF_8)
@@ -193,14 +207,14 @@ public class SubmittalMailService {
         byte[] raw = MailComposer.compose(new MailComposer.Outgoing(
                 sender.address(), sender.displayName(), to, (String) t.get("client_name"), replyTo, subject, text,
                 messageId, last, refs, Map.of(), null));
-        deliver(signing, raw, List.of(to), threadId);
         Instant now = Instant.now();
-        record(tenant, threadId, submittalId, "OUTBOUND", messageId, last, String.join(" ", refs), sender.address(), to,
+        UUID row = record(tenant, threadId, submittalId, "OUTBOUND", messageId, last, String.join(" ", refs), sender.address(), to,
                 subject, text, now, user);
+        queue(signing, row, raw, List.of(to));
         jdbc.update("UPDATE mail_threads SET last_outbound_at = :at WHERE tenant_id = :t AND id = :id",
                 new MapSqlParameterSource("t", tenant).addValue("id", threadId).addValue("at", Timestamp.from(now)));
         audit.record(tenant, "mail_thread.replied", "submittal", submittalId, Map.of("thread", threadId.toString()));
-        return new Sent(threadId, messageId, now);
+        return new Sent(threadId, messageId, now, "QUEUED");
     }
 
     @Transactional(readOnly = true)
@@ -306,7 +320,7 @@ public class SubmittalMailService {
     }
 
     /** The recruiter's own mailbox gets a no-reply copy: no Reply-To, and From an address that refuses mail. */
-    private void copy(Prepared p, String originalId) {
+    private void copy(Prepared p, UUID originalRow) {
         if (p.copyTo() == null) return;
         String link = settings.appUrl().isBlank() ? "" : "\r\nReply in Insyght: " + settings.appUrl() + "/recruiter/submittals/replies\r\n";
         String text = "This is your copy of the email Insyght sent to " + p.to() + ". The client's reply comes to Insyght;"
@@ -318,35 +332,34 @@ public class SubmittalMailService {
                     NO_REPLY + "@" + p.signing().replyHost(), "Insyght copy", p.copyTo(), p.sender().displayName(),
                     null, "Copy: " + p.subject(), text, id, null, List.of(),
                     orderedHeaders("Auto-Submitted", "auto-generated", "X-Auto-Response-Suppress", "All"), null));
-            deliver(p.signing(), raw, List.of(p.copyTo()), null);
-        } catch (RuntimeException e) {
-            // The client already has the submittal; a missing copy is logged, not a failed send.
-            log.warn("no-reply copy for {} was not sent: {}", originalId, e.getClass().getSimpleName());
+            queue(p.signing(), originalRow, raw, List.of(p.copyTo()));
+        } catch (IllegalArgumentException e) {
+            // The client's copy is queued; a copy that cannot be built is logged, not a failed send.
+            log.warn("no-reply copy for {} was not queued: {}", originalRow, e.getClass().getSimpleName());
         }
     }
 
-    private void deliver(MailDomainService.Signing signing, byte[] raw, List<String> to, UUID threadId) {
+    /** Signs now, sends after commit (MailDelivery): never mail out with no record, never twice. */
+    private void queue(MailDomainService.Signing signing, UUID messageRow, byte[] raw, List<String> to) {
         byte[] signed = DkimSigner.sign(raw, signing.domain(), signing.selector(), signing.key(), Instant.now());
-        try {
-            relay.send(BOUNCES + "@" + signing.replyHost(), to, signed, threadId == null ? null : threadId.toString());
-        } catch (MailRelay.MailRelayException e) {
-            throw new ApplicationException(ApplicationErrorCodes.MAIL_SEND_FAILED, HttpStatus.BAD_GATEWAY,
-                    "The email could not be sent. Nothing was recorded as sent; try again.");
-        }
+        delivery.queue(signing.tenantId(), messageRow, BOUNCES + "@" + signing.replyHost(), to, signed);
     }
 
-    private void record(UUID tenant, UUID threadId, UUID submittalId, String route, String messageId, String inReplyTo,
+    private UUID record(UUID tenant, UUID threadId, UUID submittalId, String route, String messageId, String inReplyTo,
                         String refs, String from, String to, String subject, String body, Instant at, UUID user) {
+        UUID id = UUID.randomUUID();
         jdbc.update(
                 """
                 INSERT INTO mail_messages (id, tenant_id, thread_id, submittal_id, direction, route, message_id, in_reply_to,
-                       references_ids, from_address, to_addresses, subject, body_text, at, created_by_user_id, proposal_status)
-                VALUES (:id, :t, :th, :s, 'OUTBOUND', :r, :m, :irt, :refs, :f, :to, :subj, :b, :at, :u, 'NONE')
+                       references_ids, from_address, to_addresses, subject, body_text, at, created_by_user_id, proposal_status,
+                       delivery_status)
+                VALUES (:id, :t, :th, :s, 'OUTBOUND', :r, :m, :irt, :refs, :f, :to, :subj, :b, :at, :u, 'NONE', 'QUEUED')
                 """,
-                new MapSqlParameterSource("id", UUID.randomUUID()).addValue("t", tenant).addValue("th", threadId)
+                new MapSqlParameterSource("id", id).addValue("t", tenant).addValue("th", threadId)
                         .addValue("s", submittalId).addValue("r", route).addValue("m", messageId).addValue("irt", inReplyTo)
                         .addValue("refs", refs).addValue("f", from).addValue("to", to).addValue("subj", subject)
                         .addValue("b", body).addValue("at", Timestamp.from(at)).addValue("u", user));
+        return id;
     }
 
     private SecretBox box() {

@@ -29,6 +29,8 @@ dependencies {
     implementation("io.micrometer:micrometer-registry-prometheus")
     // IATS-273: builds the exact MIME bytes Insyght DKIM-signs and relays.
     implementation("org.springframework.boot:spring-boot-starter-mail")
+    // IATS-273: UTS #46 nontransitional IDNA, the same mode inbound-mail-service uses.
+    implementation("com.ibm.icu:icu4j:76.1")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

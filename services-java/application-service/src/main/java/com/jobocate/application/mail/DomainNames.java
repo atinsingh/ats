@@ -1,6 +1,6 @@
 package com.jobocate.application.mail;
 
-import java.net.IDN;
+import com.ibm.icu.text.IDNA;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -19,6 +19,9 @@ public final class DomainNames {
     private static final Pattern TLD = Pattern.compile("^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$");
     private static final Pattern LOCAL = Pattern.compile("^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$");
     private static final List<String> RESERVED_TLDS = List.of("test", "example", "invalid", "localhost", "local", "internal");
+
+    private static final IDNA UTS46 = IDNA.getUTS46Instance(IDNA.NONTRANSITIONAL_TO_ASCII | IDNA.NONTRANSITIONAL_TO_UNICODE
+            | IDNA.CHECK_BIDI | IDNA.CHECK_CONTEXTJ | IDNA.USE_STD3_RULES);
 
     private final List<String> platform;
 
@@ -48,12 +51,11 @@ public final class DomainNames {
         String s = input.strip();
         if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
         if (s.isEmpty() || s.length() > 253 || s.chars().anyMatch(c -> c <= ' ' || c == 0x7f)) return null;
-        String a;
-        try {
-            a = IDN.toASCII(s, IDN.USE_STD3_ASCII_RULES).toLowerCase(Locale.ROOT);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        // UTS #46 nontransitional (as browsers and inbound-mail-service use): "straße.de" is
+        // xn--strae-oqa.de, never strasse.de.
+        IDNA.Info info = new IDNA.Info();
+        String a = UTS46.nameToASCII(s, new StringBuilder(), info).toString().toLowerCase(Locale.ROOT);
+        if (info.hasErrors()) return null;
         if (a.length() > MAX_DOMAIN) return null;
         String[] labels = a.split("\\.", -1);
         if (labels.length < 2) return null;
@@ -73,6 +75,18 @@ public final class DomainNames {
         if (!LOCAL.matcher(local).matches()) return null;
         String host = ascii(s.substring(at + 1));
         return host == null ? null : local + "@" + host;
+    }
+
+    /**
+     * An inbound sender address as inbound-mail-service sends it: an ASCII (punycode) host only. A
+     * non-ASCII host is refused rather than normalised a second time, so the address compared here is
+     * the one DMARC was checked on.
+     */
+    public static String asciiAddress(String input) {
+        if (input == null) return null;
+        int at = input.lastIndexOf('@');
+        if (at < 0 || input.substring(at + 1).chars().anyMatch(c -> c > 0x7e)) return null;
+        return address(input);
     }
 
     /** True when the address's host is {@code domain} or one of its subdomains. */
