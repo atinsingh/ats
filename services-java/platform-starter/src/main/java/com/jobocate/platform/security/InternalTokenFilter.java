@@ -42,18 +42,42 @@ public class InternalTokenFilter extends OncePerRequestFilter {
             // IATS-239: client shortlist links on the portal.
             Pattern.compile("POST /internal/v1/shortlists/(lookup|respond)"));
 
+    /** Environment variable holding inbound-mail-service's own token (IATS-273). */
+    public static final String INBOUND_TOKEN_ENV = "JOBOCATE_INBOUND_TOKEN";
+
+    /**
+     * The only internal routes the internet-facing inbound mail service needs. Its token opens nothing
+     * else, so a leak from the SMTP edge cannot read artifacts, candidates or notifications.
+     */
+    static final List<Pattern> INBOUND_ROUTES = List.of(
+            Pattern.compile("POST /internal/v1/inbound-mail"),
+            Pattern.compile("POST /internal/v1/inbound-mail/recipients"));
+
     private final byte[] expectedToken;
     private final byte[] portalToken;
+    private final byte[] inboundToken;
 
     public InternalTokenFilter(String expectedToken) {
         this(expectedToken, null);
     }
 
     public InternalTokenFilter(String expectedToken, String portalToken) {
+        this(expectedToken, portalToken, null);
+    }
+
+    public InternalTokenFilter(String expectedToken, String portalToken, String inboundToken) {
         this.expectedToken = expectedToken.getBytes(StandardCharsets.UTF_8);
-        this.portalToken = portalToken == null || portalToken.isBlank() || portalToken.equals(expectedToken)
-                ? null
-                : portalToken.getBytes(StandardCharsets.UTF_8);
+        this.portalToken = scoped(portalToken, expectedToken);
+        this.inboundToken = scoped(inboundToken, expectedToken);
+    }
+
+    private static byte[] scoped(String token, String expected) {
+        return token == null || token.isBlank() || token.equals(expected) ? null : token.getBytes(StandardCharsets.UTF_8);
+    }
+
+    static boolean inboundRoute(String method, String uri) {
+        String line = method + " " + uri;
+        return INBOUND_ROUTES.stream().anyMatch(p -> p.matcher(line).matches());
     }
 
     static boolean portalRoute(String method, String uri) {
@@ -80,7 +104,9 @@ public class InternalTokenFilter extends OncePerRequestFilter {
         boolean service = given != null && MessageDigest.isEqual(given, expectedToken);
         boolean portal = given != null && portalToken != null && MessageDigest.isEqual(given, portalToken)
                 && portalRoute(request.getMethod(), request.getRequestURI());
-        if (!service && !portal) {
+        boolean inbound = given != null && inboundToken != null && MessageDigest.isEqual(given, inboundToken)
+                && inboundRoute(request.getMethod(), request.getRequestURI());
+        if (!service && !portal && !inbound) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid internal credentials");
             return;
         }

@@ -100,4 +100,24 @@ class InternalTokenFilterTest {
         assertThat(status(f, "POST", "/internal/v1/notifications", "same")).isEqualTo(200);
         assertThat(status(f, "POST", "/internal/v1/notifications", "other")).isEqualTo(401);
     }
+
+    @Test
+    void theInboundTokenOpensOnlyTheInboundMailRoutes() throws Exception {
+        InternalTokenFilter filter = new InternalTokenFilter("the-token", null, "inbound-token");
+        for (String[] ok : new String[][] {{"POST", "/internal/v1/inbound-mail"}, {"POST", "/internal/v1/inbound-mail/recipients"}}) {
+            MockHttpServletRequest req = new MockHttpServletRequest(ok[0], ok[1]);
+            req.addHeader("Authorization", "Bearer inbound-token");
+            boolean[] passed = new boolean[1];
+            filter.doFilter(req, new MockHttpServletResponse(), (rq, rs) -> passed[0] = true);
+            assertThat(passed[0]).as(ok[1]).isTrue();
+        }
+        for (String[] no : new String[][] {{"GET", "/internal/v1/inbound-mail/recipients"}, {"POST", "/internal/v1/inbound-mail/reseal"},
+                {"GET", "/internal/v1/ai-artifacts/x/inputs"}, {"POST", "/internal/v1/notifications"}, {"POST", "/internal/v1/inbound-mail/"}}) {
+            MockHttpServletRequest req = new MockHttpServletRequest(no[0], no[1]);
+            req.addHeader("Authorization", "Bearer inbound-token");
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, (rq, rs) -> {});
+            assertThat(res.getStatus()).as(no[0] + " " + no[1]).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+        }
+    }
 }

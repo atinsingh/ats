@@ -108,10 +108,17 @@ public class SecurityConfig {
                                         Role.RECRUITER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
-                                .requestMatchers("/api/v1/submittals", "/api/v1/submittals/**")
+                                // Hiring managers read submittals; changing one (approve, client update, pass
+                                // reason, withdraw, shortlist links) is the firm's recruiters' work.
+                                .requestMatchers(HttpMethod.GET, "/api/v1/submittals", "/api/v1/submittals/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),
                                         Role.HIRING_MANAGER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
+                                .requestMatchers("/api/v1/submittals", "/api/v1/submittals/**")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
                                 .requestMatchers(
