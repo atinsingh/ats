@@ -13,8 +13,14 @@ from typing import Any
 
 import httpx
 
+from insyght_ai_worker import reply_decision
 from insyght_ai_worker.gateway import Embedding, GeneratedArtifact, StubGateway
-from insyght_ai_worker.prompts import PROMPT_VERSION, build_messages, known_kind
+from insyght_ai_worker.prompts import (
+    PROMPT_VERSION,
+    build_messages,
+    known_kind,
+    prompt_version,
+)
 
 log = logging.getLogger("insyght-ai-worker.litellm")
 
@@ -70,6 +76,14 @@ class LiteLlmGateway:
         context: Mapping[str, Any],
     ) -> GeneratedArtifact:
         draft = self._draft(tenant_id=tenant_id, kind=kind, inputs=inputs, context=context)
+        if kind == reply_decision.KIND:
+            # Whatever the model wrote, only the one allowed shape goes back to the app.
+            return GeneratedArtifact(
+                output_text=reply_decision.to_json(reply_decision.normalise(draft.output_text, inputs)),
+                output_s3_key=None,
+                model_version=draft.model_version,
+                prompt_version=draft.prompt_version,
+            )
         if kind != "CALL_NOTE":
             return draft
         # Smaller models now and then lose a rate or a date. One more try, then no note at all.
@@ -101,7 +115,7 @@ class LiteLlmGateway:
             "max_tokens": MAX_TOKENS,
             # Per-firm spend and audit in LiteLLM. Only ids, never names or resume text.
             "user": tenant_id,
-            "metadata": {"tags": [f"tenant:{tenant_id}", f"kind:{kind}", f"prompt:{PROMPT_VERSION}"]},
+            "metadata": {"tags": [f"tenant:{tenant_id}", f"kind:{kind}", f"prompt:{prompt_version(kind)}"]},
         }
         try:
             data = self._post(self.url, headers, body, self.timeout_s)
@@ -127,7 +141,7 @@ class LiteLlmGateway:
             output_text=text,
             output_s3_key=None,
             model_version=f"litellm:{model_used}",
-            prompt_version=self.prompt_version,
+            prompt_version=prompt_version(kind),
         )
 
     def embed(self, *, tenant_id: str, text: str) -> Embedding:

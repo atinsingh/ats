@@ -106,6 +106,10 @@ def render_artifact(
         )
     if kind == "CALL_NOTE":
         return _call_note(str(inputs.get("notes", "")))
+    if kind == "CLIENT_REPLY_DECISION":
+        from insyght_ai_worker.reply_decision import render_stub
+
+        return render_stub(inputs)
     return f"Auto-generated artifact for {kind}."
 
 

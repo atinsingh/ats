@@ -12,6 +12,8 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from insyght_ai_worker import reply_decision
+
 PROMPT_VERSION = "litellm-v3"
 
 RULES = """You write drafts for recruiters at a staffing firm. A recruiter reads and edits every
@@ -75,9 +77,15 @@ TASKS: dict[str, str] = {
         "Put each point on its own line starting with '- ', under its heading and a colon. "
         "Start with the line 'Call notes (check before saving)'."
     ),
+    # IATS-273: classification, not a draft. Its own system prompt lives in reply_decision.
+    "CLIENT_REPLY_DECISION": "Classify the client's reply. See reply_decision.SYSTEM.",
 }
 
 MAX_DATA_CHARS = 24_000
+
+
+def prompt_version(kind: str) -> str:
+    return reply_decision.PROMPT_VERSION if kind == reply_decision.KIND else PROMPT_VERSION
 
 
 def known_kind(kind: str) -> bool:
@@ -87,6 +95,8 @@ def known_kind(kind: str) -> bool:
 def build_messages(kind: str, inputs: Mapping[str, Any], context: Mapping[str, Any]) -> list[dict[str, str]]:
     """Chat messages for one draft. Raises KeyError for a kind with no prompt."""
     task = TASKS[kind]
+    if kind == reply_decision.KIND:
+        return reply_decision.build_messages(inputs)
     data = json.dumps({"inputs": dict(inputs)}, ensure_ascii=False, default=str, sort_keys=True)
     if len(data) > MAX_DATA_CHARS:
         data = data[:MAX_DATA_CHARS] + " …[truncated]"

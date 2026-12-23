@@ -18,6 +18,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from insyght_ai_worker.reply_decision import KIND as REPLY_KIND
+from insyght_ai_worker.reply_decision import PROMPT_VERSION as REPLY_PROMPT_VERSION
 from insyght_ai_worker.stub_renderer import render_artifact
 
 log = logging.getLogger("insyght-ai-worker.gateway")
@@ -88,7 +90,7 @@ class StubGateway:
             output_text=render_artifact(kind, inputs, context),
             output_s3_key=None,
             model_version=self.model_id,
-            prompt_version=self.prompt_version,
+            prompt_version=REPLY_PROMPT_VERSION if kind == REPLY_KIND else self.prompt_version,
         )
 
     def embed(self, *, tenant_id: str, text: str) -> Embedding:
