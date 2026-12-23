@@ -358,6 +358,8 @@ export type ShortlistLink = {
   /** Past the reply-by date with people still waiting. */
   quiet: boolean;
   replyBy: string;
+  /** IANA zone the recruiter chose the date in; null on links made before it was kept. */
+  replyByZone?: string | null;
   lastRemindedAt: string | null;
   nameDisplay: CandidateNameDisplay;
   /** As the client sees them, initials included, for a reminder written to the client. */
@@ -374,11 +376,14 @@ export type CreateShortlistInput = {
   days?: number;
   /** ISO instant; default the end of the second weekday from now. Must be before the link closes. */
   replyBy?: string;
-  /** The firm's name, shown to the client. */
-  firmName?: string;
+  /** IANA time zone the date was chosen in, e.g. America/Toronto, for showing it to the client. */
+  replyByZone?: string;
   /** Can only make names stricter than the client's own setting. */
   nameDisplay?: CandidateNameDisplay;
 };
+
+/** The earliest open reply-by for a submittal still waiting on the client (IATS-271). */
+export type ShortlistReplyBy = { submittalId: string; replyBy: string; replyByZone: string | null };
 
 /** Returned once: only a hash of the token is kept. */
 export type ShortlistCreated = { id: string; token: string; expiresAt: string; replyBy: string };
@@ -1248,6 +1253,12 @@ export function createJobocateClient(options: JobocateClientOptions) {
       revoke: (id: string) =>
         request<void>(`/api/v1/submittals/shortlists/${encodeURIComponent(id)}/revoke`, {
           method: 'POST',
+        }),
+      /** Reply-by dates for these submittals, from every open link (not capped by the list). */
+      replyBy: (submittalIds: readonly string[]) =>
+        request<ShortlistReplyBy[]>(`/api/v1/submittals/shortlists/reply-by`, {
+          method: 'POST',
+          body: JSON.stringify({ submittalIds }),
         }),
       /** Records that the recruiter opened a reminder in their own mail app. */
       reminded: (id: string) =>
