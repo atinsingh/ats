@@ -2,6 +2,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"strconv"
@@ -21,6 +22,9 @@ type Config struct {
 	TLSCertFile    string
 	TLSKeyFile     string
 	LogLevel       string
+	MaxConnPerIP   int
+	ConnPerMinute  int
+	MsgPerHour     int
 }
 
 // Load reads env through getenv (os.Getenv in production).
@@ -48,6 +52,15 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.MaxRecipients, err = strconv.Atoi(get("INBOUND_MAX_RECIPIENTS", "20")); err != nil || c.MaxRecipients < 1 || c.MaxRecipients > 100 {
 		return c, fmt.Errorf("INBOUND_MAX_RECIPIENTS: must be 1..100")
 	}
+	if c.MaxConnPerIP, err = strconv.Atoi(get("INBOUND_MAX_CONN_PER_IP", "10")); err != nil || c.MaxConnPerIP < 1 {
+		return c, fmt.Errorf("INBOUND_MAX_CONN_PER_IP: must be a whole number >= 1")
+	}
+	if c.ConnPerMinute, err = strconv.Atoi(get("INBOUND_CONN_PER_MINUTE", "60")); err != nil || c.ConnPerMinute < 1 {
+		return c, fmt.Errorf("INBOUND_CONN_PER_MINUTE: must be a whole number >= 1")
+	}
+	if c.MsgPerHour, err = strconv.Atoi(get("INBOUND_MSG_PER_HOUR", "200")); err != nil || c.MsgPerHour < 1 {
+		return c, fmt.Errorf("INBOUND_MSG_PER_HOUR: must be a whole number >= 1")
+	}
 	if c.LookupCacheTTL, err = time.ParseDuration(get("INBOUND_LOOKUP_CACHE_TTL", "5m")); err != nil || c.LookupCacheTTL <= 0 {
 		return c, fmt.Errorf("INBOUND_LOOKUP_CACHE_TTL: must be a positive duration such as 5m")
 	}
@@ -59,4 +72,20 @@ func Load(getenv func(string) string) (Config, error) {
 		return c, errors.New("set both INBOUND_TLS_CERT_FILE and INBOUND_TLS_KEY_FILE, or neither")
 	}
 	return c, nil
+}
+
+// LoadTLS reads the STARTTLS certificate and key. Both or neither: (nil, nil) when neither is
+// set, an error when only one is. TLS 1.2 is the minimum offered.
+func LoadTLS(certFile, keyFile string) (*tls.Config, error) {
+	if certFile == "" && keyFile == "" {
+		return nil, nil
+	}
+	if certFile == "" || keyFile == "" {
+		return nil, errors.New("set both INBOUND_TLS_CERT_FILE and INBOUND_TLS_KEY_FILE, or neither")
+	}
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("loading STARTTLS certificate: %w", err)
+	}
+	return &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}, nil
 }

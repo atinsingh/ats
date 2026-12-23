@@ -2,10 +2,17 @@ package smtpd
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +24,7 @@ import (
 	"github.com/emersion/go-smtp"
 
 	"github.com/jobocate/inbound-mail-service/internal/appclient"
+	"github.com/jobocate/inbound-mail-service/internal/ratelimit"
 	"github.com/jobocate/inbound-mail-service/internal/recipients"
 )
 
@@ -81,10 +89,16 @@ func (f *fakeApp) handler() http.Handler {
 
 func start(t *testing.T, app *fakeApp, maxBytes int64) string {
 	t.Helper()
+	return startWith(t, app, maxBytes, nil, nil)
+}
+
+func startWith(t *testing.T, app *fakeApp, maxBytes int64, limiter *ratelimit.Limiter, tlsCfg *tls.Config) string {
+	t.Helper()
 	api := httptest.NewServer(app.handler())
 	t.Cleanup(api.Close)
 	client := appclient.New(api.URL, "test-internal-token")
-	srv := New(Config{Hostname: "mx.test", MaxBytes: maxBytes, MaxRecipients: 3, Timeout: 5 * time.Second}, Deps{
+	srv := New(Config{Hostname: "mx.test", MaxBytes: maxBytes, MaxRecipients: 3, Timeout: 5 * time.Second, TLS: tlsCfg}, Deps{
+		Limiter:    limiter,
 		Recipients: recipients.New(client, time.Minute),
 		Deliverer:  client,
 		Resolver:   noDNS{},
@@ -310,5 +324,100 @@ func TestNoAuthOffered(t *testing.T) {
 func TestMask(t *testing.T) {
 	if Mask("dana@client.example") != "d***@client.example" || Mask("bad") != "***" {
 		t.Fatal(Mask("dana@client.example"))
+	}
+}
+
+func TestMessagesPerHourRefusedAtMailFrom(t *testing.T) {
+	clock := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	lim := ratelimit.New(ratelimit.Limits{MessagesPerHour: 2}, func() time.Time { return clock })
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
+	addr := startWith(t, app, 1<<20, lim, nil)
+	for i := 0; i < 2; i++ {
+		if err := send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := send(t, addr, "dana@client.example", []string{"s-abc@reply.agency.example"}, reply)
+	var se *smtp.SMTPError
+	if !errors.As(err, &se) || se.Code != 451 || se.EnhancedCode != (smtp.EnhancedCode{4, 7, 1}) {
+		t.Fatalf("want 451 4.7.1 at MAIL FROM, got %v", err)
+	}
+	if len(app.stored) != 2 {
+		t.Fatalf("stored %d", len(app.stored))
+	}
+}
+
+func selfSigned(t *testing.T) (tls.Certificate, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "mx.test"},
+		DNSNames: []string{"mx.test"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
+}
+
+func TestStartTLSHandshakeAndDelivery(t *testing.T) {
+	cert, pool := selfSigned(t)
+	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
+	addr := startWith(t, app, 1<<20, nil, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+
+	plain, err := smtp.Dial(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plain.Hello("client.example"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := plain.Extension("STARTTLS"); !ok {
+		t.Fatal("STARTTLS not offered")
+	}
+	plain.Close()
+
+	c, err := smtp.DialStartTLS(addr, &tls.Config{ServerName: "mx.test", RootCAs: pool, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatalf("STARTTLS: %v", err)
+	}
+	defer c.Close()
+	if err := c.Mail("dana@client.example", nil); err != nil {
+		t.Fatal(err)
+	}
+	// The handshake runs on the first command after STARTTLS.
+	state, ok := c.TLSConnectionState()
+	if !ok || !state.HandshakeComplete || state.Version < tls.VersionTLS12 {
+		t.Fatalf("tls state %+v", state)
+	}
+	if err := c.Rcpt("s-abc@reply.agency.example", nil); err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(w, reply)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.stored) != 1 {
+		t.Fatalf("stored %d over TLS", len(app.stored))
+	}
+
+	// A client that insists on TLS 1.1 is refused.
+	old, err := smtp.DialStartTLS(addr, &tls.Config{ServerName: "mx.test", RootCAs: pool, MaxVersion: tls.VersionTLS11})
+	if err == nil {
+		err = old.Mail("dana@client.example", nil) // forces the handshake
+		old.Close()
+	}
+	if err == nil {
+		t.Fatal("TLS 1.1 accepted")
 	}
 }

@@ -1,6 +1,16 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -31,5 +41,65 @@ func TestRequiredAndInvalid(t *testing.T) {
 		if _, err := Load(env(m)); err == nil {
 			t.Fatalf("%s=%s accepted", k, v)
 		}
+	}
+}
+
+func TestRateLimitDefaultsAndValidation(t *testing.T) {
+	base := map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://app", "JOBOCATE_INTERNAL_TOKEN": "t"}
+	c, err := Load(env(base))
+	if err != nil || c.MaxConnPerIP != 10 || c.ConnPerMinute != 60 || c.MsgPerHour != 200 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, k := range []string{"INBOUND_MAX_CONN_PER_IP", "INBOUND_CONN_PER_MINUTE", "INBOUND_MSG_PER_HOUR"} {
+		for _, v := range []string{"0", "x", "-3"} {
+			m := map[string]string{k: v}
+			for a, b := range base {
+				m[a] = b
+			}
+			if _, err := Load(env(m)); err == nil {
+				t.Fatalf("%s=%s accepted", k, v)
+			}
+		}
+	}
+}
+
+func writePair(t *testing.T) (string, string) {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "mx.test"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kder, _ := x509.MarshalECPrivateKey(key)
+	dir := t.TempDir()
+	cert, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	_ = os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
+	_ = os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kder}), 0o600)
+	return cert, keyFile
+}
+
+func TestLoadTLS(t *testing.T) {
+	cert, key := writePair(t)
+	cfg, err := LoadTLS(cert, key)
+	if err != nil || cfg == nil || len(cfg.Certificates) != 1 || cfg.MinVersion != tls.VersionTLS12 {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	if cfg, err := LoadTLS("", ""); cfg != nil || err != nil {
+		t.Fatal("neither set should be no TLS")
+	}
+	if _, err := LoadTLS(cert, ""); err == nil {
+		t.Fatal("cert without key accepted")
+	}
+	if _, err := LoadTLS("", key); err == nil {
+		t.Fatal("key without cert accepted")
+	}
+	if _, err := LoadTLS(key, cert); err == nil {
+		t.Fatal("swapped files accepted")
+	}
+	// Load refuses the half-set pair before startup too.
+	if _, err := Load(env(map[string]string{"APPLICATION_SERVICE_INTERNAL_URL": "http://a", "JOBOCATE_INTERNAL_TOKEN": "t", "INBOUND_TLS_KEY_FILE": key})); err == nil {
+		t.Fatal("Load accepted key without cert")
 	}
 }

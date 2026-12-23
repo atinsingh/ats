@@ -1,0 +1,160 @@
+package ratelimit
+
+import (
+	"bufio"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+func newClock() *clock { return &clock{t: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)} }
+
+var ip1 = net.ParseIP("192.0.2.1")
+
+func TestConcurrentLimitAndRelease(t *testing.T) {
+	c := newClock()
+	l := New(Limits{MaxConcurrent: 2}, c.now)
+	r1, ok1 := l.OpenConn(ip1)
+	r2, ok2 := l.OpenConn(ip1)
+	if ok1 != OK || ok2 != OK {
+		t.Fatal("first two refused")
+	}
+	if _, r := l.OpenConn(ip1); r != TooConcurrent {
+		t.Fatalf("third: %q", r)
+	}
+	if _, r := l.OpenConn(net.ParseIP("192.0.2.2")); r != OK {
+		t.Fatal("other IP refused")
+	}
+	r1()
+	r1() // idempotent
+	if rel, r := l.OpenConn(ip1); r != OK {
+		t.Fatalf("after release: %q", r)
+	} else {
+		rel()
+	}
+	r2()
+}
+
+func TestConnectionsPerMinuteWindow(t *testing.T) {
+	c := newClock()
+	l := New(Limits{ConnsPerMinute: 3}, c.now)
+	for i := 0; i < 3; i++ {
+		rel, r := l.OpenConn(ip1)
+		if r != OK {
+			t.Fatalf("conn %d: %q", i, r)
+		}
+		rel()
+	}
+	if _, r := l.OpenConn(ip1); r != TooFrequent {
+		t.Fatalf("4th: %q", r)
+	}
+	c.t = c.t.Add(61 * time.Second)
+	if _, r := l.OpenConn(ip1); r != OK {
+		t.Fatalf("next minute: %q", r)
+	}
+}
+
+func TestMessagesPerHourWindow(t *testing.T) {
+	c := newClock()
+	l := New(Limits{MessagesPerHour: 2}, c.now)
+	if !l.AllowMessage(ip1) || !l.AllowMessage(ip1) || l.AllowMessage(ip1) {
+		t.Fatal("hourly limit not applied")
+	}
+	c.t = c.t.Add(59 * time.Minute)
+	if l.AllowMessage(ip1) {
+		t.Fatal("window ended early")
+	}
+	c.t = c.t.Add(2 * time.Minute)
+	if !l.AllowMessage(ip1) {
+		t.Fatal("new hour refused")
+	}
+}
+
+func TestIPv6GroupedBySlash64(t *testing.T) {
+	c := newClock()
+	l := New(Limits{MessagesPerHour: 1}, c.now)
+	if !l.AllowMessage(net.ParseIP("2001:db8:1:2::1")) {
+		t.Fatal("first refused")
+	}
+	if l.AllowMessage(net.ParseIP("2001:db8:1:2:ffff::9")) {
+		t.Fatal("same /64 counted separately")
+	}
+	if !l.AllowMessage(net.ParseIP("2001:db8:1:3::1")) {
+		t.Fatal("other /64 refused")
+	}
+	if Key(net.ParseIP("2001:db8:1:2::1")) != "2001:db8:1:2::/64" || Key(net.ParseIP("::ffff:192.0.2.1")) != "192.0.2.1" {
+		t.Fatal(Key(net.ParseIP("2001:db8:1:2::1")))
+	}
+}
+
+func TestTrackedNetworksAreBounded(t *testing.T) {
+	c := newClock()
+	l := New(Limits{MessagesPerHour: 100, MaxTracked: 3}, c.now)
+	for i := 1; i <= 10; i++ {
+		c.t = c.t.Add(time.Second)
+		if !l.AllowMessage(net.IPv4(198, 51, 100, byte(i))) {
+			t.Fatalf("idle networks not evicted at %d", i)
+		}
+		if l.Tracked() > 3 {
+			t.Fatalf("tracked %d", l.Tracked())
+		}
+	}
+	// Busy networks are never evicted; with all slots busy a new network is refused.
+	l2 := New(Limits{MaxTracked: 2}, c.now)
+	l2.OpenConn(net.ParseIP("192.0.2.1"))
+	l2.OpenConn(net.ParseIP("192.0.2.2"))
+	if _, r := l2.OpenConn(net.ParseIP("192.0.2.3")); r != TooMany {
+		t.Fatalf("got %q", r)
+	}
+}
+
+func TestListenerRefusesWith421(t *testing.T) {
+	base, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln := &Listener{Listener: base, Limiter: New(Limits{MaxConcurrent: 1}, nil), Hostname: "mx.test"}
+	defer ln.Close()
+	accepted := make(chan net.Conn, 2)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- c
+		}
+	}()
+	first, err := net.Dial("tcp", base.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	held := <-accepted
+	second, err := net.Dial("tcp", base.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = second.SetReadDeadline(time.Now().Add(3 * time.Second))
+	line, _ := bufio.NewReader(second).ReadString('\n')
+	if !strings.HasPrefix(line, "421 4.7.0") {
+		t.Fatalf("got %q", line)
+	}
+	_ = held.Close() // releases the slot
+	third, err := net.Dial("tcp", base.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer third.Close()
+	select {
+	case c := <-accepted:
+		c.Close()
+	case <-time.After(3 * time.Second):
+		t.Fatal("slot not released on close")
+	}
+}

@@ -23,6 +23,7 @@ import (
 	"github.com/jobocate/inbound-mail-service/internal/appclient"
 	"github.com/jobocate/inbound-mail-service/internal/mailauth"
 	"github.com/jobocate/inbound-mail-service/internal/mailparse"
+	"github.com/jobocate/inbound-mail-service/internal/ratelimit"
 )
 
 // Recipients answers whether an address is accepted (cached in production).
@@ -51,7 +52,10 @@ type Deps struct {
 	Deliverer  Deliverer
 	Resolver   mailauth.Resolver
 	Log        *slog.Logger
-	Now        func() time.Time
+	// Limiter counts messages per sending network at MAIL FROM (nil: no message limit). The
+	// connection limits are applied by ratelimit.Listener in front of the server.
+	Limiter *ratelimit.Limiter
+	Now     func() time.Time
 }
 
 // New builds the go-smtp server.
@@ -106,10 +110,15 @@ var (
 	errMalformed   = &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 6, 0}, Message: "Malformed message"}
 	errTooBig      = &smtp.SMTPError{Code: 552, EnhancedCode: smtp.EnhancedCode{5, 3, 4}, Message: "Message too big"}
 	errOtherDomain = &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 5, 3}, Message: "Too many recipient domains, send separately"}
+	errMsgRate     = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 7, 1}, Message: "Too many messages from your network, try again later"}
 	errNoRcpt      = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 5, 1}, Message: "No valid recipients"}
 )
 
 func (s *session) Mail(from string, _ *smtp.MailOptions) error {
+	if s.b.deps.Limiter != nil && !s.b.deps.Limiter.AllowMessage(s.ip) {
+		s.b.deps.Log.Info("message_rate_limited", "network", ratelimit.Key(s.ip))
+		return errMsgRate
+	}
 	if from != "" {
 		if _, err := mail.ParseAddress("<" + from + ">"); err != nil || len(from) > 254 {
 			return &smtp.SMTPError{Code: 501, EnhancedCode: smtp.EnhancedCode{5, 1, 7}, Message: "Bad sender address"}

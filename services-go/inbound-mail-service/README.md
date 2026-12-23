@@ -24,6 +24,12 @@ application-service and the AI worker.
   refused with `550 5.6.0` (RFC 5322 3.6, RFC 7489 6.6.1). The DMARC From domain is taken after the
   last `@` and IDNA-normalised; a quoted or multi-`@` local part or an invalid domain records DMARC
   `permerror`, never `none`.
+- **Per-network rate limits.** IPv4 addresses are counted singly, IPv6 by /64. Over
+  `INBOUND_MAX_CONN_PER_IP` open connections or `INBOUND_CONN_PER_MINUTE` new ones, a connection
+  is answered `421 4.7.0` and closed before the SMTP dialogue; over `INBOUND_MSG_PER_HOUR`
+  messages, `MAIL FROM` gets `451 4.7.1`. At most 100,000 networks are tracked: idle ones whose
+  windows have ended go first, then the least recently seen idle one; a network with an open
+  connection is never dropped, and if every slot is busy new networks get `421`.
 - **Limits.** `INBOUND_MAX_BYTES` (15 MB default) at DATA (`552`), `INBOUND_MAX_RECIPIENTS`
   (`452` beyond it), 4096-byte lines, 60 s read/write timeouts. MIME walking stops at 100 parts or
   depth 10; each text part is read up to 2 MB and the body kept to 200,000 characters.
@@ -65,7 +71,10 @@ addresses first.
 | `INBOUND_MAX_BYTES` | `15728640` | Largest message accepted |
 | `INBOUND_MAX_RECIPIENTS` | `20` | Recipients per message (1..100) |
 | `INBOUND_LOOKUP_CACHE_TTL` | `5m` | How long an accepted recipient is cached |
-| `INBOUND_TLS_CERT_FILE`, `INBOUND_TLS_KEY_FILE` | unset | Offer STARTTLS (both or neither) |
+| `INBOUND_MAX_CONN_PER_IP` | `10` | Concurrent connections per IPv4 address or IPv6 /64 |
+| `INBOUND_CONN_PER_MINUTE` | `60` | New connections per network per minute (fixed window) |
+| `INBOUND_MSG_PER_HOUR` | `200` | Messages (counted at MAIL FROM) per network per hour (fixed window) |
+| `INBOUND_TLS_CERT_FILE`, `INBOUND_TLS_KEY_FILE` | unset | Offer STARTTLS, TLS 1.2 minimum (both or neither; startup fails if only one is set or the pair does not load) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
 ## Run and test

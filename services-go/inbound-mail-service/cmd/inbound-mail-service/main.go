@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/jobocate/inbound-mail-service/internal/appclient"
 	"github.com/jobocate/inbound-mail-service/internal/config"
+	"github.com/jobocate/inbound-mail-service/internal/ratelimit"
 	"github.com/jobocate/inbound-mail-service/internal/recipients"
 	"github.com/jobocate/inbound-mail-service/internal/smtpd"
 )
@@ -32,15 +32,14 @@ func main() {
 		os.Exit(2)
 	}
 
-	var tlsCfg *tls.Config
-	if cfg.TLSCertFile != "" {
-		cert, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
-		if err != nil {
-			log.Error("tls_load_failed", "error", err)
-			os.Exit(2)
-		}
-		tlsCfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	tlsCfg, err := config.LoadTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
+	if err != nil {
+		log.Error("tls_load_failed", "error", err)
+		os.Exit(2)
 	}
+	limiter := ratelimit.New(ratelimit.Limits{
+		MaxConcurrent: cfg.MaxConnPerIP, ConnsPerMinute: cfg.ConnPerMinute, MessagesPerHour: cfg.MsgPerHour,
+	}, nil)
 
 	client := appclient.New(cfg.AppURL, cfg.InternalToken)
 	srv := smtpd.New(smtpd.Config{
@@ -51,6 +50,7 @@ func main() {
 		Deliverer:  client,
 		Resolver:   net.DefaultResolver,
 		Log:        log,
+		Limiter:    limiter,
 	})
 
 	mux := http.NewServeMux()
@@ -69,8 +69,18 @@ func main() {
 	}()
 	go func() {
 		log.Info("smtp_listen", "addr", cfg.SMTPAddr, "hostname", cfg.SMTPHostname, "starttls", tlsCfg != nil,
-			"max_bytes", cfg.MaxBytes, "max_recipients", cfg.MaxRecipients)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, smtp.ErrServerClosed) {
+			"max_bytes", cfg.MaxBytes, "max_recipients", cfg.MaxRecipients, "max_conn_per_ip", cfg.MaxConnPerIP,
+			"conn_per_minute", cfg.ConnPerMinute, "msg_per_hour", cfg.MsgPerHour)
+		base, err := net.Listen("tcp", cfg.SMTPAddr)
+		if err != nil {
+			log.Error("smtp_listen_failed", "error", err)
+			os.Exit(1)
+		}
+		ln := &ratelimit.Listener{Listener: base, Limiter: limiter, Hostname: cfg.SMTPHostname,
+			OnRefuse: func(ip net.IP, r ratelimit.Reason) {
+				log.Info("connection_rate_limited", "network", ratelimit.Key(ip), "limit", string(r))
+			}}
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, smtp.ErrServerClosed) {
 			log.Error("smtp_stopped", "error", err)
 			os.Exit(1)
 		}
