@@ -76,6 +76,7 @@ def test_rules_forbid_deciding_and_protected_traits():
     assert "protected trait" in RULES
     assert "Never invent" in RULES
     assert "Never name the client" in TASKS["CANDIDATE_UPDATE"]
+    assert "not_progressing" in TASKS["CANDIDATE_UPDATE"]
 
 
 def test_no_key_sends_no_auth_header():

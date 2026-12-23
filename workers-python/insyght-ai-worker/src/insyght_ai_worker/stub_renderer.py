@@ -79,6 +79,9 @@ def render_artifact(
             "interviewing": "you are in the interview stage, and we are keeping in touch "
             "with the hiring team about next steps",
             "offer": "we are at the offer stage and working through the details",
+            # IATS-271: drafted when a client passes; never their reason.
+            "not_progressing": "the hiring team is not going ahead this time. Thank you for your "
+            "time on it; we are already looking for the next role that fits you",
         }.get(stage, "your profile is with the hiring team and under review")
         # Never greet a real person with a placeholder: fall back to neutral wording when the
         # request carried no name or title.
@@ -88,6 +91,13 @@ def render_artifact(
             if inputs.get("job_title")
             else "your application"
         )
+        if stage == "not_progressing":
+            return (
+                f"{greeting}\n\n"
+                f"An update on {role}: {news}. "
+                "If anything has changed on your side, such as your availability, just reply."
+                "\n\nThanks"
+            )
         return (
             f"{greeting}\n\n"
             f"A quick weekly update on {role}: {news}. "

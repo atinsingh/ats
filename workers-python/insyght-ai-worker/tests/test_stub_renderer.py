@@ -66,6 +66,19 @@ def test_candidate_update_never_names_the_client():
     assert "salary" not in text
 
 
+def test_candidate_update_after_a_client_pass_gives_no_reason_and_names_no_client() -> None:
+    # IATS-271: drafted when a client passes on their shortlist link; a person reviews it first.
+    text = render_artifact(
+        "CANDIDATE_UPDATE",
+        {"stage": "not_progressing", "client_note": "Too junior", "company": "Acme", "candidate_name": "Sam"},
+        {},
+    )
+    assert text.startswith("Hi Sam,")
+    assert "not going ahead" in text
+    assert "Acme" not in text
+    assert "junior" not in text
+
+
 def test_call_note_sorts_the_recruiters_own_sentences() -> None:
     text = render_artifact(
         "CALL_NOTE",

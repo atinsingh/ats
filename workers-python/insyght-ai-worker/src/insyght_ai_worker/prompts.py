@@ -57,7 +57,9 @@ TASKS: dict[str, str] = {
     "CANDIDATE_UPDATE": (
         "Write a short weekly email to the candidate about where their application stands, from "
         "the 'stage' field: with_client = with the hiring team and under review; interviewing = "
-        "in the interview stage; offer = at the offer stage. Never name the client and never "
+        "in the interview stage; offer = at the offer stage; not_progressing = the hiring team has "
+        "decided not to go ahead, so thank them, give no reason and say we will keep looking for "
+        "the right role. Never name the client and never "
         "quote the client's feedback. Ask them to reply if their availability or other offers "
         "change. Greet them by first name if one is given, otherwise just 'Hi,'."
     ),
