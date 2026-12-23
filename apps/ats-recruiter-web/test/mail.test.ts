@@ -322,3 +322,10 @@ test('one click sends reviewed=false; the review form sends reviewed=true', () =
   // Never a defaulted decision.
   assert.equal(confirmBody(clean, { ...choiceFrom(clean), decision: '' }, true), null);
 });
+
+test('a DMARC fail is failed even when SPF or DKIM claims an aligned pass', () => {
+  const m = mail({ auth: { spf: 'pass', dkim: 'pass', dmarc: 'fail', aligned: true }, authWarning: undefined });
+  assert.equal(authWarning(m), 'failed');
+  const p = mail({ auth: { spf: 'pass', dkim: 'none', dmarc: 'permerror', aligned: true }, authWarning: undefined });
+  assert.equal(authWarning(p), 'failed');
+});

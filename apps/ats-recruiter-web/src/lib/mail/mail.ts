@@ -244,6 +244,8 @@ export function authWarning(m: Pick<InboundMail, 'auth' | 'authWarning'>): AuthW
   if (!a) return 'unverified';
   const v = (x: string | undefined) => (x ?? 'none').trim().toLowerCase();
   const r = { spf: v(a.spf), dkim: v(a.dkim), dmarc: v(a.dmarc) };
+  // A DMARC failure is final, whatever the alignment flag says.
+  if (FAILED.dmarc.includes(r.dmarc)) return 'failed';
   if (r.dmarc === 'pass') return null;
   if (a.aligned === true && (r.spf === 'pass' || r.dkim === 'pass')) return null;
   if ((Object.keys(FAILED) as (keyof typeof FAILED)[]).some((k) => FAILED[k].includes(r[k]))) {
