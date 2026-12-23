@@ -35,6 +35,19 @@ class ShortlistTextTest {
     }
 
     @Test
+    void onlyRegionTimeZonesAreKept() {
+        assertThat(ShortlistService.isRegionZone("America/Toronto")).isTrue();
+        assertThat(ShortlistService.isRegionZone("Europe/Warsaw")).isTrue();
+        assertThat(ShortlistService.isRegionZone("UTC")).isTrue();
+        // Java accepts these, browsers do not: they would break every page showing the date.
+        assertThat(ShortlistService.isRegionZone("SystemV/EST5")).isFalse();
+        assertThat(ShortlistService.isRegionZone("+05:00")).isFalse();
+        assertThat(ShortlistService.isRegionZone("UTC+05:00")).isFalse();
+        assertThat(ShortlistService.isRegionZone("GMT+5")).isFalse();
+        assertThat(ShortlistService.isRegionZone("Mars/Olympus")).isFalse();
+    }
+
+    @Test
     void theNextBusinessDaySkipsTheWeekend() {
         assertThat(ShortlistService.nextBusinessDay(LocalDate.parse("2026-12-21"))).isEqualTo(LocalDate.parse("2026-12-22"));
         assertThat(ShortlistService.nextBusinessDay(LocalDate.parse("2026-12-25"))).isEqualTo(LocalDate.parse("2026-12-28"));

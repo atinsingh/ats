@@ -166,13 +166,10 @@ public class ShortlistService {
         int days = cmd.days() == null ? DEFAULT_DAYS : cmd.days();
         if (days < 1 || days > MAX_DAYS) throw invalid("A link can stay open between 1 and " + MAX_DAYS + " days");
         String zone = trim(cmd.replyByZone());
-        if (zone != null) {
-            try {
-                zone = java.time.ZoneId.of(zone).getId();
-            } catch (java.time.DateTimeException e) {
-                throw invalid("The reply-by time zone is not one we know");
-            }
-            if (zone.length() > 64) throw invalid("The reply-by time zone is not one we know");
+        // Only IANA region ids, which every browser and the portal can read. An offset form or a
+        // SystemV id would be stored and then break every page that shows the date.
+        if (zone != null && !isRegionZone(zone)) {
+            throw invalid("Choose the reply-by time zone as a region, for example America/Toronto");
         }
         Instant now = Instant.now();
         Instant expires = now.plus(Duration.ofDays(days));
@@ -624,6 +621,10 @@ public class ShortlistService {
         LocalDate day = LocalDate.ofInstant(now, ZoneOffset.UTC);
         for (int i = 0; i < REPLY_BUSINESS_DAYS; i++) day = nextBusinessDay(day);
         return day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().minusSeconds(1);
+    }
+
+    static boolean isRegionZone(String zone) {
+        return zone.length() <= 64 && !zone.startsWith("SystemV/") && java.time.ZoneId.getAvailableZoneIds().contains(zone);
     }
 
     static LocalDate nextBusinessDay(LocalDate day) {

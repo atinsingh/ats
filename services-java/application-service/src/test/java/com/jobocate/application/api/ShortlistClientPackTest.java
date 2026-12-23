@@ -276,9 +276,12 @@ class ShortlistClientPackTest extends IntegrationTestBase {
         JsonNode withZone = made(t, chosen);
         assertThat(Instant.parse(withZone.get("replyBy").asText())).isEqualTo(when);
         lookup(withZone.get("token").asText()).andExpect(jsonPath("$.replyByZone").value("America/Toronto"));
-        Map<String, Object> badZone = pack(job, client, sub, "Sam L.");
-        badZone.put("replyByZone", "Mars/Olympus");
-        create(t, badZone).andExpect(status().isBadRequest());
+        for (String zone : List.of("Mars/Olympus", "SystemV/EST5", "+05:00", "UTC+05:00")) {
+            Map<String, Object> badZone = pack(job, client, sub, "Sam L.");
+            badZone.put("replyByZone", zone);
+            create(t, badZone).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.message").value(containsString("America/Toronto")));
+        }
 
         // A link open for one day never asks for an answer after it closes.
         Map<String, Object> shortOne = pack(job, client, sub, "Sam L.");
