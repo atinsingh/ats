@@ -132,14 +132,6 @@ type session struct {
 	rcpts  []string
 	failed int
 	hasMsg bool
-	// deferred: accept-then-decide for this session (a good-standing network over its
-	// failed-recipient ceiling). pending holds recipients not yet looked up; malformed counts
-	// ones that did not parse, discarded after DATA like unknown ones.
-	deferred  bool
-	pending   []string
-	malformed int
-	// lost: the network lost good standing in this session; the next MAIL FROM gets 421.
-	lost bool
 }
 
 var (
@@ -152,15 +144,13 @@ var (
 	errTooBig      = &smtp.SMTPError{Code: 552, EnhancedCode: smtp.EnhancedCode{5, 3, 4}, Message: "Message too big"}
 	errOtherDomain = &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 5, 3}, Message: "Too many recipient domains, send separately"}
 	errMsgRate     = &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 7, 1}, Message: "Too many messages from your network, try again later"}
+	errRcptCeiling = &smtp.SMTPError{Code: 450, EnhancedCode: smtp.EnhancedCode{4, 7, 1}, Message: "Too many failed recipients from your network, try again later"}
 	errHungUp      = &smtp.SMTPError{Code: 421, EnhancedCode: smtp.EnhancedCode{4, 7, 0}, Message: "Too many invalid recipients, closing connection"}
 	errDataBusy    = &smtp.SMTPError{Code: 452, EnhancedCode: smtp.EnhancedCode{4, 3, 1}, Message: "Too busy to accept a message now, try again later"}
 	errNoRcpt      = &smtp.SMTPError{Code: 554, EnhancedCode: smtp.EnhancedCode{5, 5, 1}, Message: "No valid recipients"}
 )
 
 func (s *session) Mail(from string, _ *smtp.MailOptions) error {
-	if s.lost {
-		return s.hangUp()
-	}
 	if s.b.deps.Limiter != nil && !s.b.deps.Limiter.AllowMessage(s.ip) {
 		s.b.deps.Log.Info("message_rate_limited", "network", ratelimit.Key(s.ip))
 		return errMsgRate
@@ -171,7 +161,7 @@ func (s *session) Mail(from string, _ *smtp.MailOptions) error {
 		}
 	}
 	s.from = from
-	s.rcpts, s.pending, s.malformed, s.deferred = nil, nil, 0, false
+	s.rcpts = nil
 	return nil
 }
 
@@ -202,7 +192,7 @@ func (s *session) hangUp() error {
 func (s *session) refused(err error) error {
 	s.failed++
 	if s.b.deps.Limiter != nil {
-		s.b.deps.Limiter.FailedRcpt(s.ip, 1)
+		s.b.deps.Limiter.FailedRcpt(s.ip)
 	}
 	if s.failed >= s.b.cfg.MaxFailedRcpt {
 		s.b.deps.Log.Info("rcpt_harvest_disconnect", "network", ratelimit.Key(s.ip), "failed", s.failed)
@@ -212,21 +202,12 @@ func (s *session) refused(err error) error {
 }
 
 func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
-	// Before anything else, so the answer cannot depend on whether the address exists. Over the
-	// failed-recipient ceiling a network without good standing gets the same 421 for every
-	// recipient; one with good standing gets the same 250 for every recipient (accept-then-decide).
-	if s.b.deps.Limiter != nil && !s.deferred {
-		switch s.b.deps.Limiter.RcptVerdict(s.ip) {
-		case ratelimit.Blocked:
-			s.b.deps.Log.Info("rcpt_ceiling_disconnect", "network", ratelimit.Key(s.ip))
-			return s.hangUp()
-		case ratelimit.Deferred:
-			s.deferred = true
-			s.b.deps.Log.Info("rcpt_accept_then_decide", "network", ratelimit.Key(s.ip))
-		}
-	}
-	if s.deferred {
-		return s.deferRcpt(to)
+	// Before anything else, so the answer cannot depend on whether the address exists: over the
+	// failed-recipient ceiling every recipient from the network gets the same temporary failure,
+	// with no lookup. A relay retries later; a guesser learns nothing.
+	if s.b.deps.Limiter != nil && s.b.deps.Limiter.RcptBlocked(s.ip) {
+		s.b.deps.Log.Info("rcpt_ceiling", "network", ratelimit.Key(s.ip))
+		return errRcptCeiling
 	}
 	addr, ok := normalize(to)
 	if !ok {
@@ -250,9 +231,6 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 		s.b.deps.Log.Info("rcpt_rejected", "rcpt", Mask(addr), "remote_ip", s.ip.String())
 		return s.refused(errNoSuchUser)
 	}
-	if s.b.deps.Limiter != nil {
-		s.b.deps.Limiter.ConfirmDomain(domainOf(addr))
-	}
 	for _, r := range s.rcpts {
 		if r == addr {
 			return nil
@@ -262,77 +240,8 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 	return nil
 }
 
-// deferRcpt accepts a recipient without looking it up. Every recipient gets the same 250 (only
-// the one-domain-per-transaction rule, which says nothing about whether an address exists, can
-// answer differently).
-func (s *session) deferRcpt(to string) error {
-	addr, ok := normalize(to)
-	if !ok {
-		s.malformed++
-		return nil
-	}
-	first := ""
-	if len(s.pending) > 0 {
-		first = s.pending[0]
-	} else if len(s.rcpts) > 0 {
-		first = s.rcpts[0]
-	}
-	if first != "" && domainOf(first) != domainOf(addr) {
-		return errOtherDomain
-	}
-	for _, p := range s.pending {
-		if p == addr {
-			return nil
-		}
-	}
-	s.pending = append(s.pending, addr)
-	return nil
-}
-
-// transactionDomain is the one recipient domain of this transaction.
-func (s *session) transactionDomain() string {
-	if len(s.rcpts) > 0 {
-		return domainOf(s.rcpts[0])
-	}
-	if len(s.pending) > 0 {
-		return domainOf(s.pending[0])
-	}
-	return ""
-}
-
-// decide looks up the deferred recipients after DATA. Unknown and malformed ones are discarded
-// silently and counted against the network. It returns false when nothing is left to deliver.
-func (s *session) decide() (bool, error) {
-	discarded := s.malformed
-	for _, addr := range s.pending {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		ok, err := s.b.deps.Recipients.Accepts(ctx, addr)
-		cancel()
-		if err != nil {
-			s.b.deps.Log.Warn("rcpt_lookup_failed", "rcpt", Mask(addr), "error", err)
-			return false, errTempLookup
-		}
-		if !ok {
-			discarded++
-			continue
-		}
-		s.rcpts = append(s.rcpts, addr)
-		if s.b.deps.Limiter != nil {
-			s.b.deps.Limiter.ConfirmDomain(domainOf(addr))
-		}
-	}
-	s.pending, s.malformed = nil, 0
-	if discarded > 0 && s.b.deps.Limiter != nil {
-		s.b.deps.Limiter.FailedRcpt(s.ip, discarded)
-	}
-	if discarded > 0 {
-		s.b.deps.Log.Info("rcpt_discarded_after_data", "network", ratelimit.Key(s.ip), "discarded", discarded, "kept", len(s.rcpts))
-	}
-	return len(s.rcpts) > 0, nil
-}
-
 func (s *session) Data(r io.Reader) error {
-	if len(s.rcpts) == 0 && len(s.pending) == 0 && s.malformed == 0 {
+	if len(s.rcpts) == 0 {
 		return errNoRcpt
 	}
 	// One network may have only a few bodies in flight (on any of its levels).
@@ -361,27 +270,9 @@ func (s *session) Data(r io.Reader) error {
 	case <-wait.C:
 		return errDataBusy
 	}
-	// Everything that can refuse the message is decided before the recipients are: in a deferred
-	// session the reply must not depend on which of them exist.
 	msg, err := mailparse.Parse(raw, mailparse.DefaultLimits)
 	if err != nil {
 		return errMalformed
-	}
-	if s.b.deps.Limiter != nil && !s.b.deps.Limiter.AllowDomainMessage(s.ip, s.transactionDomain()) {
-		return errMsgRate
-	}
-	if s.deferred {
-		keep, err := s.decide()
-		if err != nil {
-			return err
-		}
-		if s.b.deps.Limiter != nil && !s.b.deps.Limiter.Good(s.ip) {
-			s.lost = true // this message still gets 250; the session ends at the next MAIL FROM
-			s.b.deps.Log.Info("good_standing_lost", "network", ratelimit.Key(s.ip))
-		}
-		if !keep {
-			return nil // nothing valid: still 250, no bounce, no 5xx after DATA
-		}
 	}
 	auth := mailauth.Check(context.Background(), s.b.deps.Resolver, mailauth.Input{
 		Raw: raw, RemoteIP: s.ip, Helo: s.conn.Hostname(), EnvelopeFrom: s.from,
@@ -394,20 +285,9 @@ func (s *session) Data(r io.Reader) error {
 	stored, err := s.b.deps.Deliverer.Deliver(ctx, payload)
 	switch {
 	case err == nil:
-		if s.b.deps.Limiter != nil {
-			s.b.deps.Limiter.Delivered(s.ip, s.rcpts) // earns or keeps good standing
-		}
 		s.b.deps.Log.Info("mail_stored", "id", stored.ID, "route", stored.Route, "duplicate", stored.Duplicate,
 			"rcpts", len(s.rcpts), "bytes", len(raw), "spf", auth.SPF, "dkim", auth.DKIM, "dmarc", auth.DMARC,
 			"auto", payload.AutoSubmitted, "bounce", payload.Bounce)
-		return nil
-	case s.deferred && (errors.Is(err, appclient.ErrUnknownRecipient) || errors.Is(err, appclient.ErrRejected)):
-		// A permanent refusal after decide() would tell the sender a recipient was valid: discard
-		// silently with 250 instead.
-		if s.b.deps.Limiter != nil {
-			s.b.deps.Limiter.FailedRcpt(s.ip, len(s.rcpts))
-		}
-		s.b.deps.Log.Info("deferred_refusal_discarded", "network", ratelimit.Key(s.ip), "error", err)
 		return nil
 	case errors.Is(err, appclient.ErrUnknownRecipient):
 		return errNoSuchUser
@@ -503,7 +383,7 @@ func (b *byteBudget) release(n int64) { b.used.Add(-n) }
 
 func (s *session) Reset() {
 	s.from = ""
-	s.rcpts, s.pending, s.malformed, s.deferred = nil, nil, 0, false
+	s.rcpts = nil
 }
 
 func (s *session) Logout() error { return nil }
@@ -539,6 +419,9 @@ func buildPayload(m *mailparse.Message, auth mailauth.Results, envFrom string, r
 		Auth: appclient.Auth{SPF: auth.SPF, DKIM: auth.DKIM, DKIMDomain: opt(auth.DKIMDomain), DMARC: auth.DMARC,
 			SPFDomain: opt(auth.SPFDomain), Aligned: auth.Aligned},
 		Helo: opt(helo),
+	}
+	if p.Bounce {
+		p.OriginalMessageID = opt(m.OriginalMessageID)
 	}
 	if m.Date != nil {
 		d := m.Date.Format(time.RFC3339)

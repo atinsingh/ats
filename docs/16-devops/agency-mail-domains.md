@@ -88,33 +88,26 @@ DKIM signature breaks. Locally, `docker compose` runs Mailpit on 1025 (SMTP) and
 
 ## Inbound abuse limits: the model
 
-1. Global caps: open connections (`INBOUND_MAX_CONNECTIONS`), messages being processed
-   (`INBOUND_MAX_CONCURRENT_DATA`) and body bytes in memory (`INBOUND_DATA_BYTE_BUDGET`).
-2. Every client is counted at IPv4 /32 and /24, IPv6 /64, /56 and /48; any level over refuses.
-   No level may hold more than a quarter of any global cap; start-up refuses settings that would.
-3. Failed recipients: one counter per network per hour, checked before the address is looked up.
-   Over the ceiling, unknown networks get the same 421 for every RCPT and are disconnected. Relays
-   in good standing (valid mail in the last 7 days and at least 10% distinct valid recipients over
-   the last 24 hours) get accept-then-decide per transaction: the same 250 for every RCPT, invalid
-   recipients silently dropped after DATA, and 421 once they pass 500 failures an hour or lose
-   standing.
-4. Messages per network per recipient domain are counted only for good-standing relays, and only
-   for reply subdomains already confirmed; any other domain shares one bucket, in its own bounded
-   table.
-5. Bodies are read under an absolute deadline (`INBOUND_DATA_DEADLINE`) before a processing slot
-   is taken, so slow senders cannot hold slots.
-6. All tables are bounded; entries at a limit or busy are never evicted, so a flood of new
-   addresses cannot reset anyone's counters.
-7. Residual risk: good-standing relays can spend DATA slots and body memory on junk, bounded by the
-   per-network and global DATA, byte and message caps and by losing good standing. A temporary
-   store failure after the lookup (451) can still hint that a recipient was valid; it is kept so
-   valid mail is retried rather than lost.
+1. inbound-mail-service is the MX for `reply.<agency-domain>`; it never relays and offers no AUTH.
+2. Global caps: `INBOUND_MAX_CONNECTIONS`, `INBOUND_MAX_CONCURRENT_DATA`, `INBOUND_DATA_BYTE_BUDGET`.
+3. Every client is counted at IPv4 /32 and /24 and IPv6 /64, /56 and /48; no level may take more
+   than a quarter of a global cap (start-up refuses settings that would).
+4. Unknown recipients get 550; after `INBOUND_MAX_FAILED_RCPT_PER_SESSION` in one session the
+   connection closes with 421.
+5. At `INBOUND_MAX_FAILED_RCPT_PER_HOUR` failed recipients per network per hour, every RCPT from that
+   network gets the same `450 4.7.1`, with no lookup, until the hour passes. Relays retry, so a burst
+   of mistyped addresses delays mail by up to an hour; it is not lost.
+6. Bodies must arrive within `INBOUND_DATA_DEADLINE`; store failures answer 451 and the sender retries.
+7. Bounces carry the original Message-ID back; auto-replies and DSN/MDN are flagged and never
+   classified as decisions (`Precedence: list` is not automatic).
+8. Accepted risk: recruiter reply addresses can be probed at the hourly ceiling rate (they are not
+   secret); thread addresses carry 160-bit random tokens.
 
 ## Real client addresses behind a load balancer
 
 Rate limits and logs need the client's own address. Either use a load balancer that preserves the
 source IP (for example a network load balancer in pass-through mode), or enable the PROXY protocol
-(v1 or v2) on the balancer and set `INBOUND_TRUSTED_PROXY_CIDRS` to the balancer's addresses. With it
+(v1 or v2, through go-proxyproto) on the balancer and set `INBOUND_TRUSTED_PROXY_CIDRS` to the balancer's addresses. With it
 set, a balancer connection without a valid header is closed, and a PROXY header from anywhere else is
 refused. Every limit and its environment variable is in the service README.
 

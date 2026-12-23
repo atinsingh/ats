@@ -8,25 +8,47 @@
 //   - A connection from anywhere else is passed through, but if the first bytes it sends look
 //     like a PROXY header, it is closed: only a trusted proxy may name a client address.
 //
-// Header reading happens off the accept loop, so a slow proxy cannot stall other connections.
-// Standard library only.
+// Headers are parsed by github.com/pires/go-proxyproto. This package adds the policy (who may
+// send one), reads the header off the accept loop with a deadline and a cap on connections in
+// the handshake, and the guard for untrusted sources.
 package proxyproto
 
 import (
-	"bufio"
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	pp "github.com/pires/go-proxyproto"
 )
 
 var v2Sig = []byte("\r\n\r\n\x00\r\nQUIT\n")
+
+// ErrBadHeader is returned for a trusted connection whose header is missing, malformed, LOCAL or
+// UNKNOWN, or not TCP over IPv4 or IPv6: there is no client address to rate-limit by.
+var ErrBadHeader = errors.New("proxyproto: missing or unusable PROXY header from a trusted proxy")
+
+// Handshake reads the PROXY header a trusted proxy must send, within timeout. The returned
+// connection's RemoteAddr is the client the proxy named.
+func Handshake(c net.Conn, timeout time.Duration) (net.Conn, error) {
+	pc := pp.NewConn(c, pp.WithPolicy(pp.REQUIRE), pp.SetReadHeaderTimeout(timeout),
+		pp.ValidateHeader(func(h *pp.Header) error {
+			if !h.Command.IsProxy() {
+				return ErrBadHeader
+			}
+			if _, _, ok := h.TCPAddrs(); !ok {
+				return ErrBadHeader
+			}
+			return nil
+		}))
+	if pc.ProxyHeader() == nil {
+		return nil, ErrBadHeader
+	}
+	return pc, nil
+}
 
 // ErrUntrustedProxyHeader is returned by Read on an untrusted connection that sent a PROXY header.
 var ErrUntrustedProxyHeader = errors.New("proxyproto: PROXY header from an untrusted source")
@@ -175,9 +197,7 @@ func (l *Listener) handle(c net.Conn) {
 		if timeout <= 0 {
 			timeout = 5 * time.Second
 		}
-		_ = c.SetReadDeadline(time.Now().Add(timeout))
-		br := bufio.NewReaderSize(c, 256)
-		src, err := ReadHeader(br)
+		pc, err := Handshake(c, timeout)
 		if err != nil {
 			<-l.sem
 			if l.OnReject != nil {
@@ -186,8 +206,7 @@ func (l *Listener) handle(c net.Conn) {
 			_ = c.Close()
 			return
 		}
-		_ = c.SetReadDeadline(time.Time{})
-		out = &conn{Conn: c, r: br, remote: src}
+		out = pc
 	} else {
 		out = &guardConn{Conn: c, onReject: l.OnReject}
 	}
@@ -217,16 +236,6 @@ func (l *Listener) Close() error {
 	l.close.Do(func() { close(l.done) })
 	return l.Listener.Close()
 }
-
-// conn is a proxied connection: RemoteAddr is the client the proxy named.
-type conn struct {
-	net.Conn
-	r      *bufio.Reader
-	remote net.Addr
-}
-
-func (c *conn) Read(p []byte) (int, error) { return c.r.Read(p) }
-func (c *conn) RemoteAddr() net.Addr       { return c.remote }
 
 // guardConn closes a direct connection whose first bytes are a PROXY header.
 type guardConn struct {
@@ -300,93 +309,4 @@ func looksLikeProxy(b []byte) verdict {
 		return no
 	}
 	return maybe
-}
-
-// ReadHeader reads one PROXY v1 or v2 header and returns the client address it names.
-func ReadHeader(r *bufio.Reader) (net.Addr, error) {
-	first, err := r.Peek(1)
-	if err != nil {
-		return nil, fmt.Errorf("proxyproto: no header: %w", err)
-	}
-	if first[0] == 'P' {
-		return readV1(r)
-	}
-	if first[0] == '\r' {
-		return readV2(r)
-	}
-	return nil, errors.New("proxyproto: missing PROXY header")
-}
-
-func readV1(r *bufio.Reader) (net.Addr, error) {
-	// The longest v1 line is 107 bytes including CRLF.
-	var line []byte
-	for len(line) < 107 {
-		b, err := r.ReadByte()
-		if err != nil {
-			return nil, fmt.Errorf("proxyproto: v1: %w", err)
-		}
-		line = append(line, b)
-		if b == '\n' {
-			break
-		}
-	}
-	if !bytes.HasSuffix(line, []byte("\r\n")) {
-		return nil, errors.New("proxyproto: v1 line too long or not CRLF-terminated")
-	}
-	f := strings.Split(string(line[:len(line)-2]), " ")
-	if len(f) != 6 || f[0] != "PROXY" || (f[1] != "TCP4" && f[1] != "TCP6") {
-		return nil, errors.New("proxyproto: v1 header not TCP4/TCP6")
-	}
-	src := net.ParseIP(f[2])
-	dst := net.ParseIP(f[3])
-	if src == nil || dst == nil || (f[1] == "TCP4") != (src.To4() != nil) {
-		return nil, errors.New("proxyproto: v1 bad address")
-	}
-	port, err := strconv.Atoi(f[4])
-	if err != nil || port < 0 || port > 65535 || (len(f[4]) > 1 && f[4][0] == '0') {
-		return nil, errors.New("proxyproto: v1 bad port")
-	}
-	if p2, err := strconv.Atoi(f[5]); err != nil || p2 < 0 || p2 > 65535 {
-		return nil, errors.New("proxyproto: v1 bad port")
-	}
-	return &net.TCPAddr{IP: src, Port: port}, nil
-}
-
-func readV2(r *bufio.Reader) (net.Addr, error) {
-	hdr := make([]byte, 16)
-	if _, err := io.ReadFull(r, hdr); err != nil {
-		return nil, fmt.Errorf("proxyproto: v2: %w", err)
-	}
-	if !bytes.Equal(hdr[:12], v2Sig) {
-		return nil, errors.New("proxyproto: bad v2 signature")
-	}
-	if hdr[12]>>4 != 2 {
-		return nil, errors.New("proxyproto: bad v2 version")
-	}
-	cmd, fam := hdr[12]&0x0f, hdr[13]
-	n := int(binary.BigEndian.Uint16(hdr[14:16]))
-	if n > 1024 {
-		return nil, errors.New("proxyproto: v2 header too long")
-	}
-	body := make([]byte, n)
-	if _, err := io.ReadFull(r, body); err != nil {
-		return nil, fmt.Errorf("proxyproto: v2 body: %w", err)
-	}
-	if cmd != 0x1 {
-		// LOCAL (health checks) carries no client: there is no address to rate-limit by.
-		return nil, errors.New("proxyproto: v2 command is not PROXY")
-	}
-	switch fam {
-	case 0x11: // TCP over IPv4
-		if n < 12 {
-			return nil, errors.New("proxyproto: v2 short IPv4 block")
-		}
-		return &net.TCPAddr{IP: net.IP(append([]byte(nil), body[0:4]...)), Port: int(binary.BigEndian.Uint16(body[8:10]))}, nil
-	case 0x21: // TCP over IPv6
-		if n < 36 {
-			return nil, errors.New("proxyproto: v2 short IPv6 block")
-		}
-		return &net.TCPAddr{IP: net.IP(append([]byte(nil), body[0:16]...)), Port: int(binary.BigEndian.Uint16(body[32:34]))}, nil
-	}
-	return nil, errors.New("proxyproto: v2 family is not TCP4/TCP6")
 }

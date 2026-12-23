@@ -7,6 +7,7 @@ require (
 	github.com/emersion/go-message v0.18.1
 	github.com/emersion/go-msgauth v0.6.8
 	github.com/emersion/go-smtp v0.25.1
+	github.com/pires/go-proxyproto v0.8.0
 	golang.org/x/net v0.43.0
 )
 

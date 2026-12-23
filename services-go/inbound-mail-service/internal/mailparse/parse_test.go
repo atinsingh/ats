@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func crlf(s string) []byte { return []byte(strings.ReplaceAll(s, "\n", "\r\n")) }
@@ -143,27 +144,87 @@ func TestOversizedTextIsCapped(t *testing.T) {
 	}
 }
 
-func TestAutoRepliesAreFlagged(t *testing.T) {
-	cases := map[string]string{
+func TestAutomaticMailRules(t *testing.T) {
+	auto := map[string]string{
 		"auto-submitted": "Auto-Submitted: auto-replied\n",
-		"precedence":     "Precedence: bulk\n",
-		"x-autoreply":    "X-Autoreply: yes\n",
-		"x-autorespond":  "X-Autorespond: yes\n",
-		"exchange":       "X-Auto-Response-Suppress: All\n",
+		"bulk":           "Precedence: bulk\n",
+		"junk":           "Precedence: junk\n",
+		"auto_reply":     "Precedence: auto_reply\n",
 	}
-	for name, hdr := range cases {
+	for name, hdr := range auto {
 		m, err := Parse(crlf("From: a@client.example\nSubject: Re: x\n"+hdr+"Content-Type: text/plain\n\nI am away.\n"), DefaultLimits)
 		if err != nil || !m.AutoSubmitted {
-			t.Fatalf("%s: auto=%v err=%v", name, m != nil && m.AutoSubmitted, err)
+			t.Fatalf("%s: not automatic (%v)", name, err)
 		}
 	}
-	m, _ := Parse(crlf("From: a@client.example\nSubject: Automatic reply: Candidate\nContent-Type: text/plain\n\nAway.\n"), DefaultLimits)
-	if !m.AutoSubmitted {
-		t.Fatal("OOO subject not flagged")
+	// Only the rules above count: a group reply, vendor headers and subjects do not.
+	human := map[string]string{
+		"google groups":   "Precedence: list\nList-Id: <hiring.client.example>\n",
+		"auto-submit no":  "Auto-Submitted: no\n",
+		"x-autoreply":     "X-Autoreply: yes\n",
+		"x-autorespond":   "X-Autorespond: yes\n",
+		"exchange header": "X-Auto-Response-Suppress: All\n",
+		"ooo subject":     "",
 	}
-	m, _ = Parse(crlf("From: a@client.example\nSubject: Re: x\nAuto-Submitted: no\nContent-Type: text/plain\n\nInterview please.\n"), DefaultLimits)
-	if m.AutoSubmitted {
-		t.Fatal("Auto-Submitted: no flagged as automatic")
+	for name, hdr := range human {
+		subject := "Re: x"
+		if name == "ooo subject" {
+			subject = "Automatic reply: Candidate"
+		}
+		m, err := Parse(crlf("From: a@client.example\nSubject: "+subject+"\n"+hdr+"Content-Type: text/plain\n\nInterview please.\n"), DefaultLimits)
+		if err != nil || m.AutoSubmitted {
+			t.Fatalf("%s: flagged as automatic (%v)", name, err)
+		}
+	}
+}
+
+func TestReportGivesTheOriginalMessageID(t *testing.T) {
+	dsn := `From: MAILER-DAEMON@mx.client.example
+Subject: Undelivered Mail Returned to Sender
+Content-Type: multipart/report; report-type=delivery-status; boundary="r"
+
+--r
+Content-Type: text/plain
+
+The mail could not be delivered.
+--r
+Content-Type: message/delivery-status
+
+Action: failed
+--r
+Content-Type: text/rfc822-headers
+
+From: Recruiter <sam@reply.agency.example>
+Message-ID: <out-42@reply.agency.example>
+Subject: Candidate
+
+--r--
+`
+	m, err := Parse(crlf(dsn), DefaultLimits)
+	if err != nil || !m.Report || !m.AutoSubmitted || m.OriginalMessageID != "<out-42@reply.agency.example>" || len(m.Attachments) != 0 {
+		t.Fatalf("%+v %v", m, err)
+	}
+	mdn := `From: dana@client.example
+Subject: Read: Candidate
+Content-Type: multipart/report; report-type=disposition-notification; boundary="r"
+
+--r
+Content-Type: message/disposition-notification
+
+Disposition: automatic-action/MDN-sent-automatically; displayed
+--r
+Content-Type: message/rfc822
+
+From: sam@reply.agency.example
+X-Insyght-Message: out-43@reply.agency.example
+Subject: Candidate
+
+body that must not be read
+--r--
+`
+	m, err = Parse(crlf(mdn), DefaultLimits)
+	if err != nil || !m.AutoSubmitted || m.OriginalMessageID != "<out-43@reply.agency.example>" || strings.Contains(m.TextBody, "must not be read") {
+		t.Fatalf("mdn: %+v %v", m, err)
 	}
 }
 
@@ -250,5 +311,27 @@ func TestFromAddressIsPostedWithTheDMARCDomain(t *testing.T) {
 	m, err := Parse(crlf("From: Dana <Dana@Straße.de>\nSubject: x\n\nbody\n"), DefaultLimits)
 	if err != nil || m.FromAddress != "dana@xn--strae-oqa.de" || m.FromDomain != "xn--strae-oqa.de" || m.FromInvalid {
 		t.Fatalf("%q %q %v %v", m.FromAddress, m.FromDomain, m.FromInvalid, err)
+	}
+}
+
+func TestControlCharactersAreStripped(t *testing.T) {
+	raw := "From: =?utf-8?q?Dana=00_Client?= <dana@client.example>\r\nSubject: =?utf-8?q?Re:=00_x=07y?=\r\n" +
+		"Message-ID: <id@client.example>\r\n\r\nline1\x00 with\tNUL\x01\x7f\r\nline2\u0085 end\r\n"
+	m, err := Parse([]byte(raw), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]string{"body": m.TextBody, "subject": m.Subject, "name": m.FromName, "id": m.MessageID} {
+		for _, r := range v {
+			if r != '\t' && r != '\n' && r != '\r' && unicode.IsControl(r) {
+				t.Fatalf("%s keeps control %U: %q", name, r, v)
+			}
+		}
+	}
+	if m.Subject != "Re: xy" || m.FromName != "Dana Client" || !strings.Contains(m.TextBody, "line1 with\tNUL") || !strings.Contains(m.TextBody, "\r\nline2 end") {
+		t.Fatalf("subject=%q name=%q body=%q", m.Subject, m.FromName, m.TextBody)
+	}
+	if strings.ContainsAny(CleanLine("a\r\nb\tc"), "\r\n\t") {
+		t.Fatal("CleanLine kept line breaks")
 	}
 }

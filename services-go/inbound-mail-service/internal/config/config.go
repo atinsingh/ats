@@ -34,19 +34,16 @@ type Config struct {
 	IPv6Factor56   int
 	IPv6Factor48   int
 	// TrustedProxies may send a PROXY protocol header; empty disables PROXY.
-	TrustedProxies           []*net.IPNet
-	ProxyHeaderTimeout       time.Duration
-	ProxyMaxPending          int
-	MaxFailedRcptPerSession  int
-	MaxFailedRcptPerHour     int
-	MaxConcurrentData        int
-	MaxDataPerNetwork        int
-	DataDeadline             time.Duration
-	DataByteBudget           int64
-	IPv4Factor24             int
-	GoodMinValidRatio        float64
-	GoodMaxFailedRcptPerHour int
-	MsgPerDomainPerHour      int
+	TrustedProxies          []*net.IPNet
+	ProxyHeaderTimeout      time.Duration
+	ProxyMaxPending         int
+	MaxFailedRcptPerSession int
+	MaxFailedRcptPerHour    int
+	MaxConcurrentData       int
+	MaxDataPerNetwork       int
+	DataDeadline            time.Duration
+	DataByteBudget          int64
+	IPv4Factor24            int
 }
 
 // Load reads env through getenv (os.Getenv in production).
@@ -95,8 +92,6 @@ func Load(getenv func(string) string) (Config, error) {
 		{"INBOUND_MAX_CONCURRENT_DATA", "32", &c.MaxConcurrentData},
 		{"INBOUND_MAX_DATA_PER_NETWORK", "4", &c.MaxDataPerNetwork},
 		{"INBOUND_IPV4_24_FACTOR", "4", &c.IPv4Factor24},
-		{"INBOUND_MSG_PER_DOMAIN_PER_HOUR", "100", &c.MsgPerDomainPerHour},
-		{"INBOUND_GOOD_MAX_FAILED_RCPT_PER_HOUR", "500", &c.GoodMaxFailedRcptPerHour},
 		{"INBOUND_IPV6_56_FACTOR", "4", &c.IPv6Factor56},
 		{"INBOUND_IPV6_48_FACTOR", "16", &c.IPv6Factor48},
 	} {
@@ -126,12 +121,6 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.MaxConnPerIP > c.MaxConnections/share {
 		return c, fmt.Errorf("INBOUND_MAX_CONN_PER_IP must not exceed INBOUND_MAX_CONNECTIONS/4")
-	}
-	if c.GoodMaxFailedRcptPerHour < c.MaxFailedRcptPerHour {
-		return c, fmt.Errorf("INBOUND_GOOD_MAX_FAILED_RCPT_PER_HOUR must be at least INBOUND_MAX_FAILED_RCPT_PER_HOUR")
-	}
-	if c.GoodMinValidRatio, err = strconv.ParseFloat(get("INBOUND_GOOD_MIN_VALID_RATIO", "0.1"), 64); err != nil || c.GoodMinValidRatio <= 0 || c.GoodMinValidRatio > 1 {
-		return c, fmt.Errorf("INBOUND_GOOD_MIN_VALID_RATIO: must be a fraction greater than 0 and at most 1, such as 0.1")
 	}
 	if c.LookupCacheTTL, err = time.ParseDuration(get("INBOUND_LOOKUP_CACHE_TTL", "5m")); err != nil || c.LookupCacheTTL <= 0 {
 		return c, fmt.Errorf("INBOUND_LOOKUP_CACHE_TTL: must be a positive duration such as 5m")

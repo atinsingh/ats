@@ -14,6 +14,7 @@ import (
 	"mime"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/emersion/go-message"
@@ -60,7 +61,10 @@ type Message struct {
 	Attachments   []Attachment
 	AutoSubmitted bool
 	Report        bool // multipart/report (delivery or disposition notification)
-	Truncated     bool // parts or text were cut at a limit
+	// OriginalMessageID is, for a report, the Message-ID (or X-Insyght-Message) of the message it
+	// is about, read from its message/rfc822 or text/rfc822-headers part; with angle brackets.
+	OriginalMessageID string
+	Truncated         bool // parts or text were cut at a limit
 }
 
 // ErrMalformed means the top-level header could not be read at all.
@@ -116,16 +120,80 @@ func Parse(raw []byte, lim Limits) (*Message, error) {
 		u := d.UTC()
 		out.Date = &u
 	}
-	out.AutoSubmitted = isAutomatic(ent.Header, out.Subject)
+	out.AutoSubmitted = isAutomatic(ent.Header)
 
 	w := &walker{lim: lim, out: out}
 	w.walk(ent, 0)
+	if out.Report {
+		out.AutoSubmitted = true // a DSN or MDN is automatic by definition
+	}
 	text := w.plain.String()
 	if text == "" {
 		text = w.html.String()
 	}
-	out.TextBody = capChars(strings.TrimSpace(text), lim.MaxTextChars, &out.Truncated)
+	out.TextBody = capChars(strings.TrimSpace(CleanBody(text)), lim.MaxTextChars, &out.Truncated)
+	out.clean()
 	return out, nil
+}
+
+// embeddedID reads the Message-ID, else X-Insyght-Message, from an embedded header block.
+func embeddedID(data []byte) string {
+	if !bytes.Contains(data, []byte("\r\n\r\n")) && !bytes.Contains(data, []byte("\n\n")) {
+		data = append(append([]byte(nil), data...), "\r\n\r\n"...)
+	}
+	ent, err := message.Read(bytes.NewReader(data))
+	if ent == nil || (err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err)) {
+		return ""
+	}
+	h := mail.Header{Header: ent.Header}
+	if id, err := h.MessageID(); err == nil && id != "" {
+		return "<" + CleanLine(id) + ">"
+	}
+	v := CleanLine(strings.TrimSpace(ent.Header.Get("X-Insyght-Message")))
+	v = strings.TrimSuffix(strings.TrimPrefix(v, "<"), ">")
+	if v == "" || len(v) > 250 || strings.ContainsAny(v, " <>") {
+		return ""
+	}
+	return "<" + v + ">"
+}
+
+// CleanBody removes NUL and every other control character except tab, newline and carriage
+// return (and the C1 range), so the text can always be stored.
+func CleanBody(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' || r == '\r' {
+			return r
+		}
+		if unicode.IsControl(r) || r == '\uFFFE' || r == '\uFFFF' {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// CleanLine removes every control character: header values, addresses and ids are one line.
+func CleanLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\uFFFE' || r == '\uFFFF' {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func (m *Message) clean() {
+	m.MessageID, m.FromAddress, m.FromName = CleanLine(m.MessageID), CleanLine(m.FromAddress), CleanLine(m.FromName)
+	m.Subject, m.InReplyTo, m.FromDomain = CleanLine(m.Subject), CleanLine(m.InReplyTo), CleanLine(m.FromDomain)
+	m.OriginalMessageID = CleanLine(m.OriginalMessageID)
+	for _, list := range [][]string{m.To, m.Cc, m.References} {
+		for i := range list {
+			list[i] = CleanLine(list[i])
+		}
+	}
+	for i := range m.Attachments {
+		m.Attachments[i].Filename = CleanLine(m.Attachments[i].Filename)
+		m.Attachments[i].ContentType = CleanLine(m.Attachments[i].ContentType)
+	}
 }
 
 // singleFields may appear at most once (From is checked separately: exactly once).
@@ -219,6 +287,13 @@ func (w *walker) walk(e *message.Entity, depth int) {
 	case ct == "message/delivery-status" || ct == "message/disposition-notification":
 		w.out.Report = true
 		_, _ = io.Copy(io.Discard, io.LimitReader(e.Body, w.lim.MaxPartBytes))
+	case ct == "message/rfc822" || ct == "text/rfc822-headers" || ct == "message/global" || ct == "message/global-headers":
+		// The returned original (or its headers): only its id is read, never its body.
+		data, _ := io.ReadAll(io.LimitReader(e.Body, 64<<10))
+		_, _ = io.Copy(io.Discard, e.Body)
+		if w.out.OriginalMessageID == "" {
+			w.out.OriginalMessageID = embeddedID(data)
+		}
 	default:
 		// Counted, never kept. A compressed file stays compressed: this reads its encoded form.
 		n, _ := io.Copy(io.Discard, e.Body)
@@ -271,26 +346,17 @@ func capChars(s string, max int, truncated *bool) string {
 	return string(r[:max])
 }
 
-// isAutomatic is true for out-of-office replies, auto-responders and bulk mail. Such mail is kept
-// for the recruiter but never classified as a client's decision.
-func isAutomatic(h message.Header, subject string) bool {
+// isAutomatic is true for mail a machine sent on its own (RFC 3834 Auto-Submitted other than
+// "no", or Precedence bulk, junk or auto_reply); delivery and read reports are flagged by the
+// caller from Report. Such mail is kept for the recruiter but never classified as a decision.
+// Precedence: list is not automatic: a client replying through a group (Google Groups) sets it.
+func isAutomatic(h message.Header) bool {
 	if v := strings.ToLower(strings.TrimSpace(h.Get("Auto-Submitted"))); v != "" && v != "no" {
 		return true
 	}
 	switch strings.ToLower(strings.TrimSpace(h.Get("Precedence"))) {
-	case "bulk", "junk", "list", "auto_reply":
+	case "bulk", "junk", "auto_reply":
 		return true
-	}
-	for _, k := range []string{"X-Autoreply", "X-Autorespond", "X-Auto-Response-Suppress", "X-Autogenerated"} {
-		if h.Has(k) {
-			return true
-		}
-	}
-	s := strings.ToLower(strings.TrimSpace(subject))
-	for _, p := range []string{"automatic reply:", "auto reply:", "autoreply:", "out of office", "out of the office"} {
-		if strings.HasPrefix(s, p) {
-			return true
-		}
 	}
 	return false
 }

@@ -312,106 +312,6 @@ func TestExpiredHeldEntryRejoinsAtFrontOthersAtBack(t *testing.T) {
 	}
 }
 
-func rcpts(n int, prefix string) []string {
-	out := make([]string, n)
-	for i := range out {
-		out[i] = fmt.Sprintf("%s%d@reply.agency.example", prefix, i)
-	}
-	return out
-}
-
-func TestVerdictsAndGoodStanding(t *testing.T) {
-	c := newClock()
-	l := New(Limits{FailedRcptsPerHour: 3, GoodMaxFailedRcptsPerHour: 100, GoodMinValidRatio: 0.1}, c.now)
-	bad, relay := net.ParseIP("192.0.2.1"), net.ParseIP("198.51.100.1")
-	for i := 0; i < 3; i++ {
-		if v := l.RcptVerdict(bad); v != Normal {
-			t.Fatalf("verdict %v after %d", v, i)
-		}
-		l.FailedRcpt(bad, 1)
-	}
-	if l.RcptVerdict(bad) != Blocked {
-		t.Fatal("unknown network over the ceiling not blocked")
-	}
-	l.Delivered(relay, rcpts(1, "ok"))
-	l.FailedRcpt(relay, 3)
-	if l.RcptVerdict(relay) != Deferred || !l.Good(relay) {
-		t.Fatal("good relay not deferred")
-	}
-	l.FailedRcpt(relay, 6) // 1 valid of 10: exactly 10%
-	if !l.Good(relay) {
-		t.Fatal("lost standing at 10%")
-	}
-	l.FailedRcpt(relay, 1)
-	if l.Good(relay) || l.RcptVerdict(relay) != Blocked {
-		t.Fatal("ratio below 10% kept good standing")
-	}
-	c.t = c.t.Add(GoodFor)
-	l.Delivered(relay, rcpts(1, "late"))
-	c.t = c.t.Add(GoodFor)
-	if l.Good(relay) {
-		t.Fatal("standing outlived 7 days without a delivery")
-	}
-}
-
-func TestOldDeliveriesCannotCoverALaterBurst(t *testing.T) {
-	c := newClock()
-	l := New(Limits{FailedRcptsPerHour: 5, GoodMinValidRatio: 0.1}, c.now)
-	relay := net.ParseIP("198.51.100.7")
-	l.Delivered(relay, rcpts(200, "banked")) // a big bank of valid recipients
-	c.t = c.t.Add(25 * time.Hour)            // outside the 24h window, inside 7 days
-	l.Delivered(relay, rcpts(1, "today"))
-	l.FailedRcpt(relay, 10) // 1 valid of 11 in the window: under 10%
-	if l.Good(relay) {
-		t.Fatal("deliveries older than the window covered a burst")
-	}
-}
-
-func TestRepeatDeliveriesToOneAddressBuildNoCredit(t *testing.T) {
-	c := newClock()
-	l := New(Limits{FailedRcptsPerHour: 5, GoodMinValidRatio: 0.1}, c.now)
-	relay := net.ParseIP("198.51.100.8")
-	for i := 0; i < 100; i++ {
-		l.Delivered(relay, []string{"same@reply.agency.example"})
-		c.t = c.t.Add(time.Minute)
-	}
-	l.FailedRcpt(relay, 10) // 1 distinct valid of 11
-	if l.Good(relay) {
-		t.Fatal("repeat deliveries to one address built credit")
-	}
-}
-
-func TestGoodNetworkOverTheAbsoluteCeilingIsBlocked(t *testing.T) {
-	l := New(Limits{FailedRcptsPerHour: 2, GoodMaxFailedRcptsPerHour: 6, GoodMinValidRatio: 0.01}, newClock().now)
-	relay := net.ParseIP("198.51.100.9")
-	l.Delivered(relay, rcpts(500, "v"))
-	l.FailedRcpt(relay, 5)
-	if l.RcptVerdict(relay) != Deferred {
-		t.Fatal("good relay below the absolute ceiling not deferred")
-	}
-	l.FailedRcpt(relay, 1)
-	if !l.Good(relay) || l.RcptVerdict(relay) != Blocked {
-		t.Fatal("good relay over the absolute ceiling not blocked")
-	}
-}
-
-func TestScopedCountersOnlyForGoodNetworks(t *testing.T) {
-	l := New(Limits{MessagesPerDomainPerHour: 1}, newClock().now)
-	plain, good := net.ParseIP("192.0.2.1"), net.ParseIP("198.51.100.1")
-	l.Delivered(good, rcpts(1, "g"))
-	for i := 0; i < 3; i++ {
-		if !l.AllowDomainMessage(plain, "reply.agency.example") {
-			t.Fatal("scoped limit applied to a network without good standing")
-		}
-	}
-	if !l.AllowDomainMessage(good, "reply.agency.example") || l.AllowDomainMessage(good, "reply.agency.example") {
-		t.Fatal("scoped limit not applied to the good network")
-	}
-	if l.ScopedTracked() != 2 {
-		t.Fatalf("scoped entries %d, want the good network's two levels", l.ScopedTracked())
-	}
-}
-
 func TestSlash24AndSlash48TakeAtMostTheirShare(t *testing.T) {
 	// Generous per-network values and factors: the global quarter must still win.
 	l := New(Limits{MaxConcurrent: 100, MaxDataPerNetwork: 100, MaxConnections: 40, MaxConcurrentData: 8,
@@ -443,40 +343,6 @@ func TestSlash24AndSlash48TakeAtMostTheirShare(t *testing.T) {
 	}
 }
 
-func TestRandomRecipientDomainsShareOneBucketAndCannotEvictNetworkCounters(t *testing.T) {
-	c := newClock()
-	l := New(Limits{MessagesPerDomainPerHour: 3, MessagesPerHour: 1, MaxTracked: 4, MaxScoped: 6}, c.now)
-	attacker := net.ParseIP("192.0.2.9")
-	l.Delivered(attacker, rcpts(1, "a")) // scoped counters apply to good-standing networks
-	victim := net.ParseIP("198.51.100.9")
-	l.AllowMessage(victim) // victim at its hourly message limit (1)
-	l.ConfirmDomain("reply.agency.example")
-	allowed := 0
-	for i := 0; i < 200; i++ {
-		if l.AllowDomainMessage(attacker, fmt.Sprintf("x%d.random.example", i)) {
-			allowed++
-		}
-	}
-	if allowed != 3 {
-		t.Fatalf("random domains got %d messages, want the shared bucket's 3", allowed)
-	}
-	if l.ScopedTracked() > 6 || l.Tracked() > 4 {
-		t.Fatalf("tables grew: scoped=%d nets=%d", l.ScopedTracked(), l.Tracked())
-	}
-	if !l.Has("198.51.100.9") || l.AllowMessage(victim) {
-		t.Fatal("scoped keys evicted or reset a network counter")
-	}
-	// A confirmed domain has its own counter.
-	for i := 0; i < 3; i++ {
-		if !l.AllowDomainMessage(attacker, "reply.agency.example") {
-			t.Fatalf("confirmed domain refused at %d", i)
-		}
-	}
-	if l.AllowDomainMessage(attacker, "reply.agency.example") {
-		t.Fatal("confirmed domain over its limit")
-	}
-}
-
 func TestDataSlotsAndBytesPerNetwork(t *testing.T) {
 	l := New(Limits{MaxDataPerNetwork: 2, DataByteBudget: 400, MaxTracked: 6}, newClock().now)
 	r1, ok1 := l.AcquireData(ip1)
@@ -501,5 +367,35 @@ func TestDataSlotsAndBytesPerNetwork(t *testing.T) {
 	r1()
 	if _, ok := l.AcquireData(ip1); !ok || !l.TakeBytes(ip1, 100) {
 		t.Fatal("released slot or bytes not reusable")
+	}
+}
+
+func TestFailedRecipientCeiling(t *testing.T) {
+	c := newClock()
+	l := New(Limits{FailedRcptsPerHour: 3, MaxTracked: 4}, c.now)
+	bad := net.ParseIP("192.0.2.1")
+	for i := 0; i < 3; i++ {
+		if l.RcptBlocked(bad) {
+			t.Fatalf("blocked after %d", i)
+		}
+		l.FailedRcpt(bad)
+	}
+	if !l.RcptBlocked(bad) || l.RcptBlocked(net.ParseIP("198.51.100.1")) {
+		t.Fatal("ceiling not per network")
+	}
+	// A /24 neighbour shares the /24 ceiling (3 x 4 = 12): one address cannot fill it alone.
+	if l.RcptBlocked(net.ParseIP("192.0.2.2")) {
+		t.Fatal("neighbour blocked by one address's /32 count")
+	}
+	// Churning the table cannot evict the count; it expires with the hour.
+	for i := 0; i < 20; i++ {
+		l.AllowMessage(net.IPv4(10, byte(i), 0, 1))
+	}
+	if !l.RcptBlocked(bad) {
+		t.Fatal("failure count evicted")
+	}
+	c.t = c.t.Add(time.Hour)
+	if l.RcptBlocked(bad) {
+		t.Fatal("ceiling outlived the hour")
 	}
 }

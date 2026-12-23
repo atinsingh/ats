@@ -107,9 +107,11 @@ type InboundMail struct {
 	Attachments   []Attachment `json:"attachments"`
 	AutoSubmitted bool         `json:"autoSubmitted"`
 	Bounce        bool         `json:"bounce"`
-	Auth          Auth         `json:"auth"`
-	RemoteIP      *string      `json:"remoteIp"`
-	Helo          *string      `json:"helo"`
+	// OriginalMessageID: for a bounce, the Message-ID of the message it reports on.
+	OriginalMessageID *string `json:"originalMessageId"`
+	Auth              Auth    `json:"auth"`
+	RemoteIP          *string `json:"remoteIp"`
+	Helo              *string `json:"helo"`
 }
 
 // Stored is application-service's answer.

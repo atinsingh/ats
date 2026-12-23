@@ -1,55 +1,32 @@
-// Package ratelimit implements the receiver's abuse limits. The model is described in the
-// service README ("Abuse limits: the model"); in short:
+// Package ratelimit implements the receiver's abuse limits (README, "Abuse limits: the model"):
 //
-//   - Global caps: open connections. (Concurrent processing and the body byte budget are global
+//   - Global cap on open connections. (Concurrent processing and the body byte budget are global
 //     caps held by smtpd; this package clamps each network's share of them.)
 //   - Every client is counted at network levels: IPv4 /32 and /24, IPv6 /64, /56 and /48. Wider
 //     levels multiply the per-network values by a factor, but a level's share of any global
-//     resource is clamped to a quarter of the global cap.
-//   - Failed recipients: one counter per level per hour with a ceiling, checked before the
-//     recipient lookup. Over it, a network in good standing (valid mail delivered in the last 7
-//     days, and a distinct-valid-recipient ratio kept over a rolling 24h window) is switched to
-//     accept-then-decide, up to an absolute ceiling; any other gets 421.
-//   - Per-domain message counts, for good-standing networks only, under domains the lookup has
-//     confirmed; other domains share one bucket, in a separate bounded table.
-//   - Tables are bounded. Idle entries not at a limit are evicted least recently used first
+//     resource is clamped to a quarter of the global cap. Any level over refuses.
+//   - One failed-recipient ceiling per network level per hour. Over it, smtpd answers every RCPT
+//     from that network with the same temporary failure, without a lookup.
+//   - The table is bounded. Idle entries not at a limit are evicted least recently used first
 //     (O(1)); held or busy entries are never evicted, and a newcomer is refused instead.
 package ratelimit
 
 import (
 	"container/heap"
 	"container/list"
-	"hash/fnv"
 	"net"
-	"strings"
 	"sync"
 	"time"
 )
 
-// GoodFor is how long a successful delivery earns a network the higher failure ceiling.
-const GoodFor = 7 * 24 * time.Hour
-
-// unconfirmedDomain is the single bucket for any recipient domain the lookup never confirmed.
-const unconfirmedDomain = "~unconfirmed"
-
-// Limits are the per-network values for the narrowest level (/32 or /64) and the global caps
-// used to clamp every level's share. Zero means no limit for that dimension.
+// Limits are the per-network values for the narrowest level (/32 or /64) and the global caps used
+// to clamp every level's share. Zero means no limit for that dimension.
 type Limits struct {
-	MaxConcurrent   int // open connections per network
-	ConnsPerMinute  int
-	MessagesPerHour int
-
-	MaxDataPerNetwork int // bodies in flight per network
-
-	FailedRcptsPerHour int // ceiling
-	// GoodMinValidRatio is the share of valid recipients a network must keep to stay in good
-	// standing (default 0.1).
-	GoodMinValidRatio float64
-	// GoodMaxFailedRcptsPerHour is the absolute hourly failure ceiling even for a good-standing
-	// network; above it the verdict is Blocked (default 10 x FailedRcptsPerHour).
-	GoodMaxFailedRcptsPerHour int
-
-	MessagesPerDomainPerHour int // per network per confirmed recipient domain
+	MaxConcurrent      int // open connections per network
+	ConnsPerMinute     int
+	MessagesPerHour    int
+	MaxDataPerNetwork  int // bodies in flight per network
+	FailedRcptsPerHour int // the failed-recipient ceiling
 
 	// Global caps; a level's share is clamped to a quarter of each.
 	MaxConnections    int
@@ -60,13 +37,10 @@ type Limits struct {
 	IPv6Factor56 int // default 4
 	IPv6Factor48 int // default 16
 
-	MaxTracked       int // network table, default 100,000
-	MaxScoped        int // per-domain table, default 20,000
-	MaxGood          int // delivery history (narrowest level only), default 50,000
-	MaxConfirmedDoms int // confirmed domain cache, default 10,000
+	MaxTracked int // default 100,000
 }
 
-// Share is the fraction of a global cap one network level may hold.
+// Share is the fraction of a global cap one network level may hold (1/Share).
 const Share = 4
 
 type entry struct {
@@ -78,6 +52,7 @@ type entry struct {
 	msgLimit  int
 	dataLimit int
 	byteLimit int64
+	failLimit int
 
 	active     int
 	connStart  time.Time
@@ -89,23 +64,9 @@ type entry struct {
 	dataActive int
 	bytes      int64
 
-	failCeil func() int // the entry's current failure ceiling
-
 	lru        *list.Element
 	heapIdx    int
 	throttleTo time.Time
-}
-
-// table is one bounded set of entries with the eviction rules.
-type table struct {
-	max     int
-	entries map[string]*entry
-	idle    *list.List
-	waiting expiryHeap
-}
-
-func newTable(max int) *table {
-	return &table{max: max, entries: map[string]*entry{}, idle: list.New()}
 }
 
 // Limiter is safe for concurrent use.
@@ -113,12 +74,11 @@ type Limiter struct {
 	lim Limits
 	now func() time.Time
 
-	mu        sync.Mutex
-	nets      *table
-	scoped    *table
-	rep       *reputation
-	confirmed *recency
-	inFlight  int
+	mu       sync.Mutex
+	entries  map[string]*entry
+	idle     *list.List // least recently used first
+	waiting  expiryHeap // held entries by hold end
+	inFlight int
 }
 
 // New builds a limiter. now may be nil (time.Now).
@@ -135,17 +95,7 @@ func New(lim Limits, now func() time.Time) *Limiter {
 	def(&lim.IPv6Factor56, 4)
 	def(&lim.IPv6Factor48, 16)
 	def(&lim.MaxTracked, 100_000)
-	def(&lim.MaxScoped, 20_000)
-	def(&lim.MaxGood, 50_000)
-	def(&lim.MaxConfirmedDoms, 10_000)
-	if lim.GoodMinValidRatio <= 0 {
-		lim.GoodMinValidRatio = 0.1
-	}
-	if lim.GoodMaxFailedRcptsPerHour < lim.FailedRcptsPerHour {
-		lim.GoodMaxFailedRcptsPerHour = 10 * lim.FailedRcptsPerHour
-	}
-	return &Limiter{lim: lim, now: now, nets: newTable(lim.MaxTracked), scoped: newTable(lim.MaxScoped),
-		rep: newReputation(lim.MaxGood), confirmed: newRecency(lim.MaxConfirmedDoms)}
+	return &Limiter{lim: lim, now: now, entries: map[string]*entry{}, idle: list.New()}
 }
 
 type level struct {
@@ -195,12 +145,12 @@ func (l *Limiter) newEntry(key string, f int, now time.Time) *entry {
 		connLimit: l.lim.ConnsPerMinute * f,
 		msgLimit:  l.lim.MessagesPerHour * f,
 		dataLimit: clamp(l.lim.MaxDataPerNetwork*f, l.lim.MaxConcurrentData),
+		failLimit: l.lim.FailedRcptsPerHour * f,
 		connStart: now, msgStart: now, failStart: now, heapIdx: -1,
 	}
 	if l.lim.DataByteBudget > 0 {
 		e.byteLimit = l.lim.DataByteBudget / Share
 	}
-	e.failCeil = func() int { return l.lim.FailedRcptsPerHour * f }
 	return e
 }
 
@@ -215,33 +165,30 @@ const (
 	TooManyTotal  Reason = "total_connections"
 )
 
-// lookup finds or creates the network entries for ip, detached from the eviction lists until
-// settled, so creating one level can never evict another level of the same address.
-func (l *Limiter) lookup(t *table, ip net.IP, suffix string, now time.Time) ([]*entry, Reason) {
+// lookup finds or creates the entries for ip, detached from the eviction lists until settled, so
+// creating one level can never evict another level of the same address.
+func (l *Limiter) lookup(ip net.IP, now time.Time) ([]*entry, Reason) {
 	lv := l.levels(ip)
 	out := make([]*entry, 0, len(lv))
 	for _, v := range lv {
-		key := v.key + suffix
-		e, ok := t.entries[key]
+		e, ok := l.entries[v.key]
 		if !ok {
-			if len(t.entries) >= t.max && !t.evictOne(now) {
-				for _, made := range out {
-					t.settle(made, now)
-				}
+			if len(l.entries) >= l.lim.MaxTracked && !l.evictOne(now) {
+				l.settleAll(out, now)
 				return nil, TooMany
 			}
-			e = l.newEntry(key, v.factor, now)
-			t.entries[key] = e
+			e = l.newEntry(v.key, v.factor, now)
+			l.entries[v.key] = e
 		}
-		t.detach(e)
+		l.detach(e)
 		out = append(out, e)
 	}
 	return out, OK
 }
 
-func (t *table) settleAll(es []*entry, now time.Time) {
+func (l *Limiter) settleAll(es []*entry, now time.Time) {
 	for _, e := range es {
-		t.settle(e, now)
+		l.settle(e, now)
 	}
 }
 
@@ -259,11 +206,11 @@ func (l *Limiter) OpenConn(ip net.IP) (func(), Reason) {
 	if l.lim.MaxConnections > 0 && l.inFlight >= l.lim.MaxConnections {
 		return nil, TooManyTotal
 	}
-	es, r := l.lookup(l.nets, ip, "", now)
+	es, r := l.lookup(ip, now)
 	if r != OK {
 		return nil, r
 	}
-	defer l.nets.settleAll(es, now)
+	defer l.settleAll(es, now)
 	for _, e := range es {
 		roll(&e.connStart, &e.conns, now, time.Minute)
 		if e.concLimit > 0 && e.active >= e.concLimit {
@@ -293,8 +240,8 @@ func (l *Limiter) releaser(es []*entry, undo func(*entry), global func()) func()
 			}
 			for _, e := range es {
 				undo(e)
-				l.nets.detach(e)
-				l.nets.settle(e, at)
+				l.detach(e)
+				l.settle(e, at)
 			}
 		})
 	}
@@ -305,11 +252,11 @@ func (l *Limiter) AllowMessage(ip net.IP) bool {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookup(l.nets, ip, "", now)
+	es, r := l.lookup(ip, now)
 	if r != OK {
 		return false
 	}
-	defer l.nets.settleAll(es, now)
+	defer l.settleAll(es, now)
 	for _, e := range es {
 		roll(&e.msgStart, &e.msgs, now, time.Hour)
 		if e.msgLimit > 0 && e.msgs >= e.msgLimit {
@@ -322,149 +269,46 @@ func (l *Limiter) AllowMessage(ip net.IP) bool {
 	return true
 }
 
-// Verdict is how a session treats recipients.
-type Verdict int
-
-const (
-	// Normal: look each recipient up; unknown ones get 550 and are counted.
-	Normal Verdict = iota
-	// Deferred (accept-then-decide): the network is over its failed-recipient ceiling but has good
-	// standing. Every RCPT gets the same 250 without a lookup; after DATA the message goes only to
-	// recipients the lookup confirms and the rest are discarded silently.
-	Deferred
-	// Blocked: over the ceiling without good standing. Every RCPT gets the same 421 and the
-	// connection closes.
-	Blocked
-)
-
-// RcptVerdict is checked before every recipient lookup, once per transaction.
-func (l *Limiter) RcptVerdict(ip net.IP) Verdict {
+// RcptBlocked is checked before every recipient lookup: true when any level of the network is at
+// its failed-recipient ceiling for this hour. The caller then answers every RCPT alike.
+func (l *Limiter) RcptBlocked(ip net.IP) bool {
 	if l.lim.FailedRcptsPerHour <= 0 {
-		return Normal
+		return false
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookup(l.nets, ip, "", now)
+	es, r := l.lookup(ip, now)
 	if r != OK {
-		return Blocked
+		return true
 	}
-	defer l.nets.settleAll(es, now)
-	over, overAbsolute := false, false
+	defer l.settleAll(es, now)
 	for _, e := range es {
 		roll(&e.failStart, &e.fails, now, time.Hour)
-		if e.fails >= e.failCeil() {
-			over = true
-		}
-		if e.fails >= l.lim.GoodMaxFailedRcptsPerHour*e.factor {
-			overAbsolute = true
+		if e.fails >= e.failLimit {
+			return true
 		}
 	}
-	switch {
-	case !over:
-		return Normal
-	case !overAbsolute && l.goodLocked(ip, now):
-		return Deferred
-	default:
-		return Blocked
-	}
+	return false
 }
 
-// FailedRcpt counts n refused or discarded recipients at every level of the network and in its
-// reputation window.
-func (l *Limiter) FailedRcpt(ip net.IP, n int) {
-	if n <= 0 {
+// FailedRcpt counts one refused recipient at every level of the network.
+func (l *Limiter) FailedRcpt(ip net.IP) {
+	if l.lim.FailedRcptsPerHour <= 0 {
 		return
 	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.rep.invalid(Key(ip), n, now)
-	if l.lim.FailedRcptsPerHour <= 0 {
-		return
-	}
-	es, r := l.lookup(l.nets, ip, "", now)
+	es, r := l.lookup(ip, now)
 	if r != OK {
 		return
 	}
 	for _, e := range es {
 		roll(&e.failStart, &e.fails, now, time.Hour)
-		e.fails += n
+		e.fails++
 	}
-	l.nets.settleAll(es, now)
-}
-
-// Delivered records mail application-service accepted for these (confirmed) recipients. Each
-// distinct recipient counts once per reputation window, so repeat deliveries to one address
-// build no credit.
-func (l *Limiter) Delivered(ip net.IP, rcpts []string) {
-	now := l.now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.rep.delivered(Key(ip), rcpts, now)
-}
-
-// Good reports whether the sending network (its narrowest level) is in good standing: it
-// delivered valid mail within GoodFor, and over the last RepWindow at least GoodMinValidRatio of
-// the recipients it named were distinct valid ones.
-func (l *Limiter) Good(ip net.IP) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.goodLocked(ip, l.now())
-}
-
-func (l *Limiter) goodLocked(ip net.IP, now time.Time) bool {
-	st := l.rep.get(Key(ip))
-	if st == nil || now.Sub(st.lastDelivered) >= GoodFor {
-		return false
-	}
-	valid, invalid := st.window(now)
-	total := valid + invalid
-	return total == 0 || float64(valid) >= l.lim.GoodMinValidRatio*float64(total)
-}
-
-// ConfirmDomain records a recipient domain the lookup has accepted (a verified reply subdomain).
-func (l *Limiter) ConfirmDomain(domain string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.confirmed.touch(domain, l.now())
-}
-
-// AllowDomainMessage counts one message from ip to a recipient domain. Only confirmed domains get
-// their own counter; every other domain shares one bucket. Counters live in the scoped table.
-func (l *Limiter) AllowDomainMessage(ip net.IP, domain string) bool {
-	if l.lim.MessagesPerDomainPerHour <= 0 {
-		return true
-	}
-	now := l.now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	// Only good-standing networks get past the failed-recipient ceiling into accept-then-decide;
-	// these counters bound what they can send per agency.
-	if !l.goodLocked(ip, now) {
-		return true
-	}
-	scope := unconfirmedDomain
-	if l.confirmed.has(domain) {
-		scope = domain
-	}
-	es, r := l.lookup(l.scoped, ip, "|"+scope, now)
-	if r != OK {
-		return false
-	}
-	defer l.scoped.settleAll(es, now)
-	for _, e := range es {
-		limit := l.lim.MessagesPerDomainPerHour * e.factor
-		roll(&e.msgStart, &e.msgs, now, time.Hour)
-		e.msgLimit = limit
-		if e.msgs >= limit {
-			return false
-		}
-	}
-	for _, e := range es {
-		e.msgs++
-	}
-	return true
+	l.settleAll(es, now)
 }
 
 // AcquireData takes one of the network's body slots (every level); release when done.
@@ -472,20 +316,20 @@ func (l *Limiter) AcquireData(ip net.IP) (release func(), ok bool) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookup(l.nets, ip, "", now)
+	es, r := l.lookup(ip, now)
 	if r != OK {
 		return nil, false
 	}
 	for _, e := range es {
 		if e.dataLimit > 0 && e.dataActive >= e.dataLimit {
-			l.nets.settleAll(es, now)
+			l.settleAll(es, now)
 			return nil, false
 		}
 	}
 	for _, e := range es {
 		e.dataActive++
 	}
-	l.nets.settleAll(es, now)
+	l.settleAll(es, now)
 	return l.releaser(es, func(e *entry) { e.dataActive-- }, nil), true
 }
 
@@ -495,11 +339,11 @@ func (l *Limiter) TakeBytes(ip net.IP, n int64) bool {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	es, r := l.lookup(l.nets, ip, "", now)
+	es, r := l.lookup(ip, now)
 	if r != OK {
 		return false
 	}
-	defer l.nets.settleAll(es, now)
+	defer l.settleAll(es, now)
 	for _, e := range es {
 		if e.byteLimit > 0 && e.bytes+n > e.byteLimit {
 			return false
@@ -520,38 +364,33 @@ func (l *Limiter) ReleaseBytes(ip net.IP, n int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, v := range l.levels(ip) {
-		if e, ok := l.nets.entries[v.key]; ok {
+		if e, ok := l.entries[v.key]; ok {
 			e.bytes -= n
 			if e.bytes < 0 {
 				e.bytes = 0
 			}
-			l.nets.detach(e)
-			l.nets.settle(e, now)
+			l.detach(e)
+			l.settle(e, now)
 		}
 	}
 }
 
-// Tracked, ScopedTracked and Has are for tests and metrics.
+// Tracked and Has are for tests and metrics.
 func (l *Limiter) Tracked() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.nets.entries)
-}
-
-func (l *Limiter) ScopedTracked() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.scoped.entries)
+	return len(l.entries)
 }
 
 func (l *Limiter) Has(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, ok := l.nets.entries[key]
+	_, ok := l.entries[key]
 	return ok
 }
 
-// heldUntil is when e may next be evicted, or zero when it may be evicted now.
+// heldUntil is when e may next be evicted, or zero when it may be evicted now: an entry at a
+// limit, or with at least half its hourly messages or failures used, keeps its counts.
 func (e *entry) heldUntil(now time.Time) time.Time {
 	var until time.Time
 	later := func(t time.Time) {
@@ -565,10 +404,8 @@ func (e *entry) heldUntil(now time.Time) time.Time {
 	if e.msgLimit > 0 && 2*e.msgs >= e.msgLimit && now.Sub(e.msgStart) < time.Hour {
 		later(e.msgStart.Add(time.Hour))
 	}
-	if e.fails > 0 && now.Sub(e.failStart) < time.Hour {
-		if c := e.failCeil(); c > 0 && 2*e.fails >= c {
-			later(e.failStart.Add(time.Hour))
-		}
+	if e.failLimit > 0 && 2*e.fails >= e.failLimit && now.Sub(e.failStart) < time.Hour {
+		later(e.failStart.Add(time.Hour))
 	}
 	return until
 }
@@ -577,53 +414,53 @@ func (e *entry) expired(now time.Time) bool {
 	return now.Sub(e.msgStart) >= time.Hour && now.Sub(e.connStart) >= time.Minute && now.Sub(e.failStart) >= time.Hour
 }
 
-func (t *table) detach(e *entry) {
+func (l *Limiter) detach(e *entry) {
 	if e.lru != nil {
-		t.idle.Remove(e.lru)
+		l.idle.Remove(e.lru)
 		e.lru = nil
 	}
 	if e.heapIdx >= 0 {
-		heap.Remove(&t.waiting, e.heapIdx)
+		heap.Remove(&l.waiting, e.heapIdx)
 	}
 }
 
 // settle files a detached entry: busy entries in no list, held entries in the expiry heap, the
 // rest at the back of the idle LRU.
-func (t *table) settle(e *entry, now time.Time) {
+func (l *Limiter) settle(e *entry, now time.Time) {
 	if e.active > 0 || e.dataActive > 0 || e.bytes > 0 {
 		return
 	}
 	if until := e.heldUntil(now); !until.IsZero() {
 		e.throttleTo = until
-		heap.Push(&t.waiting, e)
+		heap.Push(&l.waiting, e)
 		return
 	}
-	e.lru = t.idle.PushBack(e)
+	e.lru = l.idle.PushBack(e)
 }
 
 // evictOne frees one slot. Held entries whose hold ended rejoin the LRU: at the front when all
 // their windows have ended, otherwise at the back. Then the least recently used idle entry goes.
-func (t *table) evictOne(now time.Time) bool {
-	for t.waiting.Len() > 0 && !t.waiting[0].throttleTo.After(now) {
-		e := heap.Pop(&t.waiting).(*entry)
+func (l *Limiter) evictOne(now time.Time) bool {
+	for l.waiting.Len() > 0 && !l.waiting[0].throttleTo.After(now) {
+		e := heap.Pop(&l.waiting).(*entry)
 		if until := e.heldUntil(now); !until.IsZero() {
 			e.throttleTo = until
-			heap.Push(&t.waiting, e)
+			heap.Push(&l.waiting, e)
 			continue
 		}
 		if e.expired(now) {
-			e.lru = t.idle.PushFront(e)
+			e.lru = l.idle.PushFront(e)
 		} else {
-			e.lru = t.idle.PushBack(e)
+			e.lru = l.idle.PushBack(e)
 		}
 	}
-	front := t.idle.Front()
+	front := l.idle.Front()
 	if front == nil {
 		return false
 	}
-	e := t.idle.Remove(front).(*entry)
+	e := l.idle.Remove(front).(*entry)
 	e.lru = nil
-	delete(t.entries, e.key)
+	delete(l.entries, e.key)
 	return true
 }
 
@@ -648,41 +485,8 @@ func (h *expiryHeap) Pop() any {
 	return e
 }
 
-// recency is a bounded set of keys with the time each was last touched (LRU eviction).
-type recency struct {
-	max   int
-	order *list.List // front = oldest
-	items map[string]*list.Element
-}
-
-type stamp struct {
-	key string
-	at  time.Time
-}
-
-func newRecency(max int) *recency {
-	return &recency{max: max, order: list.New(), items: map[string]*list.Element{}}
-}
-
-func (r *recency) touch(key string, now time.Time) {
-	if el, ok := r.items[key]; ok {
-		el.Value.(*stamp).at = now
-		r.order.MoveToBack(el)
-		return
-	}
-	if len(r.items) >= r.max {
-		oldest := r.order.Front()
-		r.order.Remove(oldest)
-		delete(r.items, oldest.Value.(*stamp).key)
-	}
-	r.items[key] = r.order.PushBack(&stamp{key: key, at: now})
-}
-
-func (r *recency) has(key string) bool {
-	_, ok := r.items[key]
-	return ok
-}
-
+// Listener refuses connections over the limits with "421 4.7.0" and closes them before the SMTP
+// server sees them.
 type Listener struct {
 	net.Listener
 	Limiter  *Limiter
@@ -722,126 +526,4 @@ type conn struct {
 func (c *conn) Close() error {
 	c.release()
 	return c.Conn.Close()
-}
-
-// RepWindow is the rolling window over which the valid-recipient ratio is computed, kept in
-// RepBuckets hourly buckets.
-const (
-	RepWindow  = 24 * time.Hour
-	RepBuckets = 24
-	// MaxDistinctPerBucket bounds the distinct-recipient set kept per hourly bucket; recipients
-	// beyond it earn no further credit that hour.
-	MaxDistinctPerBucket = 256
-)
-
-type repBucket struct {
-	hour    int64 // unix hour this bucket holds; other values mean empty
-	valid   int
-	invalid int
-	seen    map[uint64]struct{}
-}
-
-type repEntry struct {
-	key           string
-	lastDelivered time.Time
-	buckets       [RepBuckets]repBucket
-}
-
-func (e *repEntry) bucket(now time.Time) *repBucket {
-	h := now.Unix() / 3600
-	b := &e.buckets[h%RepBuckets]
-	if b.hour != h {
-		*b = repBucket{hour: h}
-	}
-	return b
-}
-
-// window sums the buckets of the last RepWindow.
-func (e *repEntry) window(now time.Time) (valid, invalid int) {
-	h := now.Unix() / 3600
-	for i := range e.buckets {
-		b := &e.buckets[i]
-		if b.hour > h-RepBuckets && b.hour <= h {
-			valid += b.valid
-			invalid += b.invalid
-		}
-	}
-	return valid, invalid
-}
-
-func (e *repEntry) seenInWindow(id uint64, now time.Time) bool {
-	h := now.Unix() / 3600
-	for i := range e.buckets {
-		b := &e.buckets[i]
-		if b.hour > h-RepBuckets && b.hour <= h {
-			if _, ok := b.seen[id]; ok {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// reputation is a bounded LRU of per-network delivery history.
-type reputation struct {
-	max   int
-	order *list.List
-	items map[string]*list.Element
-}
-
-func newReputation(max int) *reputation {
-	return &reputation{max: max, order: list.New(), items: map[string]*list.Element{}}
-}
-
-func (r *reputation) get(key string) *repEntry {
-	if el, ok := r.items[key]; ok {
-		return el.Value.(*repEntry)
-	}
-	return nil
-}
-
-func (r *reputation) getOrMake(key string) *repEntry {
-	if el, ok := r.items[key]; ok {
-		r.order.MoveToBack(el)
-		return el.Value.(*repEntry)
-	}
-	if len(r.items) >= r.max {
-		oldest := r.order.Front()
-		r.order.Remove(oldest)
-		delete(r.items, oldest.Value.(*repEntry).key)
-	}
-	e := &repEntry{key: key}
-	r.items[key] = r.order.PushBack(e)
-	return e
-}
-
-func (r *reputation) delivered(key string, rcpts []string, now time.Time) {
-	e := r.getOrMake(key)
-	e.lastDelivered = now
-	b := e.bucket(now)
-	for _, rc := range rcpts {
-		id := hashAddr(rc)
-		if e.seenInWindow(id, now) || len(b.seen) >= MaxDistinctPerBucket {
-			continue
-		}
-		if b.seen == nil {
-			b.seen = map[uint64]struct{}{}
-		}
-		b.seen[id] = struct{}{}
-		b.valid++
-	}
-}
-
-// invalid counts discarded or refused recipients for a network with history (a network without
-// any has no standing to lose).
-func (r *reputation) invalid(key string, n int, now time.Time) {
-	if e := r.get(key); e != nil {
-		e.bucket(now).invalid += n
-	}
-}
-
-func hashAddr(a string) uint64 {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(strings.ToLower(a)))
-	return h.Sum64()
 }

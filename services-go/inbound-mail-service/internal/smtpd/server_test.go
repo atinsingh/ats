@@ -460,178 +460,53 @@ func TestFailedRecipientsEndTheSession(t *testing.T) {
 	}
 }
 
-func TestOverTheCeilingValidAndInvalidRecipientsLookTheSame(t *testing.T) {
+func TestOverTheCeilingEveryRecipientGetsTheSameTemporaryFailure(t *testing.T) {
 	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
-	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2}, nil)
+	clock := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	now := func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2}, now)
 	addr := startCfg(t, app, func(*Config) {}, lim)
 	for i := 0; i < 2; i++ {
-		if err := send(t, addr, "h@bad.example", []string{fmt.Sprintf("guess%d@reply.agency.example", i)}, reply); code(err) != 550 {
+		if err := send(t, addr, "relay@provider.example", []string{fmt.Sprintf("guess%d@reply.agency.example", i)}, reply); code(err) != 550 {
 			t.Fatalf("below the ceiling: %v", err)
 		}
 	}
 	lookups := app.lookups
-	answers := map[string]string{}
-	for _, rcpt := range []string{"s-abc@reply.agency.example", "guess9@reply.agency.example", "x@reply.other.example"} {
-		err := send(t, addr, "h@bad.example", []string{rcpt}, reply)
-		var se *smtp.SMTPError
-		if !errors.As(err, &se) || se.Code != 421 {
-			t.Fatalf("%s: want 421, got %v", rcpt, err)
-		}
-		answers[rcpt] = fmt.Sprintf("%d %v %s", se.Code, se.EnhancedCode, se.Message)
-	}
-	if answers["s-abc@reply.agency.example"] != answers["guess9@reply.agency.example"] ||
-		answers["guess9@reply.agency.example"] != answers["x@reply.other.example"] {
-		t.Fatalf("answers differ: %v", answers)
-	}
-	if app.lookups != lookups {
-		t.Fatal("the recipient was looked up over the ceiling (timing oracle)")
-	}
-	if len(app.stored) != 0 {
-		t.Fatal("stored mail over the ceiling")
-	}
-}
-
-// rcptAnswers runs one transaction and returns each RCPT's answer and the DATA result.
-func rcptAnswers(t *testing.T, addr string, rcpts []string) ([]string, error) {
-	t.Helper()
-	c, err := smtp.Dial(addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	if err := c.Hello("relay.provider.example"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Mail("relay@provider.example", nil); err != nil {
-		t.Fatal(err)
-	}
-	var answers []string
-	for _, r := range rcpts {
-		answers = append(answers, fmt.Sprint(c.Rcpt(r, nil)))
-	}
-	w, err := c.Data()
-	if err != nil {
-		return answers, err
-	}
-	_, _ = io.WriteString(w, reply)
-	return answers, w.Close()
-}
-
-func TestGoodRelayOverTheCeilingAcceptsThenDecides(t *testing.T) {
-	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
-	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 2}, nil)
-	addr := startCfg(t, app, func(*Config) {}, lim)
-	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2; i++ {
-		if err := send(t, addr, "relay@provider.example", []string{fmt.Sprintf("typo%d@reply.agency.example", i)}, reply); code(err) != 550 {
-			t.Fatalf("typo %d below the ceiling: %v", i, err)
-		}
-	}
-	lookups := app.lookups
-	// Over the ceiling: valid, unknown and malformed recipients all get the same answer.
-	answers, err := rcptAnswers(t, addr, []string{"s-abc@reply.agency.example", "typo9@reply.agency.example", "a%b@reply.agency.example"})
-	if err != nil {
-		t.Fatalf("DATA: %v", err)
-	}
-	for _, a := range answers {
-		if a != "<nil>" {
-			t.Fatalf("RCPT answers differ: %v", answers)
-		}
-	}
-	if len(app.stored) != 2 || len(app.stored[1].Recipients) != 1 || app.stored[1].Recipients[0] != "s-abc@reply.agency.example" {
-		t.Fatalf("delivered %+v", app.stored)
-	}
-	if app.lookups != lookups+1 {
-		t.Fatalf("lookups at RCPT time: %d -> %d (want only the cached valid one after DATA, plus typo9)", lookups, app.lookups)
-	}
-	// Only unknown recipients: still 250 after DATA, nothing stored, no bounce.
-	if _, err := rcptAnswers(t, addr, []string{"nobody1@reply.agency.example", "nobody2@reply.agency.example"}); err != nil {
-		t.Fatalf("all-discarded DATA: %v", err)
-	}
-	if len(app.stored) != 2 {
-		t.Fatal("stored a message with no valid recipient")
-	}
-}
-
-// deferredSetup makes a relay with good standing that is over its failed-recipient ceiling.
-func deferredSetup(t *testing.T, ratio float64) (*fakeApp, string) {
-	t.Helper()
-	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
-	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 1, GoodMinValidRatio: ratio}, nil)
-	addr := startCfg(t, app, func(*Config) {}, lim)
-	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
-		t.Fatal(err)
-	}
-	_ = send(t, addr, "relay@provider.example", []string{"typo@reply.agency.example"}, reply)
-	return app, addr
-}
-
-func TestDeferredMalformedBodyGetsTheSameReplyForValidAndUnknown(t *testing.T) {
-	_, addr := deferredSetup(t, 0.01)
-	twoFroms := "From: a@provider.example\r\nFrom: b@provider.example\r\nSubject: x\r\n\r\nbody\r\n"
-	var replies []string
-	for _, rcpt := range []string{"s-abc@reply.agency.example", "nobody@reply.agency.example"} {
-		err := send(t, addr, "relay@provider.example", []string{rcpt}, twoFroms)
-		replies = append(replies, fmt.Sprint(err))
-	}
-	if replies[0] != replies[1] || !strings.Contains(replies[0], "550") {
-		t.Fatalf("replies differ or are not the malformed refusal: %q", replies)
-	}
-}
-
-func TestLostStandingIsReevaluatedPerTransaction(t *testing.T) {
-	app, addr := deferredSetup(t, 0.5) // 1 valid, 1 invalid so far: exactly 50%
 	c, err := smtp.Dial(addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	_ = c.Hello("relay.provider.example")
-	// Transaction 1 (deferred): junk only; still 250, but the discards drop the ratio below 50%.
 	_ = c.Mail("relay@provider.example", nil)
-	if err := c.Rcpt("junk@reply.agency.example", nil); err != nil {
-		t.Fatalf("deferred RCPT: %v", err)
+	answers := map[string]string{}
+	// On one connection: the session stays open, and valid, unknown and other-domain recipients
+	// all get the identical answer.
+	for _, rcpt := range []string{"s-abc@reply.agency.example", "guess9@reply.agency.example", "x@reply.other.example"} {
+		err := c.Rcpt(rcpt, nil)
+		var se *smtp.SMTPError
+		if !errors.As(err, &se) || se.Code != 450 || se.EnhancedCode != (smtp.EnhancedCode{4, 7, 1}) {
+			t.Fatalf("%s: want 450 4.7.1, got %v", rcpt, err)
+		}
+		answers[rcpt] = se.Error()
 	}
-	w, _ := c.Data()
-	_, _ = io.WriteString(w, reply)
-	if err := w.Close(); err != nil {
-		t.Fatalf("deferred DATA: %v", err)
+	if answers["s-abc@reply.agency.example"] != answers["guess9@reply.agency.example"] ||
+		answers["guess9@reply.agency.example"] != answers["x@reply.other.example"] {
+		t.Fatalf("answers differ: %v", answers)
 	}
-	// Transaction 2 on the same connection: standing is gone, the session is ended with 421.
-	if err := c.Mail("relay@provider.example", nil); code(err) != 421 {
-		t.Fatalf("want 421 after losing standing, got %v", err)
+	if app.lookups != lookups {
+		t.Fatal("a recipient was looked up over the ceiling (timing oracle)")
+	}
+	// The relay retries after the hour and its valid mail arrives.
+	mu.Lock()
+	clock = clock.Add(time.Hour)
+	mu.Unlock()
+	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
+		t.Fatalf("after the hour: %v", err)
 	}
 	if len(app.stored) != 1 {
 		t.Fatalf("stored %d", len(app.stored))
-	}
-}
-
-func TestUnknownNetworkOverTheCeilingGets421(t *testing.T) {
-	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
-	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 1}, nil)
-	addr := startCfg(t, app, func(*Config) {}, lim)
-	_ = send(t, addr, "h@bad.example", []string{"guess@reply.agency.example"}, reply)
-	if err := send(t, addr, "h@bad.example", []string{"s-abc@reply.agency.example"}, reply); code(err) != 421 {
-		t.Fatalf("want 421, got %v", err)
-	}
-}
-
-func TestDiscardsDropGoodStanding(t *testing.T) {
-	app := &fakeApp{accept: map[string]bool{"s-abc@reply.agency.example": true}}
-	lim := ratelimit.New(ratelimit.Limits{FailedRcptsPerHour: 1, GoodMinValidRatio: 0.5}, nil)
-	addr := startCfg(t, app, func(*Config) {}, lim)
-	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); err != nil {
-		t.Fatal(err)
-	}
-	_ = send(t, addr, "relay@provider.example", []string{"typo@reply.agency.example"}, reply) // 1 valid, 1 invalid: 50%
-	if _, err := rcptAnswers(t, addr, []string{"junk1@reply.agency.example", "junk2@reply.agency.example"}); err != nil {
-		t.Fatalf("deferred junk: %v", err)
-	}
-	// 1 of 4 valid is below 50%: the network is now treated like any other over the ceiling.
-	if err := send(t, addr, "relay@provider.example", []string{"s-abc@reply.agency.example"}, reply); code(err) != 421 {
-		t.Fatalf("want 421 after losing standing, got %v", err)
 	}
 }
 
@@ -750,5 +625,28 @@ func TestPerNetworkDataSlots(t *testing.T) {
 	close(app.block)
 	if err := <-first; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBouncePostsTheOriginalMessageID(t *testing.T) {
+	app := &fakeApp{accept: map[string]bool{"sam@reply.agency.example": true}}
+	addr := start(t, app, 1<<20)
+	dsn := "From: MAILER-DAEMON@mx.client.example\r\nSubject: Undeliverable\r\n" +
+		"Content-Type: multipart/report; report-type=delivery-status; boundary=\"r\"\r\n\r\n" +
+		"--r\r\nContent-Type: message/delivery-status\r\n\r\nAction: failed\r\n" +
+		"--r\r\nContent-Type: text/rfc822-headers\r\n\r\nMessage-ID: <out-7@reply.agency.example>\r\n\r\n--r--\r\n"
+	if err := send(t, addr, "", []string{"sam@reply.agency.example"}, dsn); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.stored) != 1 || !app.stored[0].Bounce || app.stored[0].OriginalMessageID == nil ||
+		*app.stored[0].OriginalMessageID != "<out-7@reply.agency.example>" {
+		t.Fatalf("%+v", app.stored)
+	}
+	// A normal reply carries none.
+	if err := send(t, addr, "dana@client.example", []string{"sam@reply.agency.example"}, reply); err != nil {
+		t.Fatal(err)
+	}
+	if app.stored[1].OriginalMessageID != nil {
+		t.Fatal("originalMessageId on a non-bounce")
 	}
 }

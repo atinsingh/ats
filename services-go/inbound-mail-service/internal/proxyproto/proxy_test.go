@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func v2(cmd, fam byte, body []byte) []byte {
@@ -25,49 +26,65 @@ func v2TCP4(src string, port uint16) []byte {
 	return v2(1, 0x11, body)
 }
 
-func TestReadHeader(t *testing.T) {
+// handshake runs Handshake against bytes a "proxy" writes, returning the client address and the
+// first application line read after the header.
+func handshake(t *testing.T, in []byte) (string, string, error) {
+	t.Helper()
+	client, server := net.Pipe()
+	defer client.Close()
+	go func() { _, _ = client.Write(in) }()
+	c, err := Handshake(server, 300*time.Millisecond)
+	if err != nil {
+		server.Close()
+		return "", "", err
+	}
+	defer c.Close()
+	line := ""
+	if bytes.Contains(in, []byte("EHLO")) {
+		line, _ = bufio.NewReader(c).ReadString('\n')
+	}
+	return c.RemoteAddr().String(), line, nil
+}
+
+func TestHandshake(t *testing.T) {
+	v6 := make([]byte, 36)
+	copy(v6, net.ParseIP("2001:db8::9"))
+	binary.BigEndian.PutUint16(v6[32:34], 7)
 	good := map[string][]byte{
 		"203.0.113.7:4000":   []byte("PROXY TCP4 203.0.113.7 192.0.2.1 4000 25\r\nEHLO x\r\n"),
 		"[2001:db8::7]:4001": []byte("PROXY TCP6 2001:db8::7 2001:db8::1 4001 25\r\n"),
 		"198.51.100.4:5000":  append(v2TCP4("198.51.100.4", 5000), []byte("EHLO x\r\n")...),
+		"[2001:db8::9]:7":    v2(1, 0x21, v6),
 	}
 	for want, in := range good {
-		br := bufio.NewReader(bytes.NewReader(in))
-		a, err := ReadHeader(br)
-		if err != nil || a.String() != want {
-			t.Fatalf("%q: %v %v", want, a, err)
+		addr, line, err := handshake(t, in)
+		if err != nil || addr != want {
+			t.Fatalf("%q: %v %v", want, addr, err)
+		}
+		if bytes.Contains(in, []byte("EHLO")) && line != "EHLO x\r\n" {
+			t.Fatalf("%q: bytes after the header lost: %q", want, line)
 		}
 	}
-	v6 := make([]byte, 36)
-	copy(v6, net.ParseIP("2001:db8::9"))
-	binary.BigEndian.PutUint16(v6[32:34], 7)
-	if a, err := ReadHeader(bufio.NewReader(bytes.NewReader(v2(1, 0x21, v6)))); err != nil || a.String() != "[2001:db8::9]:7" {
-		t.Fatalf("v2 tcp6: %v %v", a, err)
-	}
-	// The bytes after the header are left for SMTP.
-	br := bufio.NewReader(bytes.NewReader(good["203.0.113.7:4000"]))
-	_, _ = ReadHeader(br)
-	if rest, _ := br.ReadString('\n'); rest != "EHLO x\r\n" {
-		t.Fatalf("rest %q", rest)
-	}
-
 	bad := [][]byte{
-		[]byte("EHLO x\r\n"),
-		[]byte("PROXY UNKNOWN\r\n"),
+		[]byte("EHLO x\r\n"),        // no header
+		{},                          // nothing sent: header deadline
+		[]byte("PROXY UNKNOWN\r\n"), // no client address
 		[]byte("PROXY TCP4 203.0.113.7 192.0.2.1 4000\r\n"),
 		[]byte("PROXY TCP4 2001:db8::1 192.0.2.1 4000 25\r\n"),
 		[]byte("PROXY TCP4 203.0.113.7 192.0.2.1 99999 25\r\n"),
-		[]byte("PROXY TCP4 203.0.113.7 192.0.2.1 4000 25\n"),
 		[]byte("PROXY TCP4 " + strings.Repeat("1", 120) + "\r\n"),
 		v2(0, 0x11, make([]byte, 12)), // LOCAL
-		v2(1, 0x31, make([]byte, 216)),
-		v2(1, 0x11, make([]byte, 4)),
+		v2(1, 0x12, make([]byte, 12)), // UDP
+		v2(1, 0x11, make([]byte, 4)),  // short
 		append([]byte("\r\n\r\n\x00\r\nQUIX\n"), 0x21, 0x11, 0, 0),
-		{},
 	}
 	for i, in := range bad {
-		if _, err := ReadHeader(bufio.NewReader(bytes.NewReader(in))); err == nil {
-			t.Fatalf("bad[%d] accepted", i)
+		start := time.Now()
+		if addr, _, err := handshake(t, in); err == nil {
+			t.Fatalf("bad[%d] accepted as %s", i, addr)
+		}
+		if time.Since(start) > 2*time.Second {
+			t.Fatalf("bad[%d] not bounded by the header deadline", i)
 		}
 	}
 }
