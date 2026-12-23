@@ -31,6 +31,12 @@ public interface ResumeStorage {
 
     SignedDownload createDownload(String objectKey, Duration ttl);
 
+    /**
+     * The stored bytes, for trusted server code only (IATS-273: a CV attached to a submittal the
+     * recruiter sends from Insyght). Never exposed to a browser; callers check tenant and owner first.
+     */
+    byte[] getObject(String objectKey);
+
     void deleteObject(String objectKey);
 
     record UploadTarget(URI uploadUrl, String objectKey, Instant expiresAt) {}

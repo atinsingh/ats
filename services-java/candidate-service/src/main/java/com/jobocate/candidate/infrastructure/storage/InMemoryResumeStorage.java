@@ -58,6 +58,13 @@ public class InMemoryResumeStorage implements ResumeStorage {
     }
 
     @Override
+    public byte[] getObject(String objectKey) {
+        byte[] b = objects.get(objectKey);
+        if (b == null) throw new IllegalStateException("No stored object");
+        return b.clone();
+    }
+
+    @Override
     public void deleteObject(String objectKey) {
         objects.remove(objectKey);
     }

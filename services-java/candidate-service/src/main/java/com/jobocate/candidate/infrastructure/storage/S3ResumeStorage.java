@@ -140,6 +140,11 @@ public class S3ResumeStorage implements ResumeStorage {
     }
 
     @Override
+    public byte[] getObject(String objectKey) {
+        return client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(objectKey).build()).asByteArray();
+    }
+
+    @Override
     public void deleteObject(String objectKey) {
         client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(objectKey).build());
     }
