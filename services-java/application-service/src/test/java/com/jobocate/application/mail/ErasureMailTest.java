@@ -34,6 +34,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /** IATS-273: erasing a person removes their mail, and finds mail elsewhere that names them. */
 @AutoConfigureMockMvc
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class ErasureMailTest extends IntegrationTestBase {
 
     private static final String TENANT = TenantIdentityFilter.DEV_TENANT_HEADER;
@@ -170,12 +171,16 @@ class ErasureMailTest extends IntegrationTestBase {
         assertThat(db.queryForObject("SELECT count(*) FROM mail_threads WHERE submittal_id = ?::uuid", Integer.class, other[0])).isEqualTo(1);
     }
 
+    private String reason(String id) {
+        return db.queryForObject("SELECT erasure_review_reason FROM mail_messages WHERE id = ?::uuid", String.class, id);
+    }
+
     private boolean flagged(String id) {
         return db.queryForObject("SELECT erasure_review FROM mail_messages WHERE id = ?::uuid", Boolean.class, id);
     }
 
     @Test
-    void unmatchedMailWithTheAddressIsDeletedAndANameAloneIsOnlyFlagged() throws Exception {
+    void unmatchedMailWithTheAddressIsDeletedAndANameAloneIsRedactedAndFlagged() throws Exception {
         UUID tenant = UUID.randomUUID();
         String domain = verifiedFirm(tenant);
         String to = "decisions@reply." + domain;
@@ -196,12 +201,16 @@ class ErasureMailTest extends IntegrationTestBase {
 
         erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "José O’Brien", "Jose.OBrien@personal-mail.example"));
         for (String gone : List.of(byEmail, inBody)) assertThat(count(gone)).as(gone).isZero();
-        // A name alone (full, first and last, or in a file name) never deletes or redacts: it is flagged.
+        // A strong name alone (full, first and last, or in a file name) is redacted and flagged, never deleted.
         for (String kept : List.of(byName, byFirstLast, byFile)) {
             assertThat(count(kept)).as(kept).isEqualTo(1);
             assertThat(flagged(kept)).as(kept).isTrue();
+            assertThat(reason(kept)).as(kept).isEqualTo("name_only");
         }
-        assertThat(body(byName)).isEqualTo("Forwarding: JOSE O'BRIEN looks good to us");
+        assertThat(body(byName)).isEqualTo("Forwarding: [removed] looks good to us");
+        assertThat(body(byFirstLast)).isEqualTo("We met [removed] yesterday");
+        assertThat(db.queryForObject("SELECT attachments::text FROM mail_messages WHERE id = ?::uuid", String.class, byFile))
+                .contains("[removed]_CV.pdf").doesNotContain("Brien");
         assertThat(count(unrelated)).isEqualTo(1);
         assertThat(flagged(unrelated)).isFalse();
         assertThat(db.queryForObject("SELECT count(*) FROM ai_artifacts WHERE id = ?::uuid", Integer.class, proposalByEmail)).isZero();
@@ -211,7 +220,7 @@ class ErasureMailTest extends IntegrationTestBase {
     }
 
     @Test
-    void mailOnAnotherPersonsThreadIsRedactedAndFlaggedNotDeleted() throws Exception {
+    void mailOnAnotherPersonsThreadIsRedactedNotDeleted() throws Exception {
         UUID tenant = UUID.randomUUID();
         verifiedFirm(tenant);
         String[] other = submittal(tenant);
@@ -223,7 +232,8 @@ class ErasureMailTest extends IntegrationTestBase {
         erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "José O’Brien", "jose.obrien@personal-mail.example"));
         assertThat(count(id)).isEqualTo(1);
         assertThat(body(id)).isEqualTo("Yes to this one. We also liked [removed] ([removed]).");
-        assertThat(db.queryForObject("SELECT erasure_review FROM mail_messages WHERE id = ?::uuid", Boolean.class, id)).isTrue();
+        // An exact address match on another thread is redacted outright; nothing waits for review.
+        assertThat(flagged(id)).isFalse();
         assertThat(db.queryForObject("SELECT submittal_id::text FROM mail_messages WHERE id = ?::uuid", String.class, id)).isEqualTo(other[0]);
         assertThat(db.queryForObject("SELECT subject FROM mail_threads WHERE submittal_id = ?::uuid", String.class,
                 UUID.fromString(other[0]))).isEqualTo("Two people: Sam and [removed]");
@@ -249,7 +259,8 @@ class ErasureMailTest extends IntegrationTestBase {
         erasure.erase(tenant, UUID.randomUUID(), leaked);
         assertThat(count(named)).isEqualTo(1);
         assertThat(body(named)).isEqualTo("Madonna is available Monday");
-        assertThat(db.queryForObject("SELECT erasure_review FROM mail_messages WHERE id = ?::uuid", Boolean.class, named)).isTrue();
+        assertThat(flagged(named)).isTrue();
+        assertThat(reason(named)).isEqualTo("weak_name");
         erasure.erase(tenant, UUID.randomUUID(), weak);
         assertThat(count(addressed)).isZero();
         assertThat(count(named)).isEqualTo(1);
@@ -287,23 +298,52 @@ class ErasureMailTest extends IntegrationTestBase {
     }
 
     @Test
-    void moreThanFiveActionsFlagsEverythingInsteadOfActing() throws Exception {
+    void moreThanFiveDeletionsAreRedactedAndFlaggedInstead() throws Exception {
         UUID tenant = UUID.randomUUID();
         String domain = verifiedFirm(tenant);
         List<String> ids = new ArrayList<>();
-        for (int i = 0; i <= MailErasureScanner.MAX_ACTIONS; i++) {
+        for (int i = 0; i <= MailErasureScanner.MAX_DELETES; i++) {
             ids.add(inbound(reply("decisions@reply." + domain, "Note " + i + ": jane.doe@personal-mail.example")));
         }
-        erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "Jane Doe", "jane.doe@personal-mail.example"));
-        for (String id : ids) {
+        CandidateErasureService.Result result =
+                erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "Jane Doe", "jane.doe@personal-mail.example"));
+        assertThat(result.incomplete()).isTrue();
+        for (int i = 0; i < ids.size(); i++) {
+            String id = ids.get(i);
             assertThat(count(id)).isEqualTo(1);
-            assertThat(flagged(id)).isTrue();
-            assertThat(body(id)).contains("jane.doe@personal-mail.example");
+            assertThat(body(id)).isEqualTo("Note " + i + ": [removed]");
+            assertThat(reason(id)).isEqualTo("bulk_delete");
         }
     }
 
     @Test
-    void theFirmsOwnAndClientAddressesAreNeverThePersons() throws Exception {
+    void anAddressInFromRedactsTheNameEverywhereInThatMessage() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        String[] other = submittal(tenant);
+        String replyTo = send(tenant, other[0], other[1]);
+        Map<String, Object> m = reply(replyTo, "Regards, José O’Brien");
+        m.put("fromAddress", "jose.obrien@personal-mail.example");
+        m.put("fromName", "José O'Brien");
+        m.put("subject", "From José O’Brien about the role");
+        m.put("attachments", List.of(Map.of("filename", "José O’Brien CV.pdf", "contentType", "application/pdf", "size", 10)));
+        String id = inbound(m);
+        CandidateErasureService.Result result =
+                erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "José O’Brien", "jose.obrien@personal-mail.example"));
+        Map<String, Object> row = db.queryForMap(
+                "SELECT from_address, from_name, subject, body_text, attachments::text AS att, erasure_review FROM mail_messages WHERE id = ?::uuid",
+                id);
+        assertThat(row.get("from_address")).isNull();
+        assertThat(row.get("from_name")).isEqualTo("[removed]");
+        assertThat(row.get("subject")).isEqualTo("From [removed] about the role");
+        assertThat(row.get("body_text")).isEqualTo("Regards, [removed]");
+        assertThat((String) row.get("att")).contains("[removed] CV.pdf").doesNotContain("Brien");
+        assertThat(row.get("erasure_review")).isEqualTo(false);
+        assertThat(result.incomplete()).isFalse();
+    }
+
+    @Test
+    void aMatchOnAFirmOrClientAddressIsFlaggedAndLogged(org.springframework.boot.test.system.CapturedOutput output) throws Exception {
         UUID tenant = UUID.randomUUID();
         String domain = verifiedFirm(tenant);
         String[] s = submittal(tenant);
@@ -311,12 +351,14 @@ class ErasureMailTest extends IntegrationTestBase {
         String to = "decisions@reply." + domain;
         String client = inbound(reply(to, "Ask dana@client-firm.example"));
         String firm = inbound(reply(to, "Ask sam@" + domain));
-        // The erased person's address is a client contact's: no address match is used at all.
         erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "Dana Client", "dana@client-firm.example"));
         assertThat(count(client)).isEqualTo(1);
-        // An address on the firm's own domain is never the person's.
+        assertThat(body(client)).isEqualTo("Ask dana@client-firm.example");
+        assertThat(reason(client)).isEqualTo("excluded_address");
         erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "Sam Lee", "sam@" + domain));
         assertThat(count(firm)).isEqualTo(1);
+        assertThat(reason(firm)).isEqualTo("excluded_address");
+        assertThat(output.getOut() + output.getErr()).contains("is the firm's or a client's");
     }
 
     @Test
@@ -337,5 +379,69 @@ class ErasureMailTest extends IntegrationTestBase {
         assertThat(body(out.toString())).isEqualTo("Also consider [removed]");
         assertThat(db.queryForObject("SELECT raw IS NULL AND failed_at IS NOT NULL FROM mail_outbox WHERE mail_message_id = ?",
                 Boolean.class, out)).isTrue();
+    }
+
+    // ---- the erasure review queue ----
+
+    private ResultActions admin(MockHttpServletRequestBuilder req, UUID tenant, String roles) throws Exception {
+        return mvc.perform(as(req, tenant).header("X-Jobocate-Roles", roles).contentType(MediaType.APPLICATION_JSON).content("{}"));
+    }
+
+    @Test
+    void adminsWorkTheReviewQueueOfTheirOwnFirmOnly() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        String to = "decisions@reply." + domain;
+        String a = inbound(reply(to, "Jane Doe called"));
+        String b = inbound(reply(to, "Jane Doe again, about Jane Doe"));
+        String c = inbound(reply(to, "Jane Doe once more"));
+        CandidateErasureService.Result result = erasure.erase(tenant, UUID.randomUUID(), fingerprints(tenant, "Jane Doe", null));
+        assertThat(result.incomplete()).isTrue();
+
+        JsonNode list = call(admin(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/mail/erasure-review"),
+                tenant, "TENANT_ADMIN").andExpect(status().isOk()));
+        assertThat(list).hasSize(3);
+        assertThat(list.get(0).get("reason").asText()).isEqualTo("name_only");
+        assertThat(list.get(0).has("fromAddress")).isTrue();
+        assertThat(list.get(0).has("receivedAt")).isTrue();
+        assertThat(call(admin(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/mail/erasure-review/count"),
+                tenant, "TENANT_ADMIN")).get("count").asInt()).isEqualTo(3);
+
+        // Recruiters cannot see or act; another firm gets 404.
+        admin(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/mail/erasure-review"), tenant, "RECRUITER")
+                .andExpect(status().isForbidden());
+        admin(post("/api/v1/mail/erasure-review/{id}/dismiss", a), tenant, "RECRUITER").andExpect(status().isForbidden());
+        admin(post("/api/v1/mail/erasure-review/{id}/delete", a), UUID.randomUUID(), "TENANT_ADMIN").andExpect(status().isNotFound());
+
+        assertThat(call(admin(post("/api/v1/mail/erasure-review/{id}/delete", a), tenant, "TENANT_ADMIN").andExpect(status().isOk()))
+                .get("count").asInt()).isEqualTo(2);
+        assertThat(count(a)).isZero();
+        mvc.perform(as(post("/api/v1/mail/erasure-review/{id}/redact", b), tenant).header("X-Jobocate-Roles", "TENANT_ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"text\":\"again\"}"))
+                .andExpect(status().isOk());
+        assertThat(body(b)).isEqualTo("[removed] [removed], about [removed]");
+        assertThat(flagged(b)).isFalse();
+        assertThat(call(admin(post("/api/v1/mail/erasure-review/{id}/redact", c), tenant, "SUPER_ADMIN").andExpect(status().isOk()))
+                .get("count").asInt()).isZero();
+        assertThat(body(c)).isNull();
+        admin(post("/api/v1/mail/erasure-review/{id}/dismiss", c), tenant, "TENANT_ADMIN").andExpect(status().isNotFound());
+        for (String[] audited : List.of(new String[] {"delete", a}, new String[] {"redact", b}, new String[] {"redact", c})) {
+            assertThat(db.queryForObject("SELECT count(*) FROM application_event_outbox WHERE event_type = ? AND aggregate_id = ?::uuid",
+                    Integer.class, "audit.mail.erasure_review." + audited[0], audited[1])).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void dismissClearsTheFlagAndKeepsTheMessage() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        String a = inbound(reply("decisions@reply." + domain, "Madonna called"));
+        Fingerprints leaked = new Fingerprints(KEY.kid(), KEY.words(tenant, List.of("madonna")), 1, null, null, true);
+        erasure.erase(tenant, UUID.randomUUID(), leaked);
+        assertThat(call(admin(post("/api/v1/mail/erasure-review/{id}/dismiss", a), tenant, "TENANT_ADMIN").andExpect(status().isOk()))
+                .get("count").asInt()).isZero();
+        assertThat(body(a)).isEqualTo("Madonna called");
+        assertThat(flagged(a)).isFalse();
+        assertThat(reason(a)).isNull();
     }
 }

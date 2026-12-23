@@ -24,30 +24,35 @@ import org.springframework.stereotype.Component;
 /**
  * IATS-273: finds mail that names an erased person, from the keyed fingerprints in
  * {@code candidate.erased} (JOBOCATE_ERASURE_KEY). The person's own threads are deleted before this
- * runs; what is left is scanned in pages of {@link #PAGE} rows. Conservative by design:
+ * runs; what is left is scanned in pages of {@link #PAGE} rows.
  *
  * <ul>
- *   <li>Only the person's own email address acts. Mail no submittal claimed that carries it is
- *       deleted; other mail that carries it is redacted ("[removed]") and flagged for a person to
- *       check, and so are that thread's subject and contact name. A pending send of a redacted
- *       message is cancelled and its stored bytes cleared.
- *   <li>A name alone (full, or first and last) never deletes or redacts: the message is flagged
- *       ({@code erasure_review}).
- *   <li>The firm's own addresses (its sending domain, reply host and recruiters' copy addresses) and
- *       its client contacts are never treated as the person's address.
- *   <li>If more than {@link #MAX_ACTIONS} messages would be deleted or redacted, none is: all are
- *       flagged for review instead, because that many matches more likely means a wrong match.
+ *   <li>The person's exact address always acts. Mail no submittal claimed that carries it is
+ *       deleted; other mail is redacted ("[removed]": the address and any strong name in that
+ *       message), with the thread's subject and contact name. Proposals read from it go, with their
+ *       outbox rows, and a pending send of it is cancelled and its stored bytes cleared.
+ *   <li>If more than {@link #MAX_DELETES} messages would be deleted, they are redacted instead and
+ *       flagged {@code bulk_delete}, because that many more likely means a wrong match.
+ *   <li>A strong name alone is redacted and flagged {@code name_only}; a weak (short or one-word)
+ *       name is flagged {@code weak_name}. A name never deletes.
+ *   <li>Addresses on the firm's verified domains and its client contacts' addresses are excluded:
+ *       a match on one is flagged {@code excluded_address} and logged, never silently ignored.
  * </ul>
  *
- * Addresses are found outwards from each '@' within fixed bounds (64 before, 255 after), trying a
- * bounded set of start and end points, so no input can make the scan slow.
+ * Flagged mail waits in the erasure review queue (MailErasureReview) for an admin. Addresses are
+ * found outwards from each '@' within fixed bounds (64 before, 255 after), trying a bounded set of
+ * start and end points, so no input can make the scan slow.
  */
 @Component
 public class MailErasureScanner {
 
     private static final Logger log = LoggerFactory.getLogger(MailErasureScanner.class);
     public static final int PAGE = 500;
-    public static final int MAX_ACTIONS = 5;
+    public static final int MAX_DELETES = 5;
+    public static final String NAME_ONLY = "name_only";
+    public static final String WEAK_NAME = "weak_name";
+    public static final String EXCLUDED_ADDRESS = "excluded_address";
+    public static final String BULK_DELETE = "bulk_delete";
     static final int MAX_LOCAL = 64;
     static final int MAX_DOMAIN = 255;
     static final int MAX_END_TRIMS = 8;
@@ -74,14 +79,23 @@ public class MailErasureScanner {
 
     record Span(int start, int end) {}
 
-    /** What one text says about the person: an address match, a name match, and what to redact. */
-    record Found(boolean email, boolean name, List<Span> redact) {}
+    /** Address and name spans one text holds for the person; {@code excluded}: an address match that is the firm's or a client's. */
+    record Found(List<Span> emails, boolean excluded, List<Span> strongNames, boolean weakName) {
+        boolean email() {
+            return !emails.isEmpty();
+        }
+
+        boolean name() {
+            return !strongNames.isEmpty() || weakName;
+        }
+    }
 
     private enum Kind { DELETE, REDACT, FLAG }
 
-    private record Plan(UUID id, Kind kind, UUID threadId, boolean outbound, MapSqlParameterSource values) {}
+    /** {@code redactNames}: strong names are redacted too. {@code reason}: why it is flagged, or null. */
+    private record Plan(UUID id, Kind kind, UUID threadId, boolean outbound, boolean email, String reason, Map<String, Object> row) {}
 
-    /** The firm's domains, and whether the erased person's address is one of the firm's or a client's. */
+    /** The firm's verified domains, and whether the erased person's address is one of the firm's or a client's. */
     record Excluded(List<String> domains, boolean personIsExcluded) {}
 
     public Outcome scan(UUID tenant, Fingerprints fp) {
@@ -93,7 +107,6 @@ public class MailErasureScanner {
         }
         Excluded ex = excluded(tenant, fp);
         List<Plan> plans = new ArrayList<>();
-        int acting = 0;
         boolean first = true;
         UUID after = new UUID(0, 0);
         while (true) {
@@ -108,25 +121,22 @@ public class MailErasureScanner {
             first = false;
             after = (UUID) rows.get(rows.size() - 1).get("id");
             for (Map<String, Object> r : rows) {
-                // Past the limit only ids are kept: everything will be flagged, nothing changed.
-                Plan p = plan(tenant, fp, ex, r, acting <= MAX_ACTIONS);
-                if (p == null) continue;
-                if (p.kind() != Kind.FLAG) acting++;
-                plans.add(p);
+                Plan p = plan(tenant, fp, ex, r);
+                if (p != null) plans.add(p);
             }
             if (rows.size() < PAGE) break;
         }
-        if (acting > MAX_ACTIONS) {
-            log.warn("erasure would delete or redact {} messages in tenant {}; all flagged for review instead", acting, tenant);
-            for (Plan p : plans) flag(tenant, p.id());
-            return new Outcome(0, 0, plans.size());
-        }
+        long deletes = plans.stream().filter(p -> p.kind() == Kind.DELETE).count();
+        boolean bulk = deletes > MAX_DELETES;
+        if (bulk) log.warn("erasure would delete {} messages in tenant {}; redacted and flagged for review instead", deletes, tenant);
         int deleted = 0;
         int redacted = 0;
         int flagged = 0;
         Set<UUID> threads = new LinkedHashSet<>();
         for (Plan p : plans) {
-            switch (p.kind()) {
+            Kind kind = p.kind() == Kind.DELETE && bulk ? Kind.REDACT : p.kind();
+            String reason = p.kind() == Kind.DELETE && bulk ? BULK_DELETE : p.reason();
+            switch (kind) {
                 case DELETE -> {
                     dropProposals(tenant, p.id());
                     jdbc.update("DELETE FROM mail_messages WHERE tenant_id = :t AND id = :id",
@@ -135,19 +145,14 @@ public class MailErasureScanner {
                 }
                 case REDACT -> {
                     dropProposals(tenant, p.id());
-                    jdbc.update(
-                            """
-                            UPDATE mail_messages SET from_address = :from_address, from_name = :from_name,
-                                   to_addresses = :to_addresses, subject = :subject, body_text = :body_text,
-                                   attachments = CAST(:att AS jsonb), proposal_span = NULL, erasure_review = true
-                             WHERE tenant_id = :t AND id = :id
-                            """, p.values());
+                    redactRow(tenant, fp, ex, p.row(), reason);
                     if (p.outbound()) cancelSend(tenant, p.id());
-                    if (p.threadId() != null) threads.add(p.threadId());
+                    if (p.email() && p.threadId() != null) threads.add(p.threadId());
                     redacted++;
+                    if (reason != null) flagged++;
                 }
                 case FLAG -> {
-                    flag(tenant, p.id());
+                    flag(tenant, p.id(), reason);
                     flagged++;
                 }
             }
@@ -156,41 +161,65 @@ public class MailErasureScanner {
         return new Outcome(deleted, redacted, flagged);
     }
 
-    private Plan plan(UUID tenant, Fingerprints fp, Excluded ex, Map<String, Object> r, boolean keepValues) {
+    /** First pass: what the whole message holds, across every field and attachment name. */
+    private Plan plan(UUID tenant, Fingerprints fp, Excluded ex, Map<String, Object> r) {
         UUID id = (UUID) r.get("id");
-        Map<String, String> text = new LinkedHashMap<>();
-        for (String k : FIELDS) text.put(k, (String) r.get(k));
-        List<Map<String, Object>> attachments = attachments((String) r.get("attachments"));
-        Map<String, Found> found = new LinkedHashMap<>();
-        text.forEach((k, v) -> found.put(k, find(tenant, v, fp, ex)));
-        List<Found> files = new ArrayList<>();
-        for (Map<String, Object> a : attachments) files.add(find(tenant, String.valueOf(a.getOrDefault("filename", "")), fp, ex));
-        List<Found> all = new ArrayList<>(found.values());
-        all.addAll(files);
+        List<Found> all = new ArrayList<>();
+        for (String k : FIELDS) all.add(find(tenant, (String) r.get(k), fp, ex));
+        for (Map<String, Object> a : attachments((String) r.get("attachments"))) {
+            all.add(find(tenant, String.valueOf(a.getOrDefault("filename", "")), fp, ex));
+        }
         boolean email = all.stream().anyMatch(Found::email);
-        boolean name = all.stream().anyMatch(Found::name);
-        if (!email && !name) return null;
+        boolean excludedMatch = all.stream().anyMatch(Found::excluded);
+        boolean strong = all.stream().anyMatch(f -> !f.strongNames().isEmpty());
+        boolean weak = all.stream().anyMatch(Found::weakName);
         UUID thread = (UUID) r.get("thread_id");
         boolean outbound = "OUTBOUND".equals(r.get("direction"));
-        if (!email) return new Plan(id, Kind.FLAG, thread, outbound, null);
-        boolean unmatched = r.get("submittal_id") == null && thread == null && !"CALL".equals(r.get("route"));
-        if (unmatched) return new Plan(id, Kind.DELETE, null, outbound, null);
-        if (!keepValues) return new Plan(id, Kind.REDACT, thread, outbound, null);
-        MapSqlParameterSource p = new MapSqlParameterSource("t", tenant).addValue("id", id);
-        for (Map.Entry<String, String> e : text.entrySet()) {
-            Found f = found.get(e.getKey());
-            String v = e.getValue();
-            if ("from_address".equals(e.getKey())) p.addValue(e.getKey(), f.email() ? null : v);
-            else p.addValue(e.getKey(), f.redact().isEmpty() ? v : redact(v, f.redact()));
+        if (excludedMatch) log.warn("erasure: an address that matched is the firm's or a client's in tenant {}; message {} flagged", tenant, id);
+        if (email) {
+            boolean unmatched = r.get("submittal_id") == null && thread == null && !"CALL".equals(r.get("route"));
+            String reason = excludedMatch ? EXCLUDED_ADDRESS : weak ? WEAK_NAME : null;
+            return new Plan(id, unmatched ? Kind.DELETE : Kind.REDACT, thread, outbound, true, reason, r);
         }
-        for (int i = 0; i < attachments.size(); i++) {
-            Found f = files.get(i);
-            if (!f.redact().isEmpty()) {
-                attachments.get(i).put("filename", redact(String.valueOf(attachments.get(i).get("filename")), f.redact()));
+        if (excludedMatch) return new Plan(id, Kind.FLAG, thread, outbound, false, EXCLUDED_ADDRESS, r);
+        if (strong) return new Plan(id, Kind.REDACT, thread, outbound, false, NAME_ONLY, r);
+        if (weak) return new Plan(id, Kind.FLAG, thread, outbound, false, WEAK_NAME, r);
+        return null;
+    }
+
+    /** Second pass: each field and file name redacted for the address and any strong name. */
+    private void redactRow(UUID tenant, Fingerprints fp, Excluded ex, Map<String, Object> r, String reason) {
+        MapSqlParameterSource p = new MapSqlParameterSource("t", tenant).addValue("id", r.get("id"));
+        for (String k : FIELDS) {
+            String v = (String) r.get(k);
+            Found f = find(tenant, v, fp, ex);
+            if ("from_address".equals(k)) {
+                p.addValue(k, f.email() ? null : v);
+            } else {
+                List<Span> spans = new ArrayList<>(f.emails());
+                spans.addAll(f.strongNames());
+                p.addValue(k, spans.isEmpty() ? v : redact(v, spans));
             }
         }
+        List<Map<String, Object>> attachments = attachments((String) r.get("attachments"));
+        for (Map<String, Object> a : attachments) {
+            String name = String.valueOf(a.getOrDefault("filename", ""));
+            Found f = find(tenant, name, fp, ex);
+            List<Span> spans = new ArrayList<>(f.emails());
+            spans.addAll(f.strongNames());
+            if (!spans.isEmpty()) a.put("filename", redact(name, spans));
+        }
         p.addValue("att", r.get("attachments") == null ? null : write(attachments));
-        return new Plan(id, Kind.REDACT, thread, outbound, p);
+        p.addValue("flag", reason != null).addValue("reason", reason);
+        jdbc.update(
+                """
+                UPDATE mail_messages SET from_address = :from_address, from_name = :from_name,
+                       to_addresses = :to_addresses, subject = :subject, body_text = :body_text,
+                       attachments = CAST(:att AS jsonb), proposal_span = NULL,
+                       erasure_review = erasure_review OR :flag,
+                       erasure_review_reason = CASE WHEN :flag THEN :reason ELSE erasure_review_reason END
+                 WHERE tenant_id = :t AND id = :id
+                """, p);
     }
 
     /** The thread's own subject and contact name, once one of its messages carried the person's address. */
@@ -201,12 +230,9 @@ public class MailErasureScanner {
         if (rows.isEmpty()) return;
         String subject = (String) rows.get(0).get("subject");
         String name = (String) rows.get(0).get("client_name");
-        Found s = find(tenant, subject, fp, ex, true);
-        Found n = find(tenant, name, fp, ex, true);
         jdbc.update("UPDATE mail_threads SET subject = :s, client_name = :n WHERE tenant_id = :t AND id = :id",
                 new MapSqlParameterSource("t", tenant).addValue("id", thread)
-                        .addValue("s", s.redact().isEmpty() ? subject : redact(subject, s.redact()))
-                        .addValue("n", n.redact().isEmpty() ? name : redact(name, n.redact())));
+                        .addValue("s", redactAll(tenant, subject, fp, ex)).addValue("n", redactAll(tenant, name, fp, ex)));
     }
 
     /** A redacted outbound message is never sent as it was: pending sends are cancelled, stored bytes cleared. */
@@ -220,9 +246,16 @@ public class MailErasureScanner {
                 """, new MapSqlParameterSource("t", tenant).addValue("m", mailId));
     }
 
-    private void flag(UUID tenant, UUID id) {
-        jdbc.update("UPDATE mail_messages SET erasure_review = true WHERE tenant_id = :t AND id = :id",
-                new MapSqlParameterSource("t", tenant).addValue("id", id));
+    private String redactAll(UUID tenant, String text, Fingerprints fp, Excluded ex) {
+        Found f = find(tenant, text, fp, ex);
+        List<Span> spans = new ArrayList<>(f.emails());
+        spans.addAll(f.strongNames());
+        return spans.isEmpty() ? text : redact(text, spans);
+    }
+
+    private void flag(UUID tenant, UUID id, String reason) {
+        jdbc.update("UPDATE mail_messages SET erasure_review = true, erasure_review_reason = :r WHERE tenant_id = :t AND id = :id",
+                new MapSqlParameterSource("t", tenant).addValue("id", id).addValue("r", reason));
     }
 
     /** The AI proposal read from this mail holds its text; it goes with its outbox rows. */
@@ -245,7 +278,8 @@ public class MailErasureScanner {
         MapSqlParameterSource t = new MapSqlParameterSource("t", tenant);
         List<String> domains = new ArrayList<>();
         for (Map<String, Object> d : jdbc.queryForList(
-                "SELECT domain, reply_subdomain FROM agency_mail_domains WHERE tenant_id = :t", t)) {
+                "SELECT domain, reply_subdomain FROM agency_mail_domains"
+                        + " WHERE tenant_id = :t AND (status = 'VERIFIED' OR verified_at IS NOT NULL)", t)) {
             domains.add((String) d.get("domain"));
             domains.add((String) d.get("reply_subdomain"));
         }
@@ -267,26 +301,21 @@ public class MailErasureScanner {
     }
 
     Found find(UUID tenant, String text, Fingerprints fp, Excluded ex) {
-        return find(tenant, text, fp, ex, false);
-    }
-
-    /** {@code nameRedactable}: names may be redacted here because an address already matched. */
-    Found find(UUID tenant, String text, Fingerprints fp, Excluded ex, boolean nameRedactable) {
-        if (text == null || text.isEmpty()) return new Found(false, false, List.of());
-        List<Span> emailSpans = new ArrayList<>();
-        if (fp.email() != null && !ex.personIsExcluded()) {
+        if (text == null || text.isEmpty()) return new Found(List.of(), false, List.of(), false);
+        List<Span> emails = new ArrayList<>();
+        boolean excluded = false;
+        if (fp.email() != null) {
             for (List<Span> variants : addressCandidates(text)) {
                 for (Span v : variants) {
                     String a = text.substring(v.start(), v.end());
-                    if (ex.domains().stream().anyMatch(d -> DomainNames.onDomain(a, d))) continue;
-                    if (fp.email().equals(fingerprinter.email(tenant, a))) {
-                        emailSpans.add(v);
-                        break;
-                    }
+                    if (!fp.email().equals(fingerprinter.email(tenant, a))) continue;
+                    if (ex.personIsExcluded() || ex.domains().stream().anyMatch(d -> DomainNames.onDomain(a, d))) excluded = true;
+                    else emails.add(v);
+                    break;
                 }
             }
         }
-        List<Span> nameSpans = new ArrayList<>();
+        List<Span> names = new ArrayList<>();
         if (fp.name() != null || fp.firstLast() != null) {
             List<NameFold.Token> tokens = NameFold.tokens(text);
             List<String> words = tokens.stream().map(NameFold.Token::word).toList();
@@ -294,23 +323,19 @@ public class MailErasureScanner {
             for (int i = 0; i < tokens.size(); i++) {
                 if (fp.name() != null && n > 0 && i + n <= tokens.size()
                         && fp.name().equals(fingerprinter.words(tenant, words.subList(i, i + n)))) {
-                    nameSpans.add(new Span(tokens.get(i).start(), tokens.get(i + n - 1).end()));
+                    names.add(new Span(tokens.get(i).start(), tokens.get(i + n - 1).end()));
                 }
                 if (fp.firstLast() != null) {
                     for (int j = i + 1; j <= Math.min(i + 1 + MAX_MIDDLE_NAMES, tokens.size() - 1); j++) {
                         if (fp.firstLast().equals(fingerprinter.firstLast(tenant, words.get(i), words.get(j)))) {
-                            nameSpans.add(new Span(tokens.get(i).start(), tokens.get(j).end()));
+                            names.add(new Span(tokens.get(i).start(), tokens.get(j).end()));
                         }
                     }
                 }
             }
         }
-        boolean email = !emailSpans.isEmpty();
-        // A name is redacted only next to an address match (here or on the thread), never a weak one.
         boolean strong = !fp.nameWeak() && fp.nameWords() >= 2;
-        List<Span> redact = new ArrayList<>(emailSpans);
-        if ((email || nameRedactable) && strong) redact.addAll(nameSpans);
-        return new Found(email, !nameSpans.isEmpty(), redact);
+        return new Found(emails, excluded, strong ? names : List.of(), !strong && !names.isEmpty());
     }
 
     /**

@@ -69,7 +69,12 @@ class MailErasureScannerTest {
         String text = "Ask jane.doe@x.org about Ja\u00ADne Doe";
         MailErasureScanner.Found found = scanner.find(t, text, fp, none);
         assertThat(found.email()).isTrue();
-        assertThat(MailErasureScanner.redact(text, found.redact())).isEqualTo("Ask [removed] about [removed]");
-        assertThat(scanner.find(t, "Ja\u00ADne Doe", fp, none).redact()).isEmpty();
+        List<MailErasureScanner.Span> spans = new java.util.ArrayList<>(found.emails());
+        spans.addAll(found.strongNames());
+        assertThat(MailErasureScanner.redact(text, spans)).isEqualTo("Ask [removed] about [removed]");
+        // A client's or firm's address that matches is reported as excluded, never as no match.
+        MailErasureScanner.Found excluded = scanner.find(t, text, fp, new MailErasureScanner.Excluded(List.of("x.org"), false));
+        assertThat(excluded.email()).isFalse();
+        assertThat(excluded.excluded()).isTrue();
     }
 }

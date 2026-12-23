@@ -28,7 +28,8 @@ public class CandidateErasureService {
         this.mail = mail;
     }
 
-    public record Result(int applicationsDeleted, int applicationsKeptForPlacement) {}
+    /** {@code incomplete}: mail that may name the person waits in the erasure review queue for an admin. */
+    public record Result(int applicationsDeleted, int applicationsKeptForPlacement, boolean incomplete) {}
 
     /**
      * IATS-273: keyed fingerprints of the person's folded name, first and last name, and email, from
@@ -167,9 +168,11 @@ public class CandidateErasureService {
 
         MailErasureScanner.Outcome scanned = mail.scan(tenantId, fingerprints == null ? Fingerprints.NONE : fingerprints);
 
+        boolean incomplete = scanned.flagged() > 0;
         log.info("candidate erased tenant={} candidate={} applicationsDeleted={} keptForPlacement={} mailDeleted={}"
-                        + " mailRedacted={} mailFlagged={}",
-                tenantId, candidateId, gone.size(), placed.size(), scanned.deleted(), scanned.redacted(), scanned.flagged());
-        return new Result(gone.size(), placed.size());
+                        + " mailRedacted={} mailFlagged={} incomplete={}",
+                tenantId, candidateId, gone.size(), placed.size(), scanned.deleted(), scanned.redacted(), scanned.flagged(),
+                incomplete);
+        return new Result(gone.size(), placed.size(), incomplete);
     }
 }

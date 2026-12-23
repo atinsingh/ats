@@ -88,6 +88,9 @@ public class SecurityConfig {
                                 .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
                                 .requestMatchers(HttpMethod.DELETE, "/api/v1/mail/domain")
                                 .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
+                                // IATS-273: the erasure review queue is the firm's admins' to work through.
+                                .requestMatchers("/api/v1/mail/erasure-review", "/api/v1/mail/erasure-review/**")
+                                .hasAnyRole(Role.TENANT_ADMIN.name(), Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/mail", "/api/v1/mail/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),
