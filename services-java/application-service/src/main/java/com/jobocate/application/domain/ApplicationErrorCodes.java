@@ -26,6 +26,8 @@ public final class ApplicationErrorCodes {
     public static final String GUEST_LINK_CLOSED = "GUEST_LINK_CLOSED";
     public static final String SHORTLIST_NOT_FOUND = "SHORTLIST_NOT_FOUND";
     public static final String SHORTLIST_CLOSED = "SHORTLIST_CLOSED";
+    /** IATS-271: job-service could not say how a client wants names shown; no link is made. */
+    public static final String CLIENT_SETTINGS_UNAVAILABLE = "CLIENT_SETTINGS_UNAVAILABLE";
     public static final String PLACEMENT_NOT_FOUND = "PLACEMENT_NOT_FOUND";
     public static final String PLACEMENT_DUPLICATE = "PLACEMENT_DUPLICATE";
     public static final String PLACEMENT_NOT_HIRED = "PLACEMENT_NOT_HIRED";

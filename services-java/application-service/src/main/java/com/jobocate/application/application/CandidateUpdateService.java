@@ -1,7 +1,9 @@
 package com.jobocate.application.application;
 
 import com.jobocate.application.application.AiArtifactService.RequestArtifactCommand;
+import com.jobocate.application.infrastructure.persistence.AiArtifactEntity;
 import com.jobocate.application.infrastructure.persistence.AiArtifactJpaRepository;
+import com.jobocate.application.infrastructure.persistence.AiArtifactStatus;
 import com.jobocate.application.infrastructure.persistence.AiArtifactKind;
 import com.jobocate.application.infrastructure.persistence.AiArtifactSubjectType;
 import com.jobocate.application.infrastructure.persistence.SubmittalEntity;
@@ -11,6 +13,7 @@ import com.jobocate.platform.tenant.TenantContext;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.IsoFields;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +85,46 @@ public class CandidateUpdateService {
             }
         }
         return new Result(drafted, already);
+    }
+
+    /** Drafts not yet approved, rejected or put away. */
+    private static final Set<AiArtifactStatus> PENDING =
+            EnumSet.of(AiArtifactStatus.DRAFT, AiArtifactStatus.READY_FOR_REVIEW, AiArtifactStatus.FAILED);
+
+    /**
+     * IATS-271: the client answered on their shortlist link, so the candidate should hear. Drafts one
+     * update for a person to review, never sends. Per submittal and answer: the same answer again
+     * changes nothing, and a changed answer (inside the 30-minute window) puts away the draft the
+     * earlier one made, so only one waits. {@code stage} null (a question) only puts drafts away.
+     */
+    @Transactional
+    public void afterClientAnswer(SubmittalEntity s, String stage, UUID actorUserId) {
+        UUID tenant = TenantContext.requireTenant();
+        String prefix = "candidate-update:" + s.getId() + ":answer:";
+        List<AiArtifactEntity> earlier = artifacts.findByTenantIdAndKindAndIdempotencyKeyStartingWith(
+                tenant, AiArtifactKind.CANDIDATE_UPDATE, prefix);
+        AiArtifactEntity latest = earlier.stream()
+                .filter(a -> a.getStatus() != AiArtifactStatus.ARCHIVED && a.getStatus() != AiArtifactStatus.REJECTED)
+                .max(Comparator.comparing(AiArtifactEntity::getCreatedAt)).orElse(null);
+        if (stage != null && latest != null && stage.equals(String.valueOf(latest.getInputs().get("stage")))) return;
+        for (AiArtifactEntity a : earlier) {
+            if (PENDING.contains(a.getStatus())) ai.archive(a.getId(), actorUserId, null);
+        }
+        if (stage == null) return;
+        ai.request(new RequestArtifactCommand(
+                AiArtifactKind.CANDIDATE_UPDATE,
+                AiArtifactSubjectType.APPLICATION,
+                s.getApplicationId(),
+                s.getApplicationId(),
+                s.getJobId(),
+                null,
+                "candidate-update-v1",
+                null,
+                Map.of("stage", stage, "submittal_id", s.getId().toString(), "trigger", "client_answer"),
+                true,
+                prefix + earlier.size() + ":" + stage,
+                actorUserId,
+                null));
     }
 
     /** Words the candidate can read; never the client's own note. */

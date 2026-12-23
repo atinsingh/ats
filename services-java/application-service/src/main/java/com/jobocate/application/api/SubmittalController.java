@@ -143,7 +143,9 @@ public class SubmittalController {
             Instant lastClientActivityAt,
             String latestNote,
             PassReason passReason,
-            Instant createdAt) {
+            Instant createdAt,
+            /** IATS-271: the times the client offered with an interview answer on their link. */
+            String clientAvailability) {
         static SubmittalResponse from(SubmittalEntity s) {
             BigDecimal margin = SubmittalService.margin(s.getBillRate(), s.getPayRate());
             return new SubmittalResponse(
@@ -164,7 +166,8 @@ public class SubmittalController {
                     s.getLastClientActivityAt(),
                     s.getLatestNote(),
                     s.getPassReason(),
-                    s.getCreatedAt());
+                    s.getCreatedAt(),
+                    s.getClientAvailability());
         }
     }
 }

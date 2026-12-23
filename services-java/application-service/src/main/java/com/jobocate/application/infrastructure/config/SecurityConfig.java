@@ -83,6 +83,13 @@ public class SecurityConfig {
                                         Role.RECRUITER.name(),
                                         Role.TENANT_ADMIN.name(),
                                         Role.SUPER_ADMIN.name())
+                                // IATS-271: how quickly a client answers its shortlist links.
+                                .requestMatchers(HttpMethod.GET, "/api/v1/clients/*/responsiveness")
+                                .hasAnyRole(
+                                        Role.RECRUITER.name(),
+                                        Role.HIRING_MANAGER.name(),
+                                        Role.TENANT_ADMIN.name(),
+                                        Role.SUPER_ADMIN.name())
                                 .requestMatchers("/api/v1/submittals", "/api/v1/submittals/**")
                                 .hasAnyRole(
                                         Role.RECRUITER.name(),

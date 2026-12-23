@@ -141,6 +141,35 @@ public class NextStepService {
                 "UPDATE next_steps SET owner_user_id = :to WHERE tenant_id = :t AND owner_user_id = :from AND done_at IS NULL", q);
     }
 
+    /**
+     * IATS-271: the client asked to interview through their shortlist link, so the submittal's owner
+     * gets "Book the interview". One per submittal: the same answer again only refreshes the text of
+     * a step not done yet. Runs under the link's tenant, set by the caller from the link row.
+     */
+    @Transactional
+    public void fromClientInterview(UUID submittalId, UUID candidateId, UUID ownerUserId, String body, LocalDate dueOn) {
+        jdbc.update(
+                """
+                INSERT INTO next_steps (id, tenant_id, subject_type, subject_id, body, due_on, owner_user_id, created_by, source_key)
+                VALUES (:id, :t, 'CANDIDATE', :subject, :body, :due, :owner, :owner, :key)
+                ON CONFLICT (tenant_id, source_key) WHERE source_key IS NOT NULL
+                DO UPDATE SET body = EXCLUDED.body WHERE next_steps.done_at IS NULL
+                """,
+                p().addValue("id", UUID.randomUUID()).addValue("subject", candidateId).addValue("body", body)
+                        .addValue("due", dueOn).addValue("owner", ownerUserId).addValue("key", interviewKey(submittalId)));
+    }
+
+    /** The client changed their answer from Interview: the booking step goes, unless someone finished it. */
+    @Transactional
+    public void dropClientInterview(UUID submittalId) {
+        jdbc.update("DELETE FROM next_steps WHERE tenant_id = :t AND source_key = :key AND done_at IS NULL",
+                p().addValue("key", interviewKey(submittalId)));
+    }
+
+    private static String interviewKey(UUID submittalId) {
+        return "shortlist-interview:" + submittalId;
+    }
+
     private NextStep get(UUID id) {
         return jdbc.query(SELECT + " AND n.id = :id", p().addValue("id", id), NextStepService::row).stream()
                 .findFirst().orElseThrow(NextStepService::notFound);

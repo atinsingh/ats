@@ -27,7 +27,9 @@ public class InternalShortlistController {
 
     public record TokenRequest(String token) {}
 
-    public record RespondRequest(String token, UUID submittalId, Decision decision, PassReason reason, String note) {}
+    /** {@code availability}: the client's interview times, only with INTERVIEW (IATS-271). */
+    public record RespondRequest(
+            String token, UUID submittalId, Decision decision, PassReason reason, String note, String availability) {}
 
     @PostMapping("/lookup")
     public ClientView lookup(@RequestBody TokenRequest body) {
@@ -36,6 +38,7 @@ public class InternalShortlistController {
 
     @PostMapping("/respond")
     public ClientView respond(@RequestBody RespondRequest body) {
-        return service.respond(body.token(), body.submittalId(), body.decision(), body.reason(), body.note());
+        return service.respond(
+                body.token(), body.submittalId(), body.decision(), body.reason(), body.note(), body.availability());
     }
 }

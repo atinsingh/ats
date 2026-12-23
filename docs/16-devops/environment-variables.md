@@ -27,6 +27,7 @@
 | `JOBOCATE_JWT_SECRET` | Shared HS256 secret for demo JWT issuance and validation across Java services. Once a sign-in provider (`JOBOCATE_OIDC_ISSUER`) is set, HS256 tokens are refused everywhere except `JOBOCATE_ENVIRONMENT=local` (IATS-231). Tokens without an expiry are always refused. |
 | `JOBOCATE_ALLOW_HEADER_TENANT` | Defaults to `false` (IATS-231). `make java` sets it to `true` with `JOBOCATE_ENVIRONMENT=local`; never set it in a shared or hosted environment |
 | `APPLICATION_SERVICE_INTERNAL_URL` | candidate-service only: where it asks application-service for a person's pipeline data, used by access exports and the retention purge (IATS-232). Unset means exports stay open as "not collected" and nobody is purged |
+| `JOB_SERVICE_INTERNAL_URL` | application-service only: where it asks job-service how a client wants candidates' names shown before it makes a shortlist link (IATS-271). Unset or unreachable means no shortlist link can be made (fails closed) |
 | `INGEST_TOKEN` | resume-ingestion-service only: required bearer token for its internal endpoints. Unset means the service answers 503 (IATS-231) |
 
 ## Frontend (Next.js)

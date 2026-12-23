@@ -110,8 +110,8 @@ class ShortlistControllerTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.status").value("INTERVIEW"))
                 .andExpect(jsonPath("$.latestNote").value(org.hamcrest.Matchers.containsString("Tuesday works")));
 
-        // Four days without an answer while Sam still waits: the recruiter sees it has gone quiet.
-        db.update("UPDATE client_shortlist_links SET last_response_at = now() - interval '4 days' WHERE id = ?::uuid", linkId);
+        // IATS-271: past the reply-by date while Sam still waits: the recruiter sees it has gone quiet.
+        db.update("UPDATE client_shortlist_links SET reply_by = now() - interval '1 day' WHERE id = ?::uuid", linkId);
         mvc.perform(as(get("/api/v1/submittals/shortlists").param("jobId", job.toString()), t))
                 .andExpect(jsonPath("$[0].waiting").value(1))
                 .andExpect(jsonPath("$[0].quiet").value(true));

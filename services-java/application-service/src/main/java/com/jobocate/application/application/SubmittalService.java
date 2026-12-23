@@ -264,9 +264,9 @@ public class SubmittalService {
      */
     @Transactional
     SubmittalEntity recordLinkAnswer(
-            UUID id, UUID linkId, SubmittalStatus next, PassReason reason, String note) {
+            UUID id, UUID linkId, SubmittalStatus next, PassReason reason, String note, String availability) {
         SubmittalEntity s = load(id);
-        s.recordLinkAnswer(linkId, next, reason, note, Instant.now());
+        s.recordLinkAnswer(linkId, next, reason, note, Instant.now(), availability);
         s.setUpdatedByUserId(null);
         changed(s);
         return s;

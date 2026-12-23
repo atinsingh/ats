@@ -1,6 +1,7 @@
 package com.jobocate.application;
 
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -21,6 +22,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
             "jobocate.candidate-updates.schedule-enabled=false",
             "jobocate.security.allow-dev-tenant-header=true"
         })
+@Import(TestClientSettings.class)
 public abstract class IntegrationTestBase {
 
     // One container for the whole test run. Spring caches the context across test classes, so a

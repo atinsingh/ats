@@ -101,6 +101,10 @@ public class SubmittalEntity extends AuditableEntity {
     @Column(name = "answered_by_link_id")
     private UUID answeredByLinkId;
 
+    /** IATS-271: the times the client offered when they asked to interview. Kept only while it is an interview. */
+    @Column(name = "client_availability")
+    private String clientAvailability;
+
     protected SubmittalEntity() {}
 
     public SubmittalEntity(
@@ -123,6 +127,7 @@ public class SubmittalEntity extends AuditableEntity {
 
     public void recordClientUpdate(SubmittalStatus next, PassReason reason, String note, Instant at) {
         if (next != null) {
+            if (next != SubmittalStatus.INTERVIEW) this.clientAvailability = null;
             this.status = next;
             this.passReason = next != SubmittalStatus.CLIENT_PASSED ? null
                     : reason == null ? PassReason.NOT_SAID : reason;
@@ -133,9 +138,11 @@ public class SubmittalEntity extends AuditableEntity {
     }
 
     /** The client answered through a shortlist link. */
-    public void recordLinkAnswer(UUID linkId, SubmittalStatus next, PassReason reason, String note, Instant at) {
+    public void recordLinkAnswer(
+            UUID linkId, SubmittalStatus next, PassReason reason, String note, Instant at, String availability) {
         recordClientUpdate(next, reason, note, at);
         this.answeredByLinkId = linkId;
+        this.clientAvailability = next == SubmittalStatus.INTERVIEW ? availability : null;
     }
 
     /** What the firm learned later about a pass. */
@@ -147,6 +154,7 @@ public class SubmittalEntity extends AuditableEntity {
 
     public void withdraw(String reason) {
         this.status = SubmittalStatus.WITHDRAWN;
+        this.clientAvailability = null;
         this.latestNote = reason != null ? reason : "Withdrawn";
         this.answeredByLinkId = null;
     }
@@ -172,4 +180,5 @@ public class SubmittalEntity extends AuditableEntity {
     public Instant getLastClientActivityAt() { return lastClientActivityAt; }
     public String getLatestNote() { return latestNote; }
     public PassReason getPassReason() { return passReason; }
+    public String getClientAvailability() { return clientAvailability; }
 }

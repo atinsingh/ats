@@ -12,6 +12,10 @@ public interface AiArtifactJpaRepository extends JpaRepository<AiArtifactEntity,
 
     Optional<AiArtifactEntity> findByTenantIdAndIdempotencyKey(UUID tenantId, String idempotencyKey);
 
+    /** IATS-271: the candidate updates drafted from one submittal's client answers. */
+    List<AiArtifactEntity> findByTenantIdAndKindAndIdempotencyKeyStartingWith(
+            UUID tenantId, AiArtifactKind kind, String prefix);
+
     List<AiArtifactEntity> findByTenantIdAndSubjectEntityTypeAndSubjectEntityIdOrderByCreatedAtDesc(
             UUID tenantId, AiArtifactSubjectType subjectType, UUID subjectId, Pageable page);
 

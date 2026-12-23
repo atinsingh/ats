@@ -52,6 +52,13 @@ public class ShortlistController {
         return service.list(jobId);
     }
 
+    /** The recruiter opened a reminder in their own mail app. Records when; sends nothing. */
+    @PostMapping("/{id}/reminded")
+    public ResponseEntity<Void> reminded(@PathVariable("id") UUID id) {
+        service.reminded(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/revoke")
     public ResponseEntity<Void> revoke(@PathVariable("id") UUID id) {
         service.revoke(id);
