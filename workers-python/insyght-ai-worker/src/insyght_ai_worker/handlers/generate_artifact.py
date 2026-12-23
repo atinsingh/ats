@@ -32,6 +32,23 @@ class InputsGone(Exception):
     """The artifact is gone or no longer pending: skip it, with no failure callback."""
 
 
+#: Only these canonical errors mean "nothing left to do". Any other 404/409 (a missing route, a proxy
+#: page, another code) is a real failure and goes through the failure callback.
+_GONE_CODES = {404: "AI_ARTIFACT_NOT_FOUND", 409: "AI_ARTIFACT_NOT_PENDING"}
+
+
+def _gone(status: int, content: bytes) -> bool:
+    expected = _GONE_CODES.get(status)
+    if expected is None:
+        return False
+    try:
+        body = orjson.loads(content)
+    except orjson.JSONDecodeError:
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    return isinstance(error, dict) and error.get("code") == expected
+
+
 def http_fetcher(base_url: str, token: str) -> FetchFn:
     def fetch(path: str, tenant_id: str) -> dict[str, Any] | None:
         import httpx
@@ -42,7 +59,7 @@ def http_fetcher(base_url: str, token: str) -> FetchFn:
             timeout=30.0,
             follow_redirects=False,
         )
-        if res.status_code in (404, 409):
+        if _gone(res.status_code, res.content):
             return None
         if res.status_code >= 300:
             # Never the response body: it may hold the email.

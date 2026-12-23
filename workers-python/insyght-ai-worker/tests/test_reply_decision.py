@@ -213,7 +213,7 @@ def test_a_fetch_error_reports_failure():
     assert posted == [("/internal/v1/ai-artifacts/a1/failure", {"reason": "inputs fetch failed: 500"})]
 
 
-def test_http_fetcher_sends_token_and_tenant_and_maps_404_409(monkeypatch):
+def _fetcher_answering(monkeypatch, status: int, content: bytes):
     import httpx
 
     from insyght_ai_worker.handlers.generate_artifact import http_fetcher
@@ -222,15 +222,58 @@ def test_http_fetcher_sends_token_and_tenant_and_maps_404_409(monkeypatch):
 
     def fake_get(url, headers, timeout, follow_redirects):
         calls.append((url, headers, follow_redirects))
-        code = 404 if url.endswith("/gone/inputs") else 409 if url.endswith("/done/inputs") else 200
-        return httpx.Response(code, content=b'{"inputs": {"body": "x"}}')
+        return httpx.Response(status, content=content)
 
     monkeypatch.setattr(httpx, "get", fake_get)
-    fetch = http_fetcher("http://app/", "tok")
+    return http_fetcher("http://app/", "tok"), calls
+
+
+def test_http_fetcher_sends_token_and_tenant_without_redirects(monkeypatch):
+    fetch, calls = _fetcher_answering(monkeypatch, 200, b'{"inputs": {"body": "x"}}')
     assert fetch("/internal/v1/ai-artifacts/a1/inputs", "t1") == {"inputs": {"body": "x"}}
-    assert fetch("/internal/v1/ai-artifacts/gone/inputs", "t1") is None
-    assert fetch("/internal/v1/ai-artifacts/done/inputs", "t1") is None
-    url, headers, redirects = calls[0]
-    assert url == "http://app/internal/v1/ai-artifacts/a1/inputs"
-    assert headers == {"Authorization": "Bearer tok", "X-Jobocate-Tenant-Id": "t1"}
-    assert redirects is False
+    assert calls == [
+        (
+            "http://app/internal/v1/ai-artifacts/a1/inputs",
+            {"Authorization": "Bearer tok", "X-Jobocate-Tenant-Id": "t1"},
+            False,
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "content"),
+    [
+        (404, b'{"error":{"code":"AI_ARTIFACT_NOT_FOUND","message":"AI artifact not found"}}'),
+        (409, b'{"error":{"code":"AI_ARTIFACT_NOT_PENDING"}}'),
+    ],
+)
+def test_only_the_canonical_gone_errors_skip(monkeypatch, status, content):
+    fetch, _ = _fetcher_answering(monkeypatch, status, content)
+    assert fetch("/internal/v1/ai-artifacts/a1/inputs", "t1") is None
+
+
+@pytest.mark.parametrize(
+    ("status", "content"),
+    [
+        (404, b""),
+        (404, b"<html>Not Found</html>"),
+        (404, b'{"error":{"code":"ROUTE_NOT_FOUND"}}'),
+        (404, b'{"error":{"code":"AI_ARTIFACT_NOT_PENDING"}}'),
+        (409, b'{"error":{"code":"AI_ARTIFACT_NOT_FOUND"}}'),
+        (409, b'{"code":"AI_ARTIFACT_NOT_PENDING"}'),
+        (409, b'["AI_ARTIFACT_NOT_PENDING"]'),
+        (500, b'{"error":{"code":"AI_ARTIFACT_NOT_FOUND"}}'),
+    ],
+)
+def test_any_other_error_raises_without_the_body(monkeypatch, status, content):
+    fetch, _ = _fetcher_answering(monkeypatch, status, content + b" secret-body-marker")
+    with pytest.raises(RuntimeError) as err:
+        fetch("/internal/v1/ai-artifacts/a1/inputs", "t1")
+    assert str(err.value) == f"inputs fetch failed: {status}"
+
+
+def test_an_unexpected_404_goes_through_the_failure_callback(monkeypatch):
+    fetch, _ = _fetcher_answering(monkeypatch, 404, b"<html>Not Found</html>")
+    posted = []
+    process_event(_event(), StubGateway(), lambda p, t, b: posted.append((p, b)), fetch)
+    assert posted == [("/internal/v1/ai-artifacts/a1/failure", {"reason": "inputs fetch failed: 404"})]
