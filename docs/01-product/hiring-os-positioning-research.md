@@ -13,6 +13,8 @@
 > X/Twitter and LinkedIn posts were mostly unreachable. **[unverified]** marks claims that no run
 > could confirm. The positioning options are judgements, not findings.
 
+> **Superseded in part (2026-12-23).** A three-member council (Claude, Grok, Codex) stress-tested §8 over seven rounds and agreed on a revised bet. **[`hiring-os-agreed-plan.md`](./hiring-os-agreed-plan.md)** replaces the §8 recommendation and §9 gates. The full record is in [`research/2026-12/council/`](./research/2026-12/council/).
+
 ## 1. Bottom line
 
 1. **Recruiters already run a hiring OS: a shadow stack.** The ATS is the system of record. The
