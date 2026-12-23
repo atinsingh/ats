@@ -47,6 +47,15 @@ export default function SettingsPage() {
           Send submittals from Insyght on your own domain, and have client replies land in Insyght.
         </span>
       </Link>
+      <Link
+        href="/recruiter/settings/erasure-review"
+        className="mb-4 block rounded-xl bg-card p-4 text-sm shadow-card hover:bg-muted"
+      >
+        <span className="font-semibold">Mail to check after an erasure</span>
+        <span className="block text-muted-foreground">
+          Administrators: messages that may still name someone who asked to be erased.
+        </span>
+      </Link>
       <SettingsBoard
         connections={representativeConnections(ago)}
         policy={representativePolicy()}

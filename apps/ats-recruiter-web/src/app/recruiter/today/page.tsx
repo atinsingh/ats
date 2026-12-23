@@ -58,6 +58,8 @@ import {
   submittalStats,
 } from '../../../lib/submittals/submittals';
 import { representativeSubmittals } from '../../../lib/submittals/representative';
+import { loadErasureCount } from '../../../lib/mail/erasure-live';
+import { erasureLine } from '../../../lib/mail/erasure-review';
 import { loadWaiting } from '../../../lib/mail/waiting-live';
 import { canChase, waitingCount, waitingLine, withWaiting } from '../../../lib/submittals/chase';
 
@@ -136,6 +138,7 @@ export default async function CommandCenterPage() {
     steps,
     handover,
     liveWaiting,
+    erasureCount,
   ] = await Promise.all([
     loadLiveProposals(cfg),
     loadAgenda(cfg),
@@ -145,6 +148,7 @@ export default async function CommandCenterPage() {
     loadMySteps(cfg, today),
     loadHandover(cfg, false),
     loadWaiting(cfg),
+    loadErasureCount(cfg),
   ]);
   const days = businessDays(now, FIRM_TIME_ZONE, 5);
   const toIso = (day: string, time: string) => zonedToIso(day, time, FIRM_TIME_ZONE);
@@ -195,9 +199,14 @@ export default async function CommandCenterPage() {
   // live, a made-up "disconnected" alarm would read as real, so samples only show in demo mode.
   const allSample = !liveProposals && !liveAgenda && !liveSubmittals && !livePlacements;
   const line = waitingLine(mailReplies);
-  const mailAttention: Attention[] = line
-    ? [{ id: 'mail-replies', tone: 'warning', ...line, sample: false }]
-    : [];
+  // Live only and administrators only: null on 403, 404 or errors shows nothing.
+  const erasure = erasureLine(erasureCount);
+  const mailAttention: Attention[] = [
+    ...(line ? [{ id: 'mail-replies', tone: 'warning' as const, ...line, sample: false }] : []),
+    ...(erasure
+      ? [{ id: 'erasure-review', tone: 'warning' as const, ...erasure, sample: false }]
+      : []),
+  ];
   const replies = repliesWaiting(submittals).map(
     (s): Attention => ({
       id: `reply-${s.id}`,

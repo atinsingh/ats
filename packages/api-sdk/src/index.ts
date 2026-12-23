@@ -398,6 +398,20 @@ export type SubmittalMailPreview = {
    */
   approvalToken: string;
 };
+/**
+ * IATS-273: mail that may still name an erased person, where the match was not sure enough to
+ * delete on its own. Firm administrators only.
+ */
+export type ErasureReviewItem = {
+  id: string;
+  route: InboundRoute;
+  fromAddress: string | null;
+  subject: string | null;
+  bodyText: string | null;
+  receivedAt: string;
+  reason: 'name_only' | 'weak_name' | 'excluded_address' | 'bulk_delete';
+};
+
 /** Replies and calls waiting on the firm, and the submittals they hold (no chase for those). */
 export type MailWaiting = { repliesWaiting: number; submittalIds: string[] };
 export type SubmittalMailSent = { threadId: string; messageId: string; sentAt: string };
@@ -1513,6 +1527,16 @@ export function createJobocateClient(options: JobocateClientOptions) {
       sender: () => request<MailSender>(`/api/v1/mail/sender`),
       saveSender: (input: MailSenderInput) =>
         request<MailSender>(`/api/v1/mail/sender`, { method: 'PUT', body: JSON.stringify(input) }),
+      /** Firm administrators only (403 otherwise). Oldest first is up to the caller. */
+      erasureReview: {
+        list: () => request<ErasureReviewItem[]>(`/api/v1/mail/erasure-review`),
+        count: () => request<{ count: number }>(`/api/v1/mail/erasure-review/count`),
+        act: (id: string, action: 'delete' | 'redact' | 'dismiss') =>
+          request<{ remaining: number }>(
+            `/api/v1/mail/erasure-review/${encodeURIComponent(id)}/${action}`,
+            { method: 'POST' },
+          ),
+      },
       /** 404 or 503 when mail is not set up. */
       waiting: () => request<MailWaiting>(`/api/v1/mail/waiting`),
       inbound: (open = true) => request<InboundMail[]>(`/api/v1/mail/inbound?open=${open}`),

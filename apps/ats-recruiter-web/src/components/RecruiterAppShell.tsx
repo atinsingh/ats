@@ -161,6 +161,14 @@ const COMMANDS: CommandItem[] = [
     keywords: ['dkim', 'spf', 'dmarc', 'dns', 'domain', 'sending', 'reply address'],
   },
   {
+    id: 'erasure-review',
+    label: 'Mail to check after an erasure',
+    href: '/recruiter/settings/erasure-review',
+    icon: 'check',
+    group: 'Go to',
+    keywords: ['erasure', 'erase', 'gdpr', 'right to be forgotten', 'redact', 'privacy', 'mail'],
+  },
+  {
     id: 'new-job',
     label: 'New job',
     href: '/recruiter/jobs/new',

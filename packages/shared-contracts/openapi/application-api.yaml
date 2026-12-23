@@ -436,6 +436,47 @@ paths:
             application/json:
               schema: { type: object, required: [messageId, sentAt], properties: { messageId: { type: string }, sentAt: { type: string, format: date-time } } }
         '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/erasure-review:
+    get:
+      summary: Mail that may still name an erased person, matched too weakly to delete on its own (TENANT_ADMIN, SUPER_ADMIN)
+      operationId: listErasureReview
+      responses:
+        '200': { description: Rows to check., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ErasureReviewItem' } } } } }
+        '403': { $ref: './_common.yaml#/components/responses/Forbidden' }
+  /api/v1/mail/erasure-review/count:
+    get:
+      summary: How many messages are waiting for erasure review (firm administrators)
+      operationId: countErasureReview
+      responses:
+        '200': { description: Count., content: { application/json: { schema: { type: object, required: [count], properties: { count: { type: integer, minimum: 0 } } } } } }
+        '403': { $ref: './_common.yaml#/components/responses/Forbidden' }
+  /api/v1/mail/erasure-review/{id}/delete:
+    post:
+      summary: Delete the message and its text for good (firm administrators)
+      operationId: erasureReviewDelete
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Done., content: { application/json: { schema: { $ref: '#/components/schemas/ErasureReviewRemaining' } } } }
+        '403': { $ref: './_common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/erasure-review/{id}/redact:
+    post:
+      summary: Remove the message text and keep only that it existed (firm administrators)
+      operationId: erasureReviewRedact
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Done., content: { application/json: { schema: { $ref: '#/components/schemas/ErasureReviewRemaining' } } } }
+        '403': { $ref: './_common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
+  /api/v1/mail/erasure-review/{id}/dismiss:
+    post:
+      summary: 'Keep the message, as it does not name the erased person (firm administrators)'
+      operationId: erasureReviewDismiss
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Done., content: { application/json: { schema: { $ref: '#/components/schemas/ErasureReviewRemaining' } } } }
+        '403': { $ref: './_common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './_common.yaml#/components/responses/NotFound' }
   /api/v1/mail/waiting:
     get:
       summary: Open replies and calls waiting on the firm, and the submittals they hold from any chase
@@ -826,3 +867,22 @@ components:
           properties: { spf: { type: string }, dkim: { type: string }, dkimDomain: { type: ['string', 'null'] }, dmarc: { type: string } }
         remoteIp: { type: ['string', 'null'] }
         helo: { type: ['string', 'null'] }
+    ErasureReviewItem:
+      type: object
+      required: [id, route, receivedAt, reason]
+      properties:
+        id: { type: string, format: uuid }
+        route: { type: string, enum: [THREAD, SENDER, FORWARDING, REVIEW, CALL] }
+        fromAddress: { type: ['string', 'null'] }
+        subject: { type: ['string', 'null'] }
+        bodyText: { type: ['string', 'null'] }
+        receivedAt: { type: string, format: date-time }
+        reason:
+          type: string
+          enum: [name_only, weak_name, excluded_address, bulk_delete]
+          description: 'name_only: named by name only; weak_name: short or single-word name; excluded_address: an erased address on the firm''s own domain or a client contact; bulk_delete: many matched, redacted until confirmed.'
+    ErasureReviewRemaining:
+      type: object
+      required: [remaining]
+      properties:
+        remaining: { type: integer, minimum: 0 }
