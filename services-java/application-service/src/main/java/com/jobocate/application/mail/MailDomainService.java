@@ -126,22 +126,39 @@ public class MailDomainService {
         return row(TenantContext.requireTenant()).map(this::view);
     }
 
-    /** What one DNS check found. {@code errored}: a lookup failed, so nothing definitive was learned. */
-    record Checked(boolean mx, boolean spf, boolean dkim, boolean dmarc, boolean errored) {
+    /**
+     * What one DNS check found, per record. A record whose lookup failed is unknown, not wrong. The
+     * check is a definitive failure as soon as one record that was looked up is missing or wrong; it
+     * is inconclusive only when every record that is not ok errored.
+     */
+    record Checked(boolean mx, boolean spf, boolean dkim, boolean dmarc, boolean mxErr, boolean spfErr, boolean dkimErr,
+                   boolean dmarcErr) {
         boolean ok() {
-            return mx && spf && dkim && dmarc && !errored;
+            return mx && spf && dkim && dmarc;
+        }
+
+        boolean errored() {
+            return mxErr || spfErr || dkimErr || dmarcErr;
+        }
+
+        boolean definitiveFailure() {
+            return (!mx && !mxErr) || (!spf && !spfErr) || (!dkim && !dkimErr) || (!dmarc && !dmarcErr);
+        }
+
+        boolean inconclusive() {
+            return !ok() && !definitiveFailure();
         }
     }
 
     private Checked lookup(Row r) {
-        boolean[] errored = {false};
-        boolean mx = check(() -> dns.mx(r.replyHost()).contains(settings.inboundHost()), errored);
-        boolean spf = check(() -> dns.txt(r.replyHost()).stream().anyMatch(t -> spfHas(t, settings.spfMechanism())), errored);
+        boolean[] e = new boolean[4];
+        boolean mx = check(() -> dns.mx(r.replyHost()).contains(settings.inboundHost()), e, 0);
+        boolean spf = check(() -> dns.txt(r.replyHost()).stream().anyMatch(t -> spfHas(t, settings.spfMechanism())), e, 1);
         boolean dkim = check(() -> dns.txt(r.selector() + "._domainkey." + r.domain()).stream()
-                .anyMatch(t -> dkimHas(t, r.publicKey())), errored);
+                .anyMatch(t -> dkimHas(t, r.publicKey())), e, 2);
         boolean dmarc = check(() -> dns.txt("_dmarc." + r.domain()).stream()
-                .anyMatch(t -> t.strip().regionMatches(true, 0, "v=DMARC1", 0, 8)), errored);
-        return new Checked(mx, spf, dkim, dmarc, errored[0]);
+                .anyMatch(t -> t.strip().regionMatches(true, 0, "v=DMARC1", 0, 8)), e, 3);
+        return new Checked(mx, spf, dkim, dmarc, e[0], e[1], e[2], e[3]);
     }
 
     private Row locked(UUID tenant) {
@@ -161,10 +178,11 @@ public class MailDomainService {
         Row r = locked(tenant);
         Checked c = lookup(r);
         boolean wasVerified = "VERIFIED".equals(r.status());
-        String status = c.ok() ? "VERIFIED" : (c.errored() && wasVerified) ? "VERIFIED" : "FAILED";
+        String status = c.ok() ? "VERIFIED" : (c.inconclusive() && wasVerified) ? "VERIFIED" : "FAILED";
         save(r, tenant, c, status, wasVerified && "FAILED".equals(status));
         audit.record(tenant, c.ok() ? "mail_domain.verified" : "mail_domain.check_failed", "mail_domain", r.id(),
-                Map.of("mx", c.mx(), "spf", c.spf(), "dkim", c.dkim(), "dmarc", c.dmarc(), "lookupFailed", c.errored()));
+                Map.of("mx", c.mx(), "spf", c.spf(), "dkim", c.dkim(), "dmarc", c.dmarc(), "lookupFailed", c.errored(),
+                        "definitive", c.definitiveFailure()));
         return view(row(tenant).orElseThrow());
     }
 
@@ -178,8 +196,17 @@ public class MailDomainService {
         Row r = locked(tenant);
         Checked c = lookup(r);
         MapSqlParameterSource p = new MapSqlParameterSource("id", r.id()).addValue("t", tenant);
-        if (c.errored()) {
+        if (c.inconclusive()) {
             jdbc.update("UPDATE agency_mail_domains SET last_checked_at = now() WHERE id = :id AND tenant_id = :t", p);
+            // Lookups failing for a week is not a pass either.
+            Boolean stale = jdbc.queryForObject(
+                    "SELECT coalesce(last_verified_ok_at, verified_at, created_at) < now() - interval '7 days'"
+                            + " FROM agency_mail_domains WHERE id = :id AND tenant_id = :t", p, Boolean.class);
+            if (Boolean.TRUE.equals(stale) && "VERIFIED".equals(r.status())) {
+                save(r, tenant, c, "FAILED", true);
+                audit.record(tenant, "mail_domain.demoted", "mail_domain", r.id(), Map.of("reason", "no successful check for 7 days"));
+                return "FAILED";
+            }
             return r.status();
         }
         if (c.ok()) {
@@ -190,8 +217,8 @@ public class MailDomainService {
                     return r.status();
                 }
             }
-            jdbc.update("UPDATE agency_mail_domains SET check_failures = 0, last_failure_at = NULL, last_checked_at = now()"
-                    + " WHERE id = :id AND tenant_id = :t", p);
+            jdbc.update("UPDATE agency_mail_domains SET check_failures = 0, last_failure_at = NULL, last_checked_at = now(),"
+                    + " last_verified_ok_at = now() WHERE id = :id AND tenant_id = :t", p);
             return "VERIFIED";
         }
         Map<String, Object> f = jdbc.queryForMap(
@@ -217,7 +244,7 @@ public class MailDomainService {
     private void save(Row r, UUID tenant, Checked c, String status, boolean demoted) {
         MapSqlParameterSource p = new MapSqlParameterSource("id", r.id()).addValue("t", tenant)
                 .addValue("mx", c.mx()).addValue("spf", c.spf()).addValue("dkim", c.dkim()).addValue("dmarc", c.dmarc())
-                .addValue("st", status).addValue("demoted", demoted);
+                .addValue("st", status).addValue("demoted", demoted).addValue("ok", c.ok());
         try {
             jdbc.update(
                     """
@@ -225,7 +252,8 @@ public class MailDomainService {
                            status = :st, last_checked_at = now(), updated_at = now(),
                            verified_at = CASE WHEN :st = 'VERIFIED' THEN coalesce(verified_at, now()) ELSE verified_at END,
                            demoted_at = CASE WHEN :demoted THEN now() WHEN :st = 'VERIFIED' THEN NULL ELSE demoted_at END,
-                           check_failures = CASE WHEN :st = 'VERIFIED' THEN 0 ELSE check_failures END
+                           check_failures = CASE WHEN :ok THEN 0 ELSE check_failures END,
+                           last_verified_ok_at = CASE WHEN :ok THEN now() ELSE last_verified_ok_at END
                      WHERE id = :id AND tenant_id = :t
                     """, p);
         } catch (DuplicateKeyException e) {
@@ -315,11 +343,11 @@ public class MailDomainService {
         boolean run() throws DnsResolver.DnsException;
     }
 
-    private static boolean check(Check c, boolean[] errored) {
+    private static boolean check(Check c, boolean[] errored, int i) {
         try {
             return c.run();
         } catch (DnsResolver.DnsException e) {
-            errored[0] = true;
+            errored[i] = true;
             return false;
         }
     }

@@ -30,6 +30,8 @@ public class TestMail {
     public static volatile boolean relayDown = false;
     /** When true every DNS lookup fails (a resolver outage, not a missing record). */
     public static volatile boolean dnsDown = false;
+    /** Names whose lookup fails (the rest answer). */
+    public static final java.util.Set<String> DNS_DOWN_NAMES = ConcurrentHashMap.newKeySet();
 
     public static void cv(UUID tenant, UUID candidate, ResumeFiles.ResumeFile file) {
         CVS.put(tenant + ":" + candidate, file);
@@ -41,13 +43,13 @@ public class TestMail {
         return new DnsResolver() {
             @Override
             public List<String> txt(String name) throws DnsException {
-                if (dnsDown) throw new DnsException("down", null);
+                if (dnsDown || DNS_DOWN_NAMES.contains(name)) throw new DnsException("down", null);
                 return TXT.getOrDefault(name, List.of());
             }
 
             @Override
             public List<String> mx(String name) throws DnsException {
-                if (dnsDown) throw new DnsException("down", null);
+                if (dnsDown || DNS_DOWN_NAMES.contains(name)) throw new DnsException("down", null);
                 return MX.getOrDefault(name, List.of());
             }
         };

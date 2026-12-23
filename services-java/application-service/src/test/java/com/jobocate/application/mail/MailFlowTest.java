@@ -64,6 +64,7 @@ class MailFlowTest extends IntegrationTestBase {
         TestMail.RELAYED.clear();
         TestMail.relayDown = false;
         TestMail.dnsDown = false;
+        TestMail.DNS_DOWN_NAMES.clear();
     }
 
     private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder req, UUID tenant) {
@@ -914,6 +915,35 @@ class MailFlowTest extends IntegrationTestBase {
         reverify.reverifyAll();
         assertThat(db.queryForObject("SELECT status FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class, tenant.toString()))
                 .isEqualTo("VERIFIED");
+    }
+
+    @Test
+    void aWrongRecordIsADefinitiveFailureEvenWhenAnotherLookupErrors() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        String domain = verifiedFirm(tenant);
+        String selector = db.queryForObject("SELECT dkim_selector FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class,
+                tenant.toString());
+        TestMail.DNS_DOWN_NAMES.add("reply." + domain);
+        TestMail.TXT.put(selector + "._domainkey." + domain, List.of("v=DKIM1; k=rsa; p=WRONGKEY"));
+        reverify.reverifyAll();
+        assertThat(db.queryForObject("SELECT check_failures FROM agency_mail_domains WHERE tenant_id = ?::uuid", Integer.class,
+                tenant.toString())).isEqualTo(1);
+        postJson(post("/api/v1/mail/domain/verify"), tenant, Map.of()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"));
+    }
+
+    @Test
+    void aWeekWithoutASuccessfulCheckDemotesEvenWhenEveryLookupErrored() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        verifiedFirm(tenant);
+        db.update("UPDATE agency_mail_domains SET last_verified_ok_at = now() - interval '8 days' WHERE tenant_id = ?::uuid", tenant);
+        TestMail.dnsDown = true;
+        reverify.reverifyAll();
+        assertThat(db.queryForObject("SELECT status FROM agency_mail_domains WHERE tenant_id = ?::uuid", String.class, tenant.toString()))
+                .isEqualTo("FAILED");
+        // An admin's check during the outage cannot bring it back.
+        postJson(post("/api/v1/mail/domain/verify"), tenant, Map.of()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"));
     }
 
     @Test
